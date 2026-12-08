@@ -4,3 +4,9 @@
 !cmd/
 !internal/
 !api/
+# Rust sources for build/builder.Dockerfile (ployd-sync).
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!crates/
+**/target/

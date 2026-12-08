@@ -125,6 +125,43 @@ jobs:
         if: failure()
         run: docker logs seaweedfs 2>&1 | tail -100
 
+  builder:
+    name: Builder (scheduler on Postgres, driver with ployd-sync on SeaweedFS)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      PLOYD_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres?sslmode=disable
+      PLOYD_TEST_S3_ENDPOINT: http://127.0.0.1:8333
+      PLOYD_TEST_S3_BUCKET: ployd-build-test
+      PLOYD_TEST_SYNC_BIN: ${{ github.workspace }}/target/release/ployd-sync
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Start SeaweedFS
+        run: |
+          docker run -d --name seaweedfs -p 8333:8333 chrislusf/seaweedfs:4.57 server -s3 -s3.port=8333
+          for _ in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:8333/ && break; sleep 1; done
+          curl -fsS -X PUT "http://127.0.0.1:8333/$PLOYD_TEST_S3_BUCKET"
+      - run: cargo build --release -p ployd-sync
+      - run: make test-build
+
   ts:
     name: TypeScript
     runs-on: ubuntu-latest
