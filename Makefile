@@ -17,7 +17,7 @@ IMAGE_TAG  ?= e2e
 VERSION   ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT    ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 # Go commands that ship as images. Later packages add theirs.
-GO_IMAGES ?= ployd-api
+GO_IMAGES ?= ployd-api ployd-operator
 
 export KIND_CLUSTER
 
@@ -93,6 +93,13 @@ test-contracts: ## Validate every contract example
 .PHONY: headers
 headers: ## Check SPDX license headers
 	hack/check-headers.sh
+
+.PHONY: test-operator
+test-operator: ## Run ployd-operator's envtest suite against Postgres (needs PLOYD_TEST_DATABASE_URL)
+	@test -n "$(PLOYD_TEST_DATABASE_URL)" || { echo "PLOYD_TEST_DATABASE_URL is not set" >&2; exit 1; }
+	assets="$$($(GO) tool -modfile=tools/go.mod setup-envtest use $(ENVTEST_K8S_VERSION) --bin-dir $(ENVTEST_BIN_DIR) -p path)"; \
+	  test -n "$$assets"; \
+	  KUBEBUILDER_ASSETS="$$assets" $(GO) test -tags envtest -count=1 -v ./internal/operator/...
 
 .PHONY: generate
 generate: ## Regenerate code from contracts/ and api/ (Go, TS; Rust builds its own)
