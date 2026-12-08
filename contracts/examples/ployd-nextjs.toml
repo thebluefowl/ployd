@@ -1,0 +1,23 @@
+# A Next.js server app with HTTP jobs (from vercel.json crons).
+[build]
+framework = "nextjs"
+node = "24"
+
+[server]
+route_timeout = "60s"
+shutdown_grace = "90s"
+
+[deploy]
+pre = "npm run migrate"
+pre_timeout = "10m"
+
+[[jobs]]
+name = "sync-data"
+schedule = "*/5 * * * *"
+path = "/api/cron/sync-data"
+
+[[jobs]]
+name = "daily-digest"
+schedule = "0 7 * * 1-5"
+timezone = "Europe/Berlin"
+path = "/api/cron/daily-digest"

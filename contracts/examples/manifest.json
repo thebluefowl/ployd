@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "releaseId": "rel_01jf3vc12b4c6d8e0f2g4h6j8k",
+  "createdAt": "2026-12-08T11:00:00Z",
+  "files": {
+    "/index.html": {
+      "hash": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "size": 612,
+      "contentType": "text/html; charset=utf-8",
+      "encodings": [
+        {
+          "encoding": "br",
+          "hash": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          "size": 301
+        }
+      ]
+    },
+    "/assets/index-3f2a9c.js": {
+      "hash": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+      "size": 184233,
+      "contentType": "text/javascript; charset=utf-8",
+      "encodings": [
+        {
+          "encoding": "br",
+          "hash": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+          "size": 51022
+        },
+        {
+          "encoding": "gzip",
+          "hash": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+          "size": 60311
+        }
+      ]
+    },
+    "/favicon.svg": {
+      "hash": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
+      "size": 1043,
+      "contentType": "image/svg+xml"
+    }
+  },
+  "routes": [
+    {
+      "source": "/api/*",
+      "destination": "https://api.acme.com/:splat"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/assets/*",
+      "headers": {
+        "Cache-Control": "public, max-age=31536000, immutable"
+      }
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/old-pricing",
+      "destination": "/pricing",
+      "status": 308
+    }
+  ],
+  "fallback": "/index.html"
+}

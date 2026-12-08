@@ -1,0 +1,14 @@
+{
+  "mainDomain": "apps.acme.com",
+  "platformAdmins": [
+    "vishnu@acme.com"
+  ],
+  "maxPreviews": 10,
+  "previewIdleMinutes": 15,
+  "previewWhenFull": "sleep_lru",
+  "signIn": {
+    "githubOrganizations": [
+      "acme"
+    ]
+  }
+}

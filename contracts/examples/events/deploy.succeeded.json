@@ -1,0 +1,19 @@
+{
+  "id": "evt_01jf3vh12b4c6d8e0f2g4h6j8k",
+  "type": "deploy.succeeded",
+  "occurredAt": "2026-12-08T11:00:02Z",
+  "teamId": "team_01jf3v8k2m4n6p8r0s2t4v6x8z",
+  "projectId": "prj_01jf3v9a2b4c6d8e0f2g4h6j8k",
+  "environmentId": "env_01jf3va12b4c6d8e0f2g4h6j8k",
+  "actor": {
+    "type": "github",
+    "id": "octocat"
+  },
+  "data": {
+    "releaseId": "rel_01jf3vc12b4c6d8e0f2g4h6j8k",
+    "buildId": "bld_01jf3vd12b4c6d8e0f2g4h6j8k",
+    "commitSha": "9f3c2a1b4d5e6f708192a3b4c5d6e7f809a1b2c3",
+    "url": "https://web.apps.acme.com",
+    "source": "deploy"
+  }
+}

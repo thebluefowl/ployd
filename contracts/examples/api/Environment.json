@@ -1,0 +1,15 @@
+{
+  "id": "env_01jf3vb12b4c6d8e0f2g4h6j8k",
+  "projectId": "prj_01jf3vf12b4c6d8e0f2g4h6j8k",
+  "kind": "preview",
+  "ref": {
+    "pullRequest": 42,
+    "branch": "feature/pricing"
+  },
+  "hostname": "dash-pr-42.apps.acme.com",
+  "url": "https://dash-pr-42.apps.acme.com",
+  "state": "sleeping",
+  "currentReleaseId": "rel_01jf3vg12b4c6d8e0f2g4h6j8k",
+  "countsTowardCap": false,
+  "lastRequestAt": "2026-12-08T10:40:00Z"
+}

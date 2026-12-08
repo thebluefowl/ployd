@@ -1,0 +1,1951 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# REST API of ployd-api. Shared contract (WP-0C): later packages may add
+# paths, operations, optional fields and enum values, but never change the
+# meaning of what is here. See contracts/README.md for conventions and for
+# the x-ployd-* extensions:
+#   x-ployd-phase        roadmap phase the operation ships in (1 or 2)
+#   x-ployd-role         least role that may call it: viewer, developer,
+#                        owner (of the project's team), platform-admin,
+#                        or public (no session; authenticated another way)
+#   x-ployd-unconfirmed  a design choice Vishnu has not confirmed (UC1..UC6)
+openapi: 3.0.3
+info:
+  title: Ployd API
+  version: v1
+  description: |
+    The control-plane API that the dashboard, the CLI and automation use.
+    JSON over HTTPS under /api/v1. Live streams (build logs, job logs,
+    events) are server-sent events. The dashboard authenticates with the
+    session cookie; the CLI and automation with an API token as a bearer
+    token.
+  license:
+    name: AGPL-3.0-only
+    url: https://www.gnu.org/licenses/agpl-3.0.html
+servers:
+  - url: /api/v1
+security:
+  - session: []
+  - token: []
+tags:
+  - name: auth
+  - name: install
+  - name: teams
+  - name: github
+  - name: projects
+  - name: env-vars
+  - name: builds
+  - name: environments
+  - name: releases
+  - name: domains
+  - name: jobs
+  - name: tokens
+  - name: events
+
+paths:
+  # ---------------------------------------------------------------- auth
+  /auth/github/login:
+    get:
+      tags: [auth]
+      operationId: githubLogin
+      summary: Start GitHub OAuth sign-in
+      x-ployd-phase: 1
+      x-ployd-role: public
+      security: []
+      parameters:
+        - name: redirect_to
+          in: query
+          description: Path on the dashboard to return to after sign-in. Must be a relative path.
+          schema: { type: string }
+      responses:
+        "302":
+          description: Redirect to GitHub.
+  /auth/github/callback:
+    get:
+      tags: [auth]
+      operationId: githubCallback
+      summary: Finish GitHub OAuth sign-in
+      description: |
+        Exchanges the code, applies the sign-in rules (allowed GitHub
+        organisations, OIDC group or invite) and sets the session cookie.
+        A refused account is redirected to the dashboard's sign-in page with
+        `error=not_allowed`.
+      x-ployd-phase: 1
+      x-ployd-role: public
+      security: []
+      parameters:
+        - { name: code, in: query, required: true, schema: { type: string } }
+        - { name: state, in: query, required: true, schema: { type: string } }
+      responses:
+        "302":
+          description: Redirect to the dashboard, with the session cookie set on success.
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      responses:
+        "204": { description: "Signed out; the session cookie is cleared." }
+  /me:
+    get:
+      tags: [auth]
+      operationId: getMe
+      summary: The signed-in user, their teams and whether they are a platform admin
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # ------------------------------------------------------------- install
+  /install:
+    get:
+      tags: [install]
+      operationId: getInstallSettings
+      summary: Install-wide settings
+      description: Readable by every signed-in user; `platformAdmins` is read-only here and is set only in the PloydConfig CR.
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InstallSettings" }
+    patch:
+      tags: [install]
+      operationId: updateInstallSettings
+      x-ployd-phase: 1
+      x-ployd-role: platform-admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InstallSettingsUpdate" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InstallSettings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  # --------------------------------------------------------------- teams
+  /teams:
+    get:
+      tags: [teams]
+      operationId: listTeams
+      summary: Teams the caller belongs to (all teams for a platform admin)
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamList" }
+    post:
+      tags: [teams]
+      operationId: createTeam
+      x-ployd-phase: 2
+      x-ployd-role: platform-admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TeamCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Team" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /teams/{team}:
+    parameters:
+      - $ref: "#/components/parameters/TeamId"
+    get:
+      tags: [teams]
+      operationId: getTeam
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Team" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [teams]
+      operationId: updateTeam
+      x-ployd-phase: 2
+      x-ployd-role: owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TeamUpdate" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Team" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [teams]
+      operationId: deleteTeam
+      description: Refused with `team_not_empty` while the team has projects.
+      x-ployd-phase: 2
+      x-ployd-role: platform-admin
+      responses:
+        "204": { description: "Deleted" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /teams/{team}/members:
+    parameters:
+      - $ref: "#/components/parameters/TeamId"
+    get:
+      tags: [teams]
+      operationId: listMembers
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemberList" }
+  /teams/{team}/members/{user}:
+    parameters:
+      - $ref: "#/components/parameters/TeamId"
+      - name: user
+        in: path
+        required: true
+        description: User ID.
+        schema: { type: string }
+    put:
+      tags: [teams]
+      operationId: setMember
+      summary: Add a user to the team or change their role
+      description: A team always keeps at least one owner; removing or demoting the last one fails with `last_owner`.
+      x-ployd-phase: 2
+      x-ployd-role: owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { $ref: "#/components/schemas/Role" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Member" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [teams]
+      operationId: removeMember
+      x-ployd-phase: 2
+      x-ployd-role: owner
+      responses:
+        "204": { description: "Removed" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # -------------------------------------------------------------- github
+  /github/webhook:
+    post:
+      tags: [github]
+      operationId: githubWebhook
+      summary: GitHub App webhook receiver
+      description: |
+        Authenticated by `X-Hub-Signature-256` (HMAC-SHA256 with the App's
+        webhook secret); a missing or wrong signature is answered 401 and
+        nothing is recorded. Deliveries are de-duplicated by
+        `X-GitHub-Delivery`. Handled events: push, pull_request,
+        installation, installation_repositories; others are acknowledged
+        and ignored.
+      x-ployd-phase: 1
+      x-ployd-role: public
+      security: []
+      parameters:
+        - { name: X-GitHub-Event, in: header, required: true, schema: { type: string } }
+        - { name: X-GitHub-Delivery, in: header, required: true, schema: { type: string } }
+        - { name: X-Hub-Signature-256, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "202": { description: "Accepted (also for ignored events)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /github/installations:
+    get:
+      tags: [github]
+      operationId: listGithubInstallations
+      summary: GitHub App installations the caller can see
+      x-ployd-phase: 1
+      x-ployd-role: developer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, installUrl]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/GithubInstallation" }
+                  installUrl:
+                    type: string
+                    format: uri
+                    description: Where to install the App on another account.
+  /github/installations/{installation}/repositories:
+    get:
+      tags: [github]
+      operationId: listGithubRepositories
+      summary: Repositories of an installation that the caller can read on GitHub
+      description: Filtered with the caller's own GitHub token, so a user only sees repos they can read.
+      x-ployd-phase: 1
+      x-ployd-role: developer
+      parameters:
+        - name: installation
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+        - name: q
+          in: query
+          description: Case-insensitive substring of the repository name.
+          schema: { type: string }
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/GithubRepository" }
+                  nextCursor: { type: string }
+
+  # ------------------------------------------------------------ projects
+  /teams/{team}/projects:
+    parameters:
+      - $ref: "#/components/parameters/TeamId"
+    get:
+      tags: [projects]
+      operationId: listProjects
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectList" }
+    post:
+      tags: [projects]
+      operationId: createProject
+      summary: Create a project from a GitHub repository
+      description: |
+        Refused with `repo_not_readable` unless the caller can read the
+        repository with their own GitHub token and the App's installation
+        covers it. Creates the production environment and starts the first
+        build of the production branch.
+      x-ployd-phase: 1
+      x-ployd-role: developer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /projects/{project}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [projects]
+      operationId: getProject
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [projects]
+      operationId: updateProject
+      description: |
+        Fields set in the repo's ployd.toml at the production commit are
+        read-only here (listed in `Project.definedInRepo`); changing one is
+        refused with `defined_in_repo`.
+      x-ployd-phase: 1
+      x-ployd-role: developer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectUpdate" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [projects]
+      operationId: deleteProject
+      x-ployd-phase: 1
+      x-ployd-role: owner
+      responses:
+        "204": { description: "Deleted; its environments, releases and jobs go with it." }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /projects/{project}/auto-deploy:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    put:
+      tags: [projects]
+      operationId: setAutoDeploy
+      summary: Pause or resume auto-deploy of the production branch
+      description: Resuming does not deploy by itself; the next push to the production branch does.
+      x-ployd-phase: 1
+      x-ployd-role: owner
+      x-ployd-unconfirmed: [UC2]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paused]
+              properties:
+                paused: { type: boolean }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  # ------------------------------------------------------------ env vars
+  /projects/{project}/env-vars:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [env-vars]
+      operationId: listEnvVars
+      description: |
+        Values are never returned by this list. `missing` names keys that
+        `.env.example` at the production commit expects and no scope sets.
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      parameters:
+        - name: scope
+          in: query
+          schema: { $ref: "#/components/schemas/EnvScope" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, missing]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/EnvVar" }
+                  missing:
+                    type: array
+                    items: { type: string }
+    post:
+      tags: [env-vars]
+      operationId: createEnvVar
+      description: Phase 1 accepts the production scope only; preview and branch scopes arrive in Phase 2.
+      x-ployd-phase: 1
+      x-ployd-role: developer
+      x-ployd-role-note: owner for the production scope
+      x-ployd-unconfirmed: [UC2]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EnvVarCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvVar" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /projects/{project}/env-vars/import:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [env-vars]
+      operationId: importEnvVars
+      summary: Bulk import from a .env file
+      description: Existing keys in the scope are left alone unless `overwrite` is true. Returns the keys created and updated.
+      x-ployd-phase: 1
+      x-ployd-role: developer
+      x-ployd-role-note: owner for the production scope
+      x-ployd-unconfirmed: [UC2]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dotenv, scope, kind]
+              properties:
+                dotenv: { type: string, maxLength: 262144, description: "Contents of a .env file." }
+                scope: { $ref: "#/components/schemas/EnvScope" }
+                kind: { $ref: "#/components/schemas/EnvKind" }
+                overwrite: { type: boolean, default: false }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [created, updated, skipped]
+                properties:
+                  created: { type: array, items: { type: string } }
+                  updated: { type: array, items: { type: string } }
+                  skipped: { type: array, items: { type: string } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /env-vars/{envVar}:
+    parameters:
+      - name: envVar
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [env-vars]
+      operationId: getEnvVar
+      description: |
+        With `reveal=true` the value is included; that needs developer for
+        non-production scopes and owner for production, and is written to
+        the audit log. Viewers never see values.
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      x-ployd-unconfirmed: [UC2]
+      parameters:
+        - name: reveal
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvVar" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [env-vars]
+      operationId: updateEnvVar
+      x-ployd-phase: 1
+      x-ployd-role: developer
+      x-ployd-role-note: owner for the production scope
+      x-ployd-unconfirmed: [UC2]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EnvVarUpdate" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvVar" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [env-vars]
+      operationId: deleteEnvVar
+      x-ployd-phase: 1
+      x-ployd-role: developer
+      x-ployd-role-note: owner for the production scope
+      x-ployd-unconfirmed: [UC2]
+      responses:
+        "204": { description: "Deleted" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # -------------------------------------------------------------- builds
+  /projects/{project}/builds:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [builds]
+      operationId: listBuilds
+      summary: Builds of a project, newest first
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/BuildStatus" }
+        - name: branch
+          in: query
+          schema: { type: string }
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BuildList" }
+    post:
+      tags: [builds]
+      operationId: createBuild
+      summary: Build a branch or commit now (redeploy)
+      description: |
+        Builds the head of `branch`, or `commitSha` on it. A build of the
+        production branch deploys to production when it succeeds even while
+        auto-deploy is paused, because a person asked for it.
+      x-ployd-phase: 1
+      x-ployd-role: developer
+      x-ployd-role-note: owner when it deploys to production
+      x-ployd-unconfirmed: [UC2]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [branch]
+              properties:
+                branch: { type: string }
+                commitSha: { type: string, pattern: "^[0-9a-f]{40}$" }
+                skipCache: { type: boolean, default: false, description: "Build without reusing the build key or dependency caches." }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Build" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /builds/{build}:
+    parameters:
+      - $ref: "#/components/parameters/BuildId"
+    get:
+      tags: [builds]
+      operationId: getBuild
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Build" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /builds/{build}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/BuildId"
+    post:
+      tags: [builds]
+      operationId: cancelBuild
+      x-ployd-phase: 1
+      x-ployd-role: developer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Build" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /builds/{build}/approve:
+    parameters:
+      - $ref: "#/components/parameters/BuildId"
+    post:
+      tags: [builds]
+      operationId: approveBuild
+      summary: Approve and run a build from a fork PR
+      description: Only builds in `awaiting_approval`. The build still gets no project secrets.
+      x-ployd-phase: 2
+      x-ployd-role: developer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Build" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /builds/{build}/logs:
+    parameters:
+      - $ref: "#/components/parameters/BuildId"
+    get:
+      tags: [builds]
+      operationId: streamBuildLogs
+      summary: Build log, live
+      description: |
+        Server-sent events. Each `log` event's data is a LogLine. For a
+        finished build the whole log is sent and then an `end` event; for a
+        running build the stream stays open until the build ends. Send
+        `Last-Event-ID` to resume after a disconnect.
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      parameters:
+        - $ref: "#/components/parameters/LastEventId"
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { $ref: "#/components/schemas/LogStreamEvent" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # -------------------------------------------------------- environments
+  /projects/{project}/environments:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [environments]
+      operationId: listEnvironments
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      parameters:
+        - name: kind
+          in: query
+          schema: { $ref: "#/components/schemas/EnvironmentKind" }
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvironmentList" }
+  /environments/{environment}:
+    parameters:
+      - $ref: "#/components/parameters/EnvironmentId"
+    get:
+      tags: [environments]
+      operationId: getEnvironment
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Environment" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [environments]
+      operationId: deleteEnvironment
+      description: Previews only; deleting production is refused with `production_environment`.
+      x-ployd-phase: 2
+      x-ployd-role: developer
+      responses:
+        "204": { description: "Deleted" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /environments/{environment}/wake:
+    parameters:
+      - $ref: "#/components/parameters/EnvironmentId"
+    post:
+      tags: [environments]
+      operationId: wakeEnvironment
+      summary: Wake a sleeping server-app preview
+      description: Subject to the preview cap; answers with the state it reached (running, waking or queued).
+      x-ployd-phase: 2
+      x-ployd-role: developer
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Environment" }
+  /environments/{environment}/share-links:
+    parameters:
+      - $ref: "#/components/parameters/EnvironmentId"
+    post:
+      tags: [environments]
+      operationId: createShareLink
+      summary: A signed, expiring link that opens a protected preview without signing in
+      x-ployd-phase: 2
+      x-ployd-role: developer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expiresInSeconds:
+                  type: integer
+                  minimum: 300
+                  maximum: 2592000
+                  default: 604800
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, url, expiresAt]
+                properties:
+                  id: { type: string }
+                  url: { type: string, format: uri }
+                  expiresAt: { type: string, format: date-time }
+  /environments/{environment}/releases:
+    parameters:
+      - $ref: "#/components/parameters/EnvironmentId"
+    get:
+      tags: [releases]
+      operationId: listReleases
+      summary: Deployments of an environment, newest first
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReleaseList" }
+  /environments/{environment}/rollback:
+    parameters:
+      - $ref: "#/components/parameters/EnvironmentId"
+    post:
+      tags: [releases]
+      operationId: rollback
+      summary: Point the environment at an earlier release
+      description: |
+        Creates a new release with `source=rollback` that reuses the earlier
+        release's image or manifest and resolved config, with no rebuild.
+        Env var values stay as they are now; `envChanged` on the response
+        says whether they differ from the earlier release's snapshot. For
+        production, auto-deploy is paused until someone resumes it.
+      x-ployd-phase: 1
+      x-ployd-role: owner
+      x-ployd-role-note: developer for previews
+      x-ployd-unconfirmed: [UC1, UC2]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [releaseId]
+              properties:
+                releaseId: { type: string }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Release" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ------------------------------------------------------------ releases
+  /releases/{release}:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+    get:
+      tags: [releases]
+      operationId: getRelease
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Release" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [releases]
+      operationId: updateRelease
+      summary: Pin or unpin a release (pinned releases are never garbage-collected)
+      x-ployd-phase: 1
+      x-ployd-role: developer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pinned]
+              properties:
+                pinned: { type: boolean }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Release" }
+  /releases/{release}/promote:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+    post:
+      tags: [releases]
+      operationId: promoteRelease
+      summary: Promote a preview release to production
+      description: |
+        Re-resolves config with production-scope env vars. If a build-kind
+        variable differs between the preview and production scopes, the
+        same commit is rebuilt with production values (the response is then
+        the build); otherwise the image or manifest is reused. Auto-deploy
+        is not paused.
+      x-ployd-phase: 2
+      x-ployd-role: owner
+      x-ployd-unconfirmed: [UC2]
+      responses:
+        "201":
+          description: Promoted without a rebuild.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Release" }
+        "202":
+          description: A rebuild with production values was started.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Build" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  # ------------------------------------------------------------- domains
+  /projects/{project}/domains:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [domains]
+      operationId: listDomains
+      x-ployd-phase: 2
+      x-ployd-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Domain" }
+    post:
+      tags: [domains]
+      operationId: createDomain
+      description: |
+        Refused with `hostname_taken` if any project in the install uses the
+        name, and with `hostname_reserved` for names under the main or
+        preview domain or reserved labels.
+      x-ployd-phase: 2
+      x-ployd-role: owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hostname]
+              properties:
+                hostname: { $ref: "#/components/schemas/Hostname" }
+                environmentId:
+                  type: string
+                  description: Defaults to the production environment.
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Domain" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /domains/{domain}:
+    parameters:
+      - name: domain
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [domains]
+      operationId: getDomain
+      x-ployd-phase: 2
+      x-ployd-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Domain" }
+    delete:
+      tags: [domains]
+      operationId: deleteDomain
+      x-ployd-phase: 2
+      x-ployd-role: owner
+      responses:
+        "204": { description: "Deleted" }
+  /domains/{domain}/verify:
+    parameters:
+      - name: domain
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [domains]
+      operationId: verifyDomain
+      summary: Check DNS now instead of waiting for the next poll
+      x-ployd-phase: 2
+      x-ployd-role: developer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Domain" }
+
+  # ---------------------------------------------------------------- jobs
+  /projects/{project}/jobs:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [jobs]
+      operationId: listJobs
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Job" }
+    post:
+      tags: [jobs]
+      operationId: createJob
+      description: Jobs defined in ployd.toml are created by deploys and cannot be created or edited here (`defined_in_repo`).
+      x-ployd-phase: 1
+      x-ployd-role: developer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/JobCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /jobs/{job}:
+    parameters:
+      - $ref: "#/components/parameters/JobId"
+    get:
+      tags: [jobs]
+      operationId: getJob
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+    patch:
+      tags: [jobs]
+      operationId: updateJob
+      x-ployd-phase: 1
+      x-ployd-role: developer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/JobUpdate" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [jobs]
+      operationId: deleteJob
+      x-ployd-phase: 1
+      x-ployd-role: developer
+      responses:
+        "204": { description: "Deleted" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /jobs/{job}/runs:
+    parameters:
+      - $ref: "#/components/parameters/JobId"
+    get:
+      tags: [jobs]
+      operationId: listJobRuns
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobRunList" }
+    post:
+      tags: [jobs]
+      operationId: runJob
+      summary: Run a job now
+      x-ployd-phase: 1
+      x-ployd-role: developer
+      responses:
+        "202":
+          description: Started (or skipped if a run is in progress; see `status`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobRun" }
+  /job-runs/{run}:
+    parameters:
+      - name: run
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [jobs]
+      operationId: getJobRun
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobRun" }
+
+  # -------------------------------------------------------------- tokens
+  /tokens:
+    get:
+      tags: [tokens]
+      operationId: listTokens
+      summary: The caller's API tokens (never their secret)
+      x-ployd-phase: 2
+      x-ployd-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ApiToken" }
+    post:
+      tags: [tokens]
+      operationId: createToken
+      description: The token acts as its creator, limited to `teams` if set. The secret is returned once.
+      x-ployd-phase: 2
+      x-ployd-role: viewer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                teams: { type: array, items: { type: string } }
+                expiresInDays: { type: integer, minimum: 1, maximum: 365 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiToken"
+                  - type: object
+                    required: [secret]
+                    properties:
+                      secret: { type: string, description: "Bearer token, prefixed pld_. Shown once." }
+  /tokens/{token}:
+    delete:
+      tags: [tokens]
+      operationId: deleteToken
+      x-ployd-phase: 2
+      x-ployd-role: viewer
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: "Revoked" }
+
+  # -------------------------------------------------------------- events
+  /events:
+    get:
+      tags: [events]
+      operationId: listEvents
+      summary: Events the caller may see, newest first
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      parameters:
+        - { name: team, in: query, schema: { type: string } }
+        - { name: project, in: query, schema: { type: string } }
+        - name: type
+          in: query
+          description: Event type, or a prefix ending in `.` (e.g. `build.`).
+          schema: { type: string }
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Event" }
+                  nextCursor: { type: string }
+  /events/stream:
+    get:
+      tags: [events]
+      operationId: streamEvents
+      summary: Events, live
+      description: |
+        Server-sent events: each SSE `event` field is the event type and its
+        data is an Event (contracts/events.schema.json), `id` is the event
+        ID. Same filters as GET /events. `Last-Event-ID` resumes.
+      x-ployd-phase: 1
+      x-ployd-role: viewer
+      parameters:
+        - { name: team, in: query, schema: { type: string } }
+        - { name: project, in: query, schema: { type: string } }
+        - { name: type, in: query, schema: { type: string } }
+        - $ref: "#/components/parameters/LastEventId"
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { $ref: "#/components/schemas/Event" }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: ployd_session
+    token:
+      type: http
+      scheme: bearer
+      description: API token (`pld_...`) from POST /tokens.
+
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque cursor from a previous page's `nextCursor`.
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    LastEventId:
+      name: Last-Event-ID
+      in: header
+      schema: { type: string }
+    TeamId:
+      name: team
+      in: path
+      required: true
+      description: Team ID or slug.
+      schema: { type: string }
+    ProjectId:
+      name: project
+      in: path
+      required: true
+      description: Project ID.
+      schema: { type: string }
+    BuildId:
+      name: build
+      in: path
+      required: true
+      schema: { type: string }
+    EnvironmentId:
+      name: environment
+      in: path
+      required: true
+      schema: { type: string }
+    ReleaseId:
+      name: release
+      in: path
+      required: true
+      schema: { type: string }
+    JobId:
+      name: job
+      in: path
+      required: true
+      schema: { type: string }
+
+  responses:
+    BadRequest:
+      description: The request is invalid.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: No valid session or token (or, for webhooks, a bad signature).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: Signed in, but the role is not enough.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Not found, or not visible to the caller.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: The request conflicts with the current state.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: |
+                Stable, snake_case. Known codes: bad_request, unauthorized,
+                forbidden, not_found, conflict, defined_in_repo,
+                repo_not_readable, hostname_taken, hostname_reserved,
+                last_owner, team_not_empty, production_environment,
+                build_not_cancellable, build_not_awaiting_approval,
+                release_not_in_environment, preview_cap_reached,
+                rate_limited, internal.
+            message:
+              type: string
+              description: For people; may change.
+            details:
+              type: object
+              additionalProperties: true
+      example:
+        error: { code: defined_in_repo, message: "build.command is set in ployd.toml" }
+
+    Role:
+      type: string
+      enum: [owner, developer, viewer]
+
+    User:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, example: usr_01jf3v8k2m4n6p8r0s2t4v6x8z }
+        name: { type: string }
+        email: { type: string, format: email }
+        githubLogin: { type: string }
+        avatarUrl: { type: string, format: uri }
+
+    Me:
+      type: object
+      required: [user, platformAdmin, memberships]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        platformAdmin: { type: boolean }
+        memberships:
+          type: array
+          items:
+            type: object
+            required: [team, role]
+            properties:
+              team: { $ref: "#/components/schemas/Team" }
+              role: { $ref: "#/components/schemas/Role" }
+
+    InstallSettings:
+      type: object
+      required: [platformAdmins, maxPreviews, previewIdleMinutes, signIn]
+      properties:
+        mainDomain:
+          type: string
+          description: Projects and previews get hostnames under it. Absent when the install has none (then previews are disabled).
+          example: apps.acme.com
+        previewDomain:
+          type: string
+          description: Separate domain for previews, so they cannot set cookies on the production domain. Defaults to the main domain.
+        platformAdmins:
+          type: array
+          readOnly: true
+          description: Emails or GitHub logins from PloydConfig spec.platformAdmins. There is no API that writes this.
+          items: { type: string }
+        maxPreviews: { type: integer, minimum: 0, default: 10 }
+        previewIdleMinutes: { type: integer, minimum: 1, default: 15 }
+        previewWhenFull:
+          type: string
+          enum: [sleep_lru, queue]
+          default: sleep_lru
+        signIn: { $ref: "#/components/schemas/SignInRules" }
+        githubApp:
+          type: object
+          readOnly: true
+          properties:
+            slug: { type: string }
+            installUrl: { type: string, format: uri }
+    InstallSettingsUpdate:
+      type: object
+      description: Every field optional; `platformAdmins` cannot be set.
+      properties:
+        mainDomain: { type: string }
+        previewDomain: { type: string }
+        maxPreviews: { type: integer, minimum: 0 }
+        previewIdleMinutes: { type: integer, minimum: 1 }
+        previewWhenFull: { type: string, enum: [sleep_lru, queue] }
+        signIn: { $ref: "#/components/schemas/SignInRules" }
+    SignInRules:
+      type: object
+      description: Who may sign in. An account matching none is refused.
+      properties:
+        githubOrganizations: { type: array, items: { type: string } }
+        oidcGroups: { type: array, items: { type: string } }
+        invitedEmails: { type: array, items: { type: string, format: email } }
+
+    Team:
+      type: object
+      required: [id, slug, name, namespace]
+      properties:
+        id: { type: string }
+        slug: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$" }
+        name: { type: string }
+        namespace: { type: string, description: "ployd-t-<slug>", readOnly: true }
+        createdAt: { type: string, format: date-time }
+    TeamCreate:
+      type: object
+      required: [slug, name]
+      properties:
+        slug: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$" }
+        name: { type: string, minLength: 1, maxLength: 100 }
+    TeamUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+    TeamList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Team" } }
+        nextCursor: { type: string }
+    Member:
+      type: object
+      required: [user, role]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        role: { $ref: "#/components/schemas/Role" }
+    MemberList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Member" } }
+        nextCursor: { type: string }
+
+    GithubInstallation:
+      type: object
+      required: [id, account, accountType]
+      properties:
+        id: { type: integer, format: int64 }
+        account: { type: string }
+        accountType: { type: string, enum: [User, Organization] }
+    GithubRepository:
+      type: object
+      required: [id, owner, name, defaultBranch, private]
+      properties:
+        id: { type: integer, format: int64 }
+        owner: { type: string }
+        name: { type: string }
+        defaultBranch: { type: string }
+        private: { type: boolean }
+
+    Framework:
+      type: string
+      description: Detected from the repo unless set in ployd.toml `[build] framework`.
+      enum: [vite, create-react-app, angular, svelte, vue, astro, static, nextjs, nestjs, node]
+    WorkloadType:
+      type: string
+      description: The Release workload discriminator. Later types (worker, stateful, manifests, helm, image) are added without changing these.
+      enum: [spa, node-server]
+    PreviewMode:
+      type: string
+      enum: [none, pr, branch]
+
+    Repo:
+      type: object
+      required: [owner, name, installationId]
+      properties:
+        owner: { type: string }
+        name: { type: string }
+        installationId: { type: integer, format: int64 }
+
+    Project:
+      type: object
+      required: [id, teamId, slug, name, repo, productionBranch, rootDirectory, preview, autoDeployPaused, runtimePublicEnv, protection, productionUrl, definedInRepo, createdAt]
+      properties:
+        id: { type: string }
+        teamId: { type: string }
+        slug:
+          type: string
+          description: Unique in the install; the production hostname label. Cannot end in -pr-<n> or be a reserved label.
+          pattern: "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$"
+        name: { type: string }
+        repo: { $ref: "#/components/schemas/Repo" }
+        productionBranch: { type: string }
+        rootDirectory: { type: string, description: "Path of the app inside the repo; \".\" for the root." }
+        framework: { $ref: "#/components/schemas/Framework" }
+        workload: { $ref: "#/components/schemas/WorkloadType" }
+        nodeVersion: { type: string, description: "Node.js major line in use, e.g. \"24\"." }
+        preview:
+          type: object
+          required: [mode]
+          properties:
+            mode: { $ref: "#/components/schemas/PreviewMode" }
+            branch: { type: string, description: "The one branch that gets a preview when mode is branch." }
+        autoDeployPaused:
+          type: boolean
+          description: True after a production rollback, until someone resumes.
+          x-ployd-unconfirmed: [UC1]
+        runtimePublicEnv:
+          type: boolean
+          description: Serve runtime-public env vars at /__ployd/env.js and inject them into index.html. Off by default.
+          x-ployd-unconfirmed: [UC3]
+        protection:
+          type: object
+          required: [previews, production]
+          properties:
+            previews:
+              type: boolean
+              description: Previews and per-release URLs need a team member's session or a share link. On by default.
+              x-ployd-unconfirmed: [UC5]
+            production: { type: boolean, description: "Same for production. Off by default." }
+        runtimeMemoryMiB: { type: integer, minimum: 128, default: 512 }
+        buildMemoryMiB: { type: integer, minimum: 1024, default: 4096 }
+        productionUrl: { type: string, format: uri }
+        definedInRepo:
+          type: array
+          readOnly: true
+          description: Settings set by ployd.toml at the production commit, as ployd.toml paths (e.g. "build.command"); read-only here.
+          items: { type: string }
+        createdAt: { type: string, format: date-time }
+    ProjectCreate:
+      type: object
+      required: [name, repo]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        slug: { type: string, description: "Defaults to a slug of the name." }
+        repo: { $ref: "#/components/schemas/Repo" }
+        productionBranch: { type: string, description: "Defaults to the repo's default branch." }
+        rootDirectory: { type: string, default: "." }
+    ProjectUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        productionBranch: { type: string }
+        rootDirectory: { type: string }
+        preview:
+          type: object
+          required: [mode]
+          properties:
+            mode: { $ref: "#/components/schemas/PreviewMode" }
+            branch: { type: string }
+        runtimePublicEnv: { type: boolean }
+        protection:
+          type: object
+          properties:
+            previews: { type: boolean }
+            production: { type: boolean }
+        runtimeMemoryMiB: { type: integer, minimum: 128 }
+        buildMemoryMiB: { type: integer, minimum: 1024 }
+    ProjectList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Project" } }
+        nextCursor: { type: string }
+
+    EnvKind:
+      type: string
+      description: |
+        build: available to the build only, as a BuildKit secret mount.
+        runtime: in the running app's environment.
+        runtime_public: runtime, and also served to browsers (needs Project.runtimePublicEnv).
+      enum: [build, runtime, runtime_public]
+    EnvScope:
+      type: string
+      description: "production, preview (every preview), or branch:<name> (previews of one branch)."
+      pattern: "^(production|preview|branch:.+)$"
+    EnvVar:
+      type: object
+      required: [id, key, kind, scope, updatedAt]
+      properties:
+        id: { type: string }
+        key: { type: string, pattern: "^[A-Za-z_][A-Za-z0-9_]*$" }
+        kind: { $ref: "#/components/schemas/EnvKind" }
+        scope: { $ref: "#/components/schemas/EnvScope" }
+        value: { type: string, description: "Only with reveal=true." }
+        reachesBrowser:
+          type: boolean
+          readOnly: true
+          description: True when the value can end up in browser code (runtime_public, or a build var named VITE_*, NEXT_PUBLIC_*, ...).
+        updatedAt: { type: string, format: date-time }
+        updatedBy: { type: string }
+    EnvVarCreate:
+      type: object
+      required: [key, value, kind, scope]
+      properties:
+        key: { type: string, pattern: "^[A-Za-z_][A-Za-z0-9_]*$" }
+        value: { type: string, maxLength: 65536 }
+        kind: { $ref: "#/components/schemas/EnvKind" }
+        scope: { $ref: "#/components/schemas/EnvScope" }
+    EnvVarUpdate:
+      type: object
+      properties:
+        value: { type: string, maxLength: 65536 }
+        kind: { $ref: "#/components/schemas/EnvKind" }
+
+    BuildStatus:
+      type: string
+      enum: [awaiting_approval, queued, running, succeeded, failed, cancelled, skipped]
+      description: |
+        skipped: nothing to build (the push did not touch the project's
+        paths, or an identical build key already has a release, which is
+        reused).
+    BuildTrigger:
+      type: string
+      enum: [push, pull_request, manual, promote, deploy_hook]
+    Build:
+      type: object
+      required: [id, projectId, commitSha, branch, status, trigger, createdAt]
+      properties:
+        id: { type: string }
+        projectId: { type: string }
+        commitSha: { type: string, pattern: "^[0-9a-f]{40}$" }
+        commitMessage: { type: string }
+        branch: { type: string }
+        pullRequest: { type: integer, description: "PR number when built for a pull request." }
+        fromFork: { type: boolean }
+        status: { $ref: "#/components/schemas/BuildStatus" }
+        trigger: { $ref: "#/components/schemas/BuildTrigger" }
+        triggeredBy: { type: string, description: "User ID, or a GitHub login for pushes." }
+        buildKey: { type: string, description: "Hash that decides whether an identical build can be reused." }
+        reusedReleaseId: { type: string, description: "Set when status is skipped because the build key matched." }
+        failureReason: { type: string }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        releaseId: { type: string, description: "The release this build produced, once it deployed." }
+    BuildList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Build" } }
+        nextCursor: { type: string }
+
+    LogLine:
+      type: object
+      required: [seq, at, stream, text]
+      properties:
+        seq: { type: integer, format: int64, description: "Increasing per log; the SSE event id." }
+        at: { type: string, format: date-time }
+        stream: { type: string, enum: [stdout, stderr, system] }
+        step: { type: string, description: "Build step, e.g. checkout, install, build, upload." }
+        text: { type: string }
+    LogStreamEvent:
+      description: "SSE data of a `log` event (LogLine) or of the final `end` event."
+      oneOf:
+        - $ref: "#/components/schemas/LogLine"
+        - type: object
+          required: [status]
+          properties:
+            status: { type: string }
+
+    EnvironmentKind:
+      type: string
+      enum: [production, preview]
+    EnvironmentState:
+      type: string
+      description: |
+        production: building (first build only), running, failed.
+        previews: building, running, sleeping, waking, queued, deleted.
+      enum: [building, running, sleeping, waking, queued, failed, deleted]
+    Environment:
+      type: object
+      required: [id, projectId, kind, ref, hostname, url, state]
+      properties:
+        id: { type: string }
+        projectId: { type: string }
+        kind: { $ref: "#/components/schemas/EnvironmentKind" }
+        ref:
+          type: object
+          description: What the environment follows.
+          properties:
+            branch: { type: string }
+            pullRequest: { type: integer }
+        hostname: { $ref: "#/components/schemas/Hostname" }
+        url: { type: string, format: uri }
+        state: { $ref: "#/components/schemas/EnvironmentState" }
+        currentReleaseId: { type: string }
+        countsTowardCap: { type: boolean, readOnly: true, description: "True for a running server-app preview." }
+        lastRequestAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+    EnvironmentList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Environment" } }
+        nextCursor: { type: string }
+
+    ReleaseSource:
+      type: string
+      enum: [deploy, rollback, promote]
+    Release:
+      type: object
+      required: [id, environmentId, source, workload, createdAt, pinned, current]
+      properties:
+        id: { type: string }
+        environmentId: { type: string }
+        buildId: { type: string, description: "Absent for workload types that skip the build." }
+        commitSha: { type: string }
+        source: { $ref: "#/components/schemas/ReleaseSource" }
+        rolledBackFrom: { type: string, description: "For source=rollback, the release whose artifact is reused." }
+        workload: { $ref: "#/components/schemas/WorkloadType" }
+        url: { type: string, format: uri, description: "Immutable per-release URL, <project>-<release-short-id>.<main-domain>." }
+        envSnapshotHash: { type: string }
+        envChanged:
+          type: boolean
+          readOnly: true
+          description: True when today's env values differ from this release's snapshot (shown as a warning on rollback).
+        resolvedConfig:
+          type: object
+          additionalProperties: true
+          description: The fully resolved ployd.toml plus dashboard settings this release runs with (contracts/ployd.schema.json shape).
+        pinned: { type: boolean }
+        current: { type: boolean, readOnly: true }
+        createdAt: { type: string, format: date-time }
+        createdBy: { type: string }
+    ReleaseList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Release" } }
+        nextCursor: { type: string }
+
+    Hostname:
+      type: string
+      maxLength: 253
+      pattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+    DomainState:
+      type: string
+      enum: [pending_dns, pending_ownership, pending_certificate, active, error]
+    Domain:
+      type: object
+      required: [id, projectId, environmentId, hostname, state, dns]
+      properties:
+        id: { type: string }
+        projectId: { type: string }
+        environmentId: { type: string }
+        hostname: { $ref: "#/components/schemas/Hostname" }
+        state: { $ref: "#/components/schemas/DomainState" }
+        dns:
+          type: object
+          description: Records the user must create.
+          required: [target, ownershipRecord, ownershipValue]
+          properties:
+            target: { type: string, description: "CNAME target (or the gateway IP for an apex A record)." }
+            ownershipRecord: { type: string, example: _ployd-challenge.www.acme.com }
+            ownershipValue: { type: string }
+        message: { type: string, description: "What is wrong, when state is error." }
+        lastCheckedAt: { type: string, format: date-time }
+
+    JobType:
+      type: string
+      description: |
+        http: Ployd's scheduler sends a request to `path` on the production
+        app's in-cluster Service with Authorization: Bearer $CRON_SECRET;
+        no pod. command: runs `command` on the production release's image
+        (or inside the app pod for SQLite apps). Command jobs ship in Phase 3.
+      enum: [http, command]
+    Job:
+      type: object
+      required: [id, projectId, name, type, definedInRepo, timeoutSeconds, retries, enabled]
+      properties:
+        id: { type: string }
+        projectId: { type: string }
+        name: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?$" }
+        type: { $ref: "#/components/schemas/JobType" }
+        schedule: { type: string, description: "Five-field cron. Absent for a script that only runs on demand." }
+        timeZone: { type: string, default: UTC, description: "IANA name." }
+        path: { type: string, description: "For http jobs. Starts with /." }
+        method: { type: string, enum: [GET, POST], default: GET }
+        command: { type: string, description: "For command jobs." }
+        timeoutSeconds: { type: integer, minimum: 1 }
+        retries: { type: integer, minimum: 0, maximum: 5 }
+        enabled: { type: boolean }
+        definedInRepo: { type: boolean, readOnly: true }
+        lastRun: { $ref: "#/components/schemas/JobRun" }
+        nextRunAt: { type: string, format: date-time }
+    JobCreate:
+      type: object
+      required: [name, type]
+      properties:
+        name: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?$" }
+        type: { $ref: "#/components/schemas/JobType" }
+        schedule: { type: string }
+        timeZone: { type: string }
+        path: { type: string }
+        method: { type: string, enum: [GET, POST] }
+        command: { type: string }
+        timeoutSeconds: { type: integer, minimum: 1 }
+        retries: { type: integer, minimum: 0, maximum: 5 }
+    JobUpdate:
+      type: object
+      properties:
+        schedule: { type: string }
+        timeZone: { type: string }
+        path: { type: string }
+        method: { type: string, enum: [GET, POST] }
+        command: { type: string }
+        timeoutSeconds: { type: integer, minimum: 1 }
+        retries: { type: integer, minimum: 0, maximum: 5 }
+        enabled: { type: boolean }
+    JobRunStatus:
+      type: string
+      enum: [running, succeeded, failed, timed_out, skipped_overlap]
+    JobRun:
+      type: object
+      required: [id, jobId, status, trigger, startedAt]
+      properties:
+        id: { type: string }
+        jobId: { type: string }
+        releaseId: { type: string }
+        status: { $ref: "#/components/schemas/JobRunStatus" }
+        trigger: { type: string, enum: [schedule, manual, workflow, catch_up] }
+        triggeredBy: { type: string }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        durationMs: { type: integer, format: int64 }
+        exitCode: { type: integer, description: "Command jobs." }
+        httpStatus: { type: integer, description: "HTTP jobs." }
+        responseBytes: { type: integer, format: int64, description: "HTTP jobs." }
+    JobRunList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/JobRun" } }
+        nextCursor: { type: string }
+
+    ApiToken:
+      type: object
+      required: [id, name, createdAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        prefix: { type: string, description: "First characters of the secret, to recognise it (pld_ab12)." }
+        teams: { type: array, items: { type: string } }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time }
+
+    Event:
+      type: object
+      description: Same shape as contracts/events.schema.json, which is authoritative for `data` per type.
+      required: [id, type, occurredAt, teamId, actor, data]
+      properties:
+        id: { type: string }
+        type: { type: string, example: deploy.succeeded }
+        occurredAt: { type: string, format: date-time }
+        teamId: { type: string }
+        projectId: { type: string }
+        environmentId: { type: string }
+        actor:
+          type: object
+          required: [type]
+          properties:
+            type: { type: string, enum: [user, github, system, workflow] }
+            id: { type: string }
+            name: { type: string }
+        data:
+          type: object
+          additionalProperties: true

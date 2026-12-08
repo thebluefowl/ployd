@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 The Ployd Authors
+
+package v1alpha1
+
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+)
+
+// WorkloadType is the Release workload discriminator. v1 has spa and
+// node-server; worker, stateful, manifests, helm and image are reserved and
+// are added without changing deploy, rollback, promote or routing.
+// +kubebuilder:validation:Enum=spa;node-server
+type WorkloadType string
+
+const (
+	WorkloadSPA        WorkloadType = "spa"
+	WorkloadNodeServer WorkloadType = "node-server"
+)
+
+// ReleaseSource says how a Release came about.
+// +kubebuilder:validation:Enum=deploy;rollback;promote
+type ReleaseSource string
+
+const (
+	SourceDeploy   ReleaseSource = "deploy"
+	SourceRollback ReleaseSource = "rollback"
+	SourcePromote  ReleaseSource = "promote"
+)
+
+// SPAWorkload is a static app served by ployd-edge from object storage.
+type SPAWorkload struct {
+	// ManifestKey is the object key of the release manifest,
+	// manifests/<release-id>.json (contracts/manifest.schema.json).
+	ManifestKey string `json:"manifestKey"`
+}
+
+// NodeServerWorkload is a Node.js server run as a Deployment.
+type NodeServerWorkload struct {
+	// Image by digest.
+	// +kubebuilder:validation:Pattern=`@sha256:[0-9a-f]{64}$`
+	Image string `json:"image"`
+	// +optional
+	Command []string `json:"command,omitempty"`
+	// +kubebuilder:default=3000
+	Port int32 `json:"port,omitempty"`
+	// HealthPath for readiness; empty means a TCP check.
+	// +optional
+	HealthPath string `json:"healthPath,omitempty"`
+	// +optional
+	TerminationGracePeriodSeconds *int64 `json:"terminationGracePeriodSeconds,omitempty"`
+	// RouteTimeoutSeconds for the Gateway and the edge.
+	// +optional
+	RouteTimeoutSeconds int32 `json:"routeTimeoutSeconds,omitempty"`
+	// StaticMounts are paths ployd-edge serves from object storage instead
+	// of the pods (Next.js _next/static).
+	// +optional
+	StaticMounts []StaticMount `json:"staticMounts,omitempty"`
+}
+
+// StaticMount maps a path prefix to a manifest of files.
+type StaticMount struct {
+	PathPrefix  string `json:"pathPrefix"`
+	ManifestKey string `json:"manifestKey"`
+}
+
+// Workload is a discriminated union on Type: exactly the member named by
+// Type is set.
+type Workload struct {
+	Type WorkloadType `json:"type"`
+	// +optional
+	SPA *SPAWorkload `json:"spa,omitempty"`
+	// +optional
+	NodeServer *NodeServerWorkload `json:"nodeServer,omitempty"`
+}
+
+// ReleaseSpec is immutable once created: every deploy makes a new Release.
+type ReleaseSpec struct {
+	// ID is the Postgres release ID (rel_...).
+	ID             string    `json:"id"`
+	ProjectRef     ObjectRef `json:"projectRef"`
+	EnvironmentRef ObjectRef `json:"environmentRef"`
+	// BuildID is the Postgres build that produced the artifact; empty for
+	// workload types that skip the build.
+	// +optional
+	BuildID string `json:"buildId,omitempty"`
+	// +optional
+	CommitSHA string        `json:"commitSha,omitempty"`
+	Source    ReleaseSource `json:"source"`
+	Workload  Workload      `json:"workload"`
+	// ResolvedConfig is ployd.toml merged with dashboard settings, as
+	// deployed (contracts/ployd.schema.json shape).
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +optional
+	ResolvedConfig *runtime.RawExtension `json:"resolvedConfig,omitempty"`
+	// EnvSnapshotHash identifies the env values at release time. Rollback
+	// keeps today's values and only warns when they differ (UNCONFIRMED: UC1).
+	// +optional
+	EnvSnapshotHash string `json:"envSnapshotHash,omitempty"`
+	// EnvSecretRef names the per-Environment Secret holding runtime env.
+	// +optional
+	EnvSecretRef *ObjectRef `json:"envSecretRef,omitempty"`
+}
+
+// ReleaseStatus is the observed state of a Release.
+type ReleaseStatus struct {
+	// +optional
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// Release is an immutable pointer record: an image digest or SPA manifest
+// plus resolved config and env snapshot hash. It owns nothing. Pinned
+// releases carry the ployd.dev/pinned label.
+//
+// +kubebuilder:object:root=true
+// +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="Type",type=string,JSONPath=`.spec.workload.type`
+// +kubebuilder:printcolumn:name="Source",type=string,JSONPath=`.spec.source`
+// +kubebuilder:printcolumn:name="Commit",type=string,JSONPath=`.spec.commitSha`
+type Release struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   ReleaseSpec   `json:"spec"`
+	Status ReleaseStatus `json:"status,omitempty"`
+}
+
+// ReleaseList is a list of Releases.
+//
+// +kubebuilder:object:root=true
+type ReleaseList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []Release `json:"items"`
+}
+
+func init() { register(&Release{}, &ReleaseList{}) }

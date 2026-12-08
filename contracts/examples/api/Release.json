@@ -1,0 +1,16 @@
+{
+  "id": "rel_01jf3vc12b4c6d8e0f2g4h6j8k",
+  "environmentId": "env_01jf3va12b4c6d8e0f2g4h6j8k",
+  "buildId": "bld_01jf3vd12b4c6d8e0f2g4h6j8k",
+  "commitSha": "9f3c2a1b4d5e6f708192a3b4c5d6e7f809a1b2c3",
+  "source": "rollback",
+  "rolledBackFrom": "rel_01jf3v712b4c6d8e0f2g4h6j8k",
+  "workload": "spa",
+  "url": "https://web-3vc12b.apps.acme.com",
+  "envSnapshotHash": "9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a",
+  "envChanged": true,
+  "pinned": false,
+  "current": true,
+  "createdAt": "2026-12-08T11:00:00Z",
+  "createdBy": "usr_01jf3v8k2m4n6p8r0s2t4v6x8z"
+}
