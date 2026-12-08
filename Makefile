@@ -47,6 +47,11 @@ test-db: ## Run the Postgres tests (needs PLOYD_TEST_DATABASE_URL, e.g. postgres
 	@test -n "$(PLOYD_TEST_DATABASE_URL)" || { echo "PLOYD_TEST_DATABASE_URL is not set" >&2; exit 1; }
 	$(GO) test -race -count=1 ./internal/db/... ./migrations/...
 
+.PHONY: test-stream
+test-stream: ## Run the SSE and edge control stream tests (needs PLOYD_TEST_DATABASE_URL; PLOYD_TEST_S3_ENDPOINT optional)
+	@test -n "$(PLOYD_TEST_DATABASE_URL)" || { echo "PLOYD_TEST_DATABASE_URL is not set" >&2; exit 1; }
+	$(GO) test -race -count=1 ./internal/apiserver/sse/... ./internal/edgeserver/...
+
 .PHONY: test-rust
 test-rust:
 	$(CARGO) test --workspace
