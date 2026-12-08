@@ -135,16 +135,16 @@ func (e EnvKind) Valid() bool {
 
 // Defines values for EnvironmentKind.
 const (
-	Preview    EnvironmentKind = "preview"
-	Production EnvironmentKind = "production"
+	EnvironmentKindPreview    EnvironmentKind = "preview"
+	EnvironmentKindProduction EnvironmentKind = "production"
 )
 
 // Valid indicates whether the value is a known member of the EnvironmentKind enum.
 func (e EnvironmentKind) Valid() bool {
 	switch e {
-	case Preview:
+	case EnvironmentKindPreview:
 		return true
-	case Production:
+	case EnvironmentKindProduction:
 		return true
 	default:
 		return false
@@ -448,6 +448,111 @@ func (e LogLineStream) Valid() bool {
 	}
 }
 
+// Defines values for PermissionName.
+const (
+	PermissionNameBuildApprove     PermissionName = "build.approve"
+	PermissionNameBuildCancel      PermissionName = "build.cancel"
+	PermissionNameBuildRead        PermissionName = "build.read"
+	PermissionNameDeploy           PermissionName = "deploy"
+	PermissionNameDomainManage     PermissionName = "domain.manage"
+	PermissionNameEnvRead          PermissionName = "env.read"
+	PermissionNameEnvWrite         PermissionName = "env.write"
+	PermissionNameEnvironmentShare PermissionName = "environment.share"
+	PermissionNameEnvironmentWake  PermissionName = "environment.wake"
+	PermissionNameEventRead        PermissionName = "event.read"
+	PermissionNameJobManage        PermissionName = "job.manage"
+	PermissionNameJobRead          PermissionName = "job.read"
+	PermissionNameJobRun           PermissionName = "job.run"
+	PermissionNameMemberManage     PermissionName = "member.manage"
+	PermissionNameMemberRead       PermissionName = "member.read"
+	PermissionNameProjectCreate    PermissionName = "project.create"
+	PermissionNameProjectDelete    PermissionName = "project.delete"
+	PermissionNameProjectRead      PermissionName = "project.read"
+	PermissionNameProjectUpdate    PermissionName = "project.update"
+	PermissionNamePromote          PermissionName = "promote"
+	PermissionNameReleasePin       PermissionName = "release.pin"
+	PermissionNameRoleManage       PermissionName = "role.manage"
+	PermissionNameRollback         PermissionName = "rollback"
+	PermissionNameSecretReveal     PermissionName = "secret.reveal"
+	PermissionNameTokenManage      PermissionName = "token.manage"
+)
+
+// Valid indicates whether the value is a known member of the PermissionName enum.
+func (e PermissionName) Valid() bool {
+	switch e {
+	case PermissionNameBuildApprove:
+		return true
+	case PermissionNameBuildCancel:
+		return true
+	case PermissionNameBuildRead:
+		return true
+	case PermissionNameDeploy:
+		return true
+	case PermissionNameDomainManage:
+		return true
+	case PermissionNameEnvRead:
+		return true
+	case PermissionNameEnvWrite:
+		return true
+	case PermissionNameEnvironmentShare:
+		return true
+	case PermissionNameEnvironmentWake:
+		return true
+	case PermissionNameEventRead:
+		return true
+	case PermissionNameJobManage:
+		return true
+	case PermissionNameJobRead:
+		return true
+	case PermissionNameJobRun:
+		return true
+	case PermissionNameMemberManage:
+		return true
+	case PermissionNameMemberRead:
+		return true
+	case PermissionNameProjectCreate:
+		return true
+	case PermissionNameProjectDelete:
+		return true
+	case PermissionNameProjectRead:
+		return true
+	case PermissionNameProjectUpdate:
+		return true
+	case PermissionNamePromote:
+		return true
+	case PermissionNameReleasePin:
+		return true
+	case PermissionNameRoleManage:
+		return true
+	case PermissionNameRollback:
+		return true
+	case PermissionNameSecretReveal:
+		return true
+	case PermissionNameTokenManage:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PermissionScope.
+const (
+	PermissionScopePreview    PermissionScope = "preview"
+	PermissionScopeProduction PermissionScope = "production"
+)
+
+// Valid indicates whether the value is a known member of the PermissionScope enum.
+func (e PermissionScope) Valid() bool {
+	switch e {
+	case PermissionScopePreview:
+		return true
+	case PermissionScopeProduction:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PreviewMode.
 const (
 	Branch PreviewMode = "branch"
@@ -490,15 +595,15 @@ func (e ReleaseSource) Valid() bool {
 	}
 }
 
-// Defines values for Role.
+// Defines values for RoleTemplate.
 const (
-	Developer Role = "developer"
-	Owner     Role = "owner"
-	Viewer    Role = "viewer"
+	Developer RoleTemplate = "developer"
+	Owner     RoleTemplate = "owner"
+	Viewer    RoleTemplate = "viewer"
 )
 
-// Valid indicates whether the value is a known member of the Role enum.
-func (e Role) Valid() bool {
+// Valid indicates whether the value is a known member of the RoleTemplate enum.
+func (e RoleTemplate) Valid() bool {
 	switch e {
 	case Developer:
 		return true
@@ -712,7 +817,8 @@ type Error struct {
 		// Code Stable, snake_case. Known codes: bad_request, unauthorized,
 		// forbidden, not_found, conflict, defined_in_repo,
 		// repo_not_readable, hostname_taken, hostname_reserved,
-		// last_owner, team_not_empty, production_environment,
+		// last_owner, role_locked, role_in_use, team_not_empty,
+		// production_environment,
 		// build_not_cancellable, build_not_awaiting_approval,
 		// release_not_in_environment, preview_cap_reached,
 		// rate_limited, internal.
@@ -765,6 +871,15 @@ type GithubRepository struct {
 	Name          string `json:"name"`
 	Owner         string `json:"owner"`
 	Private       bool   `json:"private"`
+}
+
+// Grant defines model for Grant.
+type Grant struct {
+	// Permission A permission of the catalogue (internal/authz). Never renamed or reused.
+	Permission PermissionName `json:"permission"`
+
+	// Scopes For a scoped permission, the scopes it is granted in; empty or absent means every scope. Must be absent or empty for an unscoped permission.
+	Scopes *[]PermissionScope `json:"scopes,omitempty"`
 }
 
 // Hostname defines model for Hostname.
@@ -952,8 +1067,11 @@ type LogStreamEvent1 struct {
 // Me defines model for Me.
 type Me struct {
 	Memberships []struct {
-		Role Role `json:"role"`
-		Team Team `json:"team"`
+		// Grants What the caller's role grants in this team, so clients can hide what it cannot do. The server checks every call regardless.
+		Grants   *[]Grant `json:"grants,omitempty"`
+		RoleId   string   `json:"roleId"`
+		RoleName *string  `json:"roleName,omitempty"`
+		Team     Team     `json:"team"`
 	} `json:"memberships"`
 	PlatformAdmin bool `json:"platformAdmin"`
 	User          User `json:"user"`
@@ -961,8 +1079,9 @@ type Me struct {
 
 // Member defines model for Member.
 type Member struct {
-	Role Role `json:"role"`
-	User User `json:"user"`
+	RoleId   string  `json:"roleId"`
+	RoleName *string `json:"roleName,omitempty"`
+	User     User    `json:"user"`
 }
 
 // MemberList defines model for MemberList.
@@ -970,6 +1089,28 @@ type MemberList struct {
 	Items      []Member `json:"items"`
 	NextCursor *string  `json:"nextCursor,omitempty"`
 }
+
+// Permission defines model for Permission.
+type Permission struct {
+	Description string `json:"description"`
+
+	// Name A permission of the catalogue (internal/authz). Never renamed or reused.
+	Name PermissionName `json:"name"`
+
+	// Scoped Granted per scope; unscoped permissions ignore scopes.
+	Scoped bool `json:"scoped"`
+}
+
+// PermissionList defines model for PermissionList.
+type PermissionList struct {
+	Items []Permission `json:"items"`
+}
+
+// PermissionName A permission of the catalogue (internal/authz). Never renamed or reused.
+type PermissionName string
+
+// PermissionScope An environment scope. A var scoped to branch:<name> is in the preview scope.
+type PermissionScope string
 
 // PreviewMode defines model for PreviewMode.
 type PreviewMode string
@@ -1106,7 +1247,43 @@ type Repo struct {
 }
 
 // Role defines model for Role.
-type Role string
+type Role struct {
+	CreatedAt   *time.Time `json:"createdAt,omitempty"`
+	Description *string    `json:"description,omitempty"`
+	Grants      []Grant    `json:"grants"`
+
+	// Id Example: rol_01jf3v8q2m4n6p8r0s2t4v6x8z
+	Id          string `json:"id"`
+	MemberCount *int   `json:"memberCount,omitempty"`
+	Name        string `json:"name"`
+	TeamId      string `json:"teamId"`
+
+	// Template Set on the three built-in roles, absent on custom roles. Built-in roles cannot be deleted; the owner role always keeps role.manage and member.manage.
+	Template  *RoleTemplate `json:"template,omitempty"`
+	UpdatedAt *time.Time    `json:"updatedAt,omitempty"`
+}
+
+// RoleCreate defines model for RoleCreate.
+type RoleCreate struct {
+	Description *string `json:"description,omitempty"`
+	Grants      []Grant `json:"grants"`
+	Name        string  `json:"name"`
+}
+
+// RoleList defines model for RoleList.
+type RoleList struct {
+	Items []Role `json:"items"`
+}
+
+// RoleTemplate The built-in role a team is seeded with on creation.
+type RoleTemplate string
+
+// RoleUpdate Every field optional; `grants` replaces the role's grants.
+type RoleUpdate struct {
+	Description *string  `json:"description,omitempty"`
+	Grants      *[]Grant `json:"grants,omitempty"`
+	Name        *string  `json:"name,omitempty"`
+}
 
 // SignInRules Who may sign in. An account matching none is refused.
 type SignInRules struct {
@@ -1180,6 +1357,9 @@ type ProjectId = string
 
 // ReleaseId defines model for ReleaseId.
 type ReleaseId = string
+
+// RoleId defines model for RoleId.
+type RoleId = string
 
 // TeamId defines model for TeamId.
 type TeamId = string
@@ -1367,7 +1547,8 @@ type ListMembersParams struct {
 
 // SetMemberJSONBody defines body for SetMember for application/json ContentType.
 type SetMemberJSONBody struct {
-	Role Role `json:"role"`
+	// RoleId A role of this team.
+	RoleId string `json:"roleId"`
 }
 
 // ListProjectsParams defines parameters for ListProjects.
@@ -1437,6 +1618,12 @@ type SetMemberJSONRequestBody SetMemberJSONBody
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectCreate
+
+// CreateRoleJSONRequestBody defines body for CreateRole for application/json ContentType.
+type CreateRoleJSONRequestBody = RoleCreate
+
+// UpdateRoleJSONRequestBody defines body for UpdateRole for application/json ContentType.
+type UpdateRoleJSONRequestBody = RoleUpdate
 
 // CreateTokenJSONRequestBody defines body for CreateToken for application/json ContentType.
 type CreateTokenJSONRequestBody CreateTokenJSONBody
@@ -1634,9 +1821,10 @@ type ClientInterface interface {
 
 	// GetEnvVar performs a GET /env-vars/{envVar} (the `GetEnvVar` operationId) request.
 	//
-	// With `reveal=true` the value is included; that needs developer for
-	// non-production scopes and owner for production, and is written to
-	// the audit log. Viewers never see values.
+	// With `reveal=true` the value is included and the read is written
+	// to the audit log. Revealing a var whose value reaches the browser
+	// (`reachesBrowser`) needs only env.read; any other var needs
+	// secret.reveal in the var's scope as well.
 	GetEnvVar(ctx context.Context, envVar string, params *GetEnvVarParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// UpdateEnvVarWithBody performs a PATCH /env-vars/{envVar} (the `UpdateEnvVar` operationId) request,
@@ -1708,6 +1896,8 @@ type ClientInterface interface {
 	WakeEnvironment(ctx context.Context, environment EnvironmentId, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListEvents Events the caller may see, newest first
+	//
+	// Only events of teams where the caller holds event.read.
 	//
 	// Corresponds with GET /events (the `ListEvents` operationId).
 	ListEvents(ctx context.Context, params *ListEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1806,6 +1996,13 @@ type ClientInterface interface {
 	// Corresponds with GET /me (the `GetMe` operationId).
 	GetMe(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListPermissions The permission catalogue
+	//
+	// Every permission a role can grant, in a stable order (internal/authz is the source).
+	//
+	// Corresponds with GET /permissions (the `ListPermissions` operationId).
+	ListPermissions(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// DeleteProject performs a DELETE /projects/{project} (the `DeleteProject` operationId) request.
 	DeleteProject(ctx context.Context, project ProjectId, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1855,7 +2052,8 @@ type ClientInterface interface {
 	//
 	// Builds the head of `branch`, or `commitSha` on it. A build of the
 	// production branch deploys to production when it succeeds even while
-	// auto-deploy is paused, because a person asked for it.
+	// auto-deploy is paused, because a person asked for it. The scope of
+	// `deploy` is production for the production branch, else preview.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -1866,7 +2064,8 @@ type ClientInterface interface {
 	//
 	// Builds the head of `branch`, or `commitSha` on it. A build of the
 	// production branch deploys to production when it succeeds even while
-	// auto-deploy is paused, because a person asked for it.
+	// auto-deploy is paused, because a person asked for it. The scope of
+	// `deploy` is production for the production branch, else preview.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -1896,6 +2095,7 @@ type ClientInterface interface {
 	//
 	// Values are never returned by this list. `missing` names keys that
 	// `.env.example` at the production commit expects and no scope sets.
+	// Only vars in scopes where the caller holds env.read are listed.
 	ListEnvVars(ctx context.Context, project ProjectId, params *ListEnvVarsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateEnvVarWithBody performs a POST /projects/{project}/env-vars (the `CreateEnvVar` operationId) request,
@@ -2007,11 +2207,16 @@ type ClientInterface interface {
 	ListMembers(ctx context.Context, team TeamId, params *ListMembersParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RemoveMember performs a DELETE /teams/{team}/members/{user} (the `RemoveMember` operationId) request.
+	//
+	// Fails with `last_owner` when no remaining member could manage roles and members.
 	RemoveMember(ctx context.Context, team TeamId, user string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SetMemberWithBody Add a user to the team or change their role
 	//
-	// A team always keeps at least one owner; removing or demoting the last one fails with `last_owner`.
+	// A user holds exactly one role in a team. The team must always keep
+	// at least one member whose role grants both role.manage and
+	// member.manage; a change that would leave none fails with
+	// `last_owner`.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2020,7 +2225,10 @@ type ClientInterface interface {
 
 	// SetMember Add a user to the team or change their role
 	//
-	// A team always keeps at least one owner; removing or demoting the last one fails with `last_owner`.
+	// A user holds exactly one role in a team. The team must always keep
+	// at least one member whose role grants both role.manage and
+	// member.manage; a change that would leave none fails with
+	// `last_owner`.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2054,6 +2262,59 @@ type ClientInterface interface {
 	// Corresponds with POST /teams/{team}/projects (the `CreateProject` operationId).
 	CreateProject(ctx context.Context, team TeamId, body CreateProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListRoles The team's roles, built-in first
+	//
+	// Corresponds with GET /teams/{team}/roles (the `ListRoles` operationId).
+	ListRoles(ctx context.Context, team TeamId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateRoleWithBody Create a custom role
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /teams/{team}/roles (the `CreateRole` operationId).
+	CreateRoleWithBody(ctx context.Context, team TeamId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateRole Create a custom role
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /teams/{team}/roles (the `CreateRole` operationId).
+	CreateRole(ctx context.Context, team TeamId, body CreateRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteRole performs a DELETE /teams/{team}/roles/{role} (the `DeleteRole` operationId) request.
+	//
+	// Custom roles only (built-in ones are refused with `role_locked`),
+	// and only while no member or API token holds the role
+	// (`role_in_use`).
+	DeleteRole(ctx context.Context, team TeamId, role RoleId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetRole performs a GET /teams/{team}/roles/{role} (the `GetRole` operationId) request.
+	GetRole(ctx context.Context, team TeamId, role RoleId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateRoleWithBody Rename a role or replace its grants
+	//
+	// Any role can be edited, built-in ones included. The built-in owner
+	// role must keep role.manage and member.manage (refused with
+	// `role_locked`), and a change that would leave no member able to
+	// manage roles and members fails with `last_owner`.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PATCH /teams/{team}/roles/{role} (the `UpdateRole` operationId).
+	UpdateRoleWithBody(ctx context.Context, team TeamId, role RoleId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateRole Rename a role or replace its grants
+	//
+	// Any role can be edited, built-in ones included. The built-in owner
+	// role must keep role.manage and member.manage (refused with
+	// `role_locked`), and a change that would leave no member able to
+	// manage roles and members fails with `last_owner`.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PATCH /teams/{team}/roles/{role} (the `UpdateRole` operationId).
+	UpdateRole(ctx context.Context, team TeamId, role RoleId, body UpdateRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListTokens The caller's API tokens (never their secret)
 	//
 	// Corresponds with GET /tokens (the `ListTokens` operationId).
@@ -2062,13 +2323,13 @@ type ClientInterface interface {
 	// CreateTokenWithBody performs a POST /tokens (the `CreateToken` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// The token acts as its creator, limited to `teams` if set. The secret is returned once.
+	// The token acts as its creator, with the creator's role in each team, limited to `teams` if set. The secret is returned once.
 	CreateTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateToken performs a POST /tokens (the `CreateToken` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// The token acts as its creator, limited to `teams` if set. The secret is returned once.
+	// The token acts as its creator, with the creator's role in each team, limited to `teams` if set. The secret is returned once.
 	CreateToken(ctx context.Context, body CreateTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteToken performs a DELETE /tokens/{token} (the `DeleteToken` operationId) request.
@@ -2242,9 +2503,10 @@ func (c *Client) DeleteEnvVar(ctx context.Context, envVar string, reqEditors ...
 
 // GetEnvVar performs a GET /env-vars/{envVar} (the `GetEnvVar` operationId) request.
 //
-// With `reveal=true` the value is included; that needs developer for
-// non-production scopes and owner for production, and is written to
-// the audit log. Viewers never see values.
+// With `reveal=true` the value is included and the read is written
+// to the audit log. Revealing a var whose value reaches the browser
+// (`reachesBrowser`) needs only env.read; any other var needs
+// secret.reveal in the var's scope as well.
 func (c *Client) GetEnvVar(ctx context.Context, envVar string, params *GetEnvVarParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetEnvVarRequest(c.Server, envVar, params)
 	if err != nil {
@@ -2426,6 +2688,8 @@ func (c *Client) WakeEnvironment(ctx context.Context, environment EnvironmentId,
 }
 
 // ListEvents Events the caller may see, newest first
+//
+// Only events of teams where the caller holds event.read.
 //
 // Corresponds with GET /events (the `ListEvents` operationId).
 func (c *Client) ListEvents(ctx context.Context, params *ListEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -2694,6 +2958,23 @@ func (c *Client) GetMe(ctx context.Context, reqEditors ...RequestEditorFn) (*htt
 	return c.Client.Do(req)
 }
 
+// ListPermissions The permission catalogue
+//
+// Every permission a role can grant, in a stable order (internal/authz is the source).
+//
+// Corresponds with GET /permissions (the `ListPermissions` operationId).
+func (c *Client) ListPermissions(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListPermissionsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // DeleteProject performs a DELETE /projects/{project} (the `DeleteProject` operationId) request.
 func (c *Client) DeleteProject(ctx context.Context, project ProjectId, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteProjectRequest(c.Server, project)
@@ -2813,7 +3094,8 @@ func (c *Client) ListBuilds(ctx context.Context, project ProjectId, params *List
 //
 // Builds the head of `branch`, or `commitSha` on it. A build of the
 // production branch deploys to production when it succeeds even while
-// auto-deploy is paused, because a person asked for it.
+// auto-deploy is paused, because a person asked for it. The scope of
+// `deploy` is production for the production branch, else preview.
 //
 // Takes any type of body and a specified content type.
 //
@@ -2834,7 +3116,8 @@ func (c *Client) CreateBuildWithBody(ctx context.Context, project ProjectId, con
 //
 // Builds the head of `branch`, or `commitSha` on it. A build of the
 // production branch deploys to production when it succeeds even while
-// auto-deploy is paused, because a person asked for it.
+// auto-deploy is paused, because a person asked for it. The scope of
+// `deploy` is production for the production branch, else preview.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -2904,6 +3187,7 @@ func (c *Client) CreateDomain(ctx context.Context, project ProjectId, body Creat
 //
 // Values are never returned by this list. `missing` names keys that
 // `.env.example` at the production commit expects and no scope sets.
+// Only vars in scopes where the caller holds env.read are listed.
 func (c *Client) ListEnvVars(ctx context.Context, project ProjectId, params *ListEnvVarsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListEnvVarsRequest(c.Server, project, params)
 	if err != nil {
@@ -3225,6 +3509,8 @@ func (c *Client) ListMembers(ctx context.Context, team TeamId, params *ListMembe
 }
 
 // RemoveMember performs a DELETE /teams/{team}/members/{user} (the `RemoveMember` operationId) request.
+//
+// Fails with `last_owner` when no remaining member could manage roles and members.
 func (c *Client) RemoveMember(ctx context.Context, team TeamId, user string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRemoveMemberRequest(c.Server, team, user)
 	if err != nil {
@@ -3239,7 +3525,10 @@ func (c *Client) RemoveMember(ctx context.Context, team TeamId, user string, req
 
 // SetMemberWithBody Add a user to the team or change their role
 //
-// A team always keeps at least one owner; removing or demoting the last one fails with `last_owner`.
+// A user holds exactly one role in a team. The team must always keep
+// at least one member whose role grants both role.manage and
+// member.manage; a change that would leave none fails with
+// `last_owner`.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3258,7 +3547,10 @@ func (c *Client) SetMemberWithBody(ctx context.Context, team TeamId, user string
 
 // SetMember Add a user to the team or change their role
 //
-// A team always keeps at least one owner; removing or demoting the last one fails with `last_owner`.
+// A user holds exactly one role in a team. The team must always keep
+// at least one member whose role grants both role.manage and
+// member.manage; a change that would leave none fails with
+// `last_owner`.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -3332,6 +3624,129 @@ func (c *Client) CreateProject(ctx context.Context, team TeamId, body CreateProj
 	return c.Client.Do(req)
 }
 
+// ListRoles The team's roles, built-in first
+//
+// Corresponds with GET /teams/{team}/roles (the `ListRoles` operationId).
+func (c *Client) ListRoles(ctx context.Context, team TeamId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListRolesRequest(c.Server, team)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateRoleWithBody Create a custom role
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /teams/{team}/roles (the `CreateRole` operationId).
+func (c *Client) CreateRoleWithBody(ctx context.Context, team TeamId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateRoleRequestWithBody(c.Server, team, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateRole Create a custom role
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /teams/{team}/roles (the `CreateRole` operationId).
+func (c *Client) CreateRole(ctx context.Context, team TeamId, body CreateRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateRoleRequest(c.Server, team, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteRole performs a DELETE /teams/{team}/roles/{role} (the `DeleteRole` operationId) request.
+//
+// Custom roles only (built-in ones are refused with `role_locked`),
+// and only while no member or API token holds the role
+// (`role_in_use`).
+func (c *Client) DeleteRole(ctx context.Context, team TeamId, role RoleId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteRoleRequest(c.Server, team, role)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetRole performs a GET /teams/{team}/roles/{role} (the `GetRole` operationId) request.
+func (c *Client) GetRole(ctx context.Context, team TeamId, role RoleId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetRoleRequest(c.Server, team, role)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateRoleWithBody Rename a role or replace its grants
+//
+// Any role can be edited, built-in ones included. The built-in owner
+// role must keep role.manage and member.manage (refused with
+// `role_locked`), and a change that would leave no member able to
+// manage roles and members fails with `last_owner`.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PATCH /teams/{team}/roles/{role} (the `UpdateRole` operationId).
+func (c *Client) UpdateRoleWithBody(ctx context.Context, team TeamId, role RoleId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateRoleRequestWithBody(c.Server, team, role, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateRole Rename a role or replace its grants
+//
+// Any role can be edited, built-in ones included. The built-in owner
+// role must keep role.manage and member.manage (refused with
+// `role_locked`), and a change that would leave no member able to
+// manage roles and members fails with `last_owner`.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PATCH /teams/{team}/roles/{role} (the `UpdateRole` operationId).
+func (c *Client) UpdateRole(ctx context.Context, team TeamId, role RoleId, body UpdateRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateRoleRequest(c.Server, team, role, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListTokens The caller's API tokens (never their secret)
 //
 // Corresponds with GET /tokens (the `ListTokens` operationId).
@@ -3350,7 +3765,7 @@ func (c *Client) ListTokens(ctx context.Context, reqEditors ...RequestEditorFn) 
 // CreateTokenWithBody performs a POST /tokens (the `CreateToken` operationId) request,
 // with any type of body and a specified content type.
 //
-// The token acts as its creator, limited to `teams` if set. The secret is returned once.
+// The token acts as its creator, with the creator's role in each team, limited to `teams` if set. The secret is returned once.
 func (c *Client) CreateTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateTokenRequestWithBody(c.Server, contentType, body)
 	if err != nil {
@@ -3366,7 +3781,7 @@ func (c *Client) CreateTokenWithBody(ctx context.Context, contentType string, bo
 // CreateToken performs a POST /tokens (the `CreateToken` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// The token acts as its creator, limited to `teams` if set. The secret is returned once.
+// The token acts as its creator, with the creator's role in each team, limited to `teams` if set. The secret is returned once.
 func (c *Client) CreateToken(ctx context.Context, body CreateTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateTokenRequest(c.Server, body)
 	if err != nil {
@@ -4923,6 +5338,33 @@ func NewGetMeRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewListPermissionsRequest constructs an http.Request for the ListPermissions method
+func NewListPermissionsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/permissions"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewDeleteProjectRequest constructs an http.Request for the DeleteProject method
 func NewDeleteProjectRequest(server string, project ProjectId) (*http.Request, error) {
 	var err error
@@ -6255,6 +6697,223 @@ func NewCreateProjectRequestWithBody(server string, team TeamId, contentType str
 	return req, nil
 }
 
+// NewListRolesRequest constructs an http.Request for the ListRoles method
+func NewListRolesRequest(server string, team TeamId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "team", team, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/teams/" + pathParam0 + "/roles"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateRoleRequest calls the generic CreateRole builder with application/json body
+func NewCreateRoleRequest(server string, team TeamId, body CreateRoleJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateRoleRequestWithBody(server, team, "application/json", bodyReader)
+}
+
+// NewCreateRoleRequestWithBody constructs an http.Request for the CreateRole method, with any body, and a specified content type
+func NewCreateRoleRequestWithBody(server string, team TeamId, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "team", team, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/teams/" + pathParam0 + "/roles"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteRoleRequest constructs an http.Request for the DeleteRole method
+func NewDeleteRoleRequest(server string, team TeamId, role RoleId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "team", team, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "role", role, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/teams/" + pathParam0 + "/roles/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetRoleRequest constructs an http.Request for the GetRole method
+func NewGetRoleRequest(server string, team TeamId, role RoleId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "team", team, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "role", role, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/teams/" + pathParam0 + "/roles/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateRoleRequest calls the generic UpdateRole builder with application/json body
+func NewUpdateRoleRequest(server string, team TeamId, role RoleId, body UpdateRoleJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateRoleRequestWithBody(server, team, role, "application/json", bodyReader)
+}
+
+// NewUpdateRoleRequestWithBody constructs an http.Request for the UpdateRole method, with any body, and a specified content type
+func NewUpdateRoleRequestWithBody(server string, team TeamId, role RoleId, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "team", team, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "role", role, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/teams/" + pathParam0 + "/roles/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListTokensRequest constructs an http.Request for the ListTokens method
 func NewListTokensRequest(server string) (*http.Request, error) {
 	var err error
@@ -6479,9 +7138,10 @@ type ClientWithResponsesInterface interface {
 
 	// GetEnvVarWithResponse performs a GET /env-vars/{envVar} (the `GetEnvVar` operationId) request.
 	//
-	// With `reveal=true` the value is included; that needs developer for
-	// non-production scopes and owner for production, and is written to
-	// the audit log. Viewers never see values.
+	// With `reveal=true` the value is included and the read is written
+	// to the audit log. Revealing a var whose value reaches the browser
+	// (`reachesBrowser`) needs only env.read; any other var needs
+	// secret.reveal in the var's scope as well.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetEnvVarWithResponse(ctx context.Context, envVar string, params *GetEnvVarParams, reqEditors ...RequestEditorFn) (*GetEnvVarResponse, error)
@@ -6565,6 +7225,8 @@ type ClientWithResponsesInterface interface {
 	WakeEnvironmentWithResponse(ctx context.Context, environment EnvironmentId, reqEditors ...RequestEditorFn) (*WakeEnvironmentResponse, error)
 
 	// ListEventsWithResponse Events the caller may see, newest first
+	//
+	// Only events of teams where the caller holds event.read.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -6689,6 +7351,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /me (the `GetMe` operationId).
 	GetMeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetMeResponse, error)
 
+	// ListPermissionsWithResponse The permission catalogue
+	//
+	// Every permission a role can grant, in a stable order (internal/authz is the source).
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /permissions (the `ListPermissions` operationId).
+	ListPermissionsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListPermissionsResponse, error)
+
 	// DeleteProjectWithResponse performs a DELETE /projects/{project} (the `DeleteProject` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -6746,7 +7417,8 @@ type ClientWithResponsesInterface interface {
 	//
 	// Builds the head of `branch`, or `commitSha` on it. A build of the
 	// production branch deploys to production when it succeeds even while
-	// auto-deploy is paused, because a person asked for it.
+	// auto-deploy is paused, because a person asked for it. The scope of
+	// `deploy` is production for the production branch, else preview.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6757,7 +7429,8 @@ type ClientWithResponsesInterface interface {
 	//
 	// Builds the head of `branch`, or `commitSha` on it. A build of the
 	// production branch deploys to production when it succeeds even while
-	// auto-deploy is paused, because a person asked for it.
+	// auto-deploy is paused, because a person asked for it. The scope of
+	// `deploy` is production for the production branch, else preview.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6791,6 +7464,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Values are never returned by this list. `missing` names keys that
 	// `.env.example` at the production commit expects and no scope sets.
+	// Only vars in scopes where the caller holds env.read are listed.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListEnvVarsWithResponse(ctx context.Context, project ProjectId, params *ListEnvVarsParams, reqEditors ...RequestEditorFn) (*ListEnvVarsResponse, error)
@@ -6929,12 +7603,17 @@ type ClientWithResponsesInterface interface {
 
 	// RemoveMemberWithResponse performs a DELETE /teams/{team}/members/{user} (the `RemoveMember` operationId) request.
 	//
+	// Fails with `last_owner` when no remaining member could manage roles and members.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	RemoveMemberWithResponse(ctx context.Context, team TeamId, user string, reqEditors ...RequestEditorFn) (*RemoveMemberResponse, error)
 
 	// SetMemberWithBodyWithResponse Add a user to the team or change their role
 	//
-	// A team always keeps at least one owner; removing or demoting the last one fails with `last_owner`.
+	// A user holds exactly one role in a team. The team must always keep
+	// at least one member whose role grants both role.manage and
+	// member.manage; a change that would leave none fails with
+	// `last_owner`.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6943,7 +7622,10 @@ type ClientWithResponsesInterface interface {
 
 	// SetMemberWithResponse Add a user to the team or change their role
 	//
-	// A team always keeps at least one owner; removing or demoting the last one fails with `last_owner`.
+	// A user holds exactly one role in a team. The team must always keep
+	// at least one member whose role grants both role.manage and
+	// member.manage; a change that would leave none fails with
+	// `last_owner`.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6979,6 +7661,65 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /teams/{team}/projects (the `CreateProject` operationId).
 	CreateProjectWithResponse(ctx context.Context, team TeamId, body CreateProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateProjectResponse, error)
 
+	// ListRolesWithResponse The team's roles, built-in first
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /teams/{team}/roles (the `ListRoles` operationId).
+	ListRolesWithResponse(ctx context.Context, team TeamId, reqEditors ...RequestEditorFn) (*ListRolesResponse, error)
+
+	// CreateRoleWithBodyWithResponse Create a custom role
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /teams/{team}/roles (the `CreateRole` operationId).
+	CreateRoleWithBodyWithResponse(ctx context.Context, team TeamId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateRoleResponse, error)
+
+	// CreateRoleWithResponse Create a custom role
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /teams/{team}/roles (the `CreateRole` operationId).
+	CreateRoleWithResponse(ctx context.Context, team TeamId, body CreateRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateRoleResponse, error)
+
+	// DeleteRoleWithResponse performs a DELETE /teams/{team}/roles/{role} (the `DeleteRole` operationId) request.
+	//
+	// Custom roles only (built-in ones are refused with `role_locked`),
+	// and only while no member or API token holds the role
+	// (`role_in_use`).
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteRoleWithResponse(ctx context.Context, team TeamId, role RoleId, reqEditors ...RequestEditorFn) (*DeleteRoleResponse, error)
+
+	// GetRoleWithResponse performs a GET /teams/{team}/roles/{role} (the `GetRole` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetRoleWithResponse(ctx context.Context, team TeamId, role RoleId, reqEditors ...RequestEditorFn) (*GetRoleResponse, error)
+
+	// UpdateRoleWithBodyWithResponse Rename a role or replace its grants
+	//
+	// Any role can be edited, built-in ones included. The built-in owner
+	// role must keep role.manage and member.manage (refused with
+	// `role_locked`), and a change that would leave no member able to
+	// manage roles and members fails with `last_owner`.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /teams/{team}/roles/{role} (the `UpdateRole` operationId).
+	UpdateRoleWithBodyWithResponse(ctx context.Context, team TeamId, role RoleId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateRoleResponse, error)
+
+	// UpdateRoleWithResponse Rename a role or replace its grants
+	//
+	// Any role can be edited, built-in ones included. The built-in owner
+	// role must keep role.manage and member.manage (refused with
+	// `role_locked`), and a change that would leave no member able to
+	// manage roles and members fails with `last_owner`.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /teams/{team}/roles/{role} (the `UpdateRole` operationId).
+	UpdateRoleWithResponse(ctx context.Context, team TeamId, role RoleId, body UpdateRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateRoleResponse, error)
+
 	// ListTokensWithResponse The caller's API tokens (never their secret)
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -6989,7 +7730,7 @@ type ClientWithResponsesInterface interface {
 	// CreateTokenWithBodyWithResponse performs a POST /tokens (the `CreateToken` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// The token acts as its creator, limited to `teams` if set. The secret is returned once.
+	// The token acts as its creator, with the creator's role in each team, limited to `teams` if set. The secret is returned once.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	CreateTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateTokenResponse, error)
@@ -6997,7 +7738,7 @@ type ClientWithResponsesInterface interface {
 	// CreateTokenWithResponse performs a POST /tokens (the `CreateToken` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// The token acts as its creator, limited to `teams` if set. The secret is returned once.
+	// The token acts as its creator, with the creator's role in each team, limited to `teams` if set. The secret is returned once.
 	CreateTokenWithResponse(ctx context.Context, body CreateTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateTokenResponse, error)
 
 	// DeleteTokenWithResponse performs a DELETE /tokens/{token} (the `DeleteToken` operationId) request.
@@ -8457,6 +9198,47 @@ func (r GetMeResponse) ContentType() string {
 	return ""
 }
 
+type ListPermissionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PermissionList
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListPermissionsResponse) GetJSON200() *PermissionList {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ListPermissionsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListPermissionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListPermissionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListPermissionsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type DeleteProjectResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -9796,6 +10578,288 @@ func (r CreateProjectResponse) ContentType() string {
 	return ""
 }
 
+type ListRolesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RoleList
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListRolesResponse) GetJSON200() *RoleList {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListRolesResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r ListRolesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListRolesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListRolesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListRolesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateRoleResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *Role
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateRoleResponse) GetJSON201() *Role {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateRoleResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateRoleResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateRoleResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateRoleResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateRoleResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateRoleResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateRoleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteRoleResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteRoleResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DeleteRoleResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r DeleteRoleResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteRoleResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteRoleResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteRoleResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteRoleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetRoleResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Role
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetRoleResponse) GetJSON200() *Role {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetRoleResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r GetRoleResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetRoleResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetRoleResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetRoleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateRoleResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Role
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateRoleResponse) GetJSON200() *Role {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UpdateRoleResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UpdateRoleResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UpdateRoleResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r UpdateRoleResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateRoleResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateRoleResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateRoleResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateRoleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListTokensResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -10087,9 +11151,10 @@ func (c *ClientWithResponses) DeleteEnvVarWithResponse(ctx context.Context, envV
 
 // GetEnvVarWithResponse performs a GET /env-vars/{envVar} (the `GetEnvVar` operationId) request.
 //
-// With `reveal=true` the value is included; that needs developer for
-// non-production scopes and owner for production, and is written to
-// the audit log. Viewers never see values.
+// With `reveal=true` the value is included and the read is written
+// to the audit log. Revealing a var whose value reaches the browser
+// (`reachesBrowser`) needs only env.read; any other var needs
+// secret.reveal in the var's scope as well.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetEnvVarWithResponse(ctx context.Context, envVar string, params *GetEnvVarParams, reqEditors ...RequestEditorFn) (*GetEnvVarResponse, error) {
@@ -10239,6 +11304,8 @@ func (c *ClientWithResponses) WakeEnvironmentWithResponse(ctx context.Context, e
 }
 
 // ListEventsWithResponse Events the caller may see, newest first
+//
+// Only events of teams where the caller holds event.read.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -10465,6 +11532,21 @@ func (c *ClientWithResponses) GetMeWithResponse(ctx context.Context, reqEditors 
 	return ParseGetMeResponse(rsp)
 }
 
+// ListPermissionsWithResponse The permission catalogue
+//
+// Every permission a role can grant, in a stable order (internal/authz is the source).
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /permissions (the `ListPermissions` operationId).
+func (c *ClientWithResponses) ListPermissionsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListPermissionsResponse, error) {
+	rsp, err := c.ListPermissions(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListPermissionsResponse(rsp)
+}
+
 // DeleteProjectWithResponse performs a DELETE /projects/{project} (the `DeleteProject` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -10564,7 +11646,8 @@ func (c *ClientWithResponses) ListBuildsWithResponse(ctx context.Context, projec
 //
 // Builds the head of `branch`, or `commitSha` on it. A build of the
 // production branch deploys to production when it succeeds even while
-// auto-deploy is paused, because a person asked for it.
+// auto-deploy is paused, because a person asked for it. The scope of
+// `deploy` is production for the production branch, else preview.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -10581,7 +11664,8 @@ func (c *ClientWithResponses) CreateBuildWithBodyWithResponse(ctx context.Contex
 //
 // Builds the head of `branch`, or `commitSha` on it. A build of the
 // production branch deploys to production when it succeeds even while
-// auto-deploy is paused, because a person asked for it.
+// auto-deploy is paused, because a person asked for it. The scope of
+// `deploy` is production for the production branch, else preview.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -10639,6 +11723,7 @@ func (c *ClientWithResponses) CreateDomainWithResponse(ctx context.Context, proj
 //
 // Values are never returned by this list. `missing` names keys that
 // `.env.example` at the production commit expects and no scope sets.
+// Only vars in scopes where the caller holds env.read are listed.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ListEnvVarsWithResponse(ctx context.Context, project ProjectId, params *ListEnvVarsParams, reqEditors ...RequestEditorFn) (*ListEnvVarsResponse, error) {
@@ -10903,6 +11988,8 @@ func (c *ClientWithResponses) ListMembersWithResponse(ctx context.Context, team 
 
 // RemoveMemberWithResponse performs a DELETE /teams/{team}/members/{user} (the `RemoveMember` operationId) request.
 //
+// Fails with `last_owner` when no remaining member could manage roles and members.
+//
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) RemoveMemberWithResponse(ctx context.Context, team TeamId, user string, reqEditors ...RequestEditorFn) (*RemoveMemberResponse, error) {
 	rsp, err := c.RemoveMember(ctx, team, user, reqEditors...)
@@ -10914,7 +12001,10 @@ func (c *ClientWithResponses) RemoveMemberWithResponse(ctx context.Context, team
 
 // SetMemberWithBodyWithResponse Add a user to the team or change their role
 //
-// A team always keeps at least one owner; removing or demoting the last one fails with `last_owner`.
+// A user holds exactly one role in a team. The team must always keep
+// at least one member whose role grants both role.manage and
+// member.manage; a change that would leave none fails with
+// `last_owner`.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -10929,7 +12019,10 @@ func (c *ClientWithResponses) SetMemberWithBodyWithResponse(ctx context.Context,
 
 // SetMemberWithResponse Add a user to the team or change their role
 //
-// A team always keeps at least one owner; removing or demoting the last one fails with `last_owner`.
+// A user holds exactly one role in a team. The team must always keep
+// at least one member whose role grants both role.manage and
+// member.manage; a change that would leave none fails with
+// `last_owner`.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -10989,6 +12082,107 @@ func (c *ClientWithResponses) CreateProjectWithResponse(ctx context.Context, tea
 	return ParseCreateProjectResponse(rsp)
 }
 
+// ListRolesWithResponse The team's roles, built-in first
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /teams/{team}/roles (the `ListRoles` operationId).
+func (c *ClientWithResponses) ListRolesWithResponse(ctx context.Context, team TeamId, reqEditors ...RequestEditorFn) (*ListRolesResponse, error) {
+	rsp, err := c.ListRoles(ctx, team, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListRolesResponse(rsp)
+}
+
+// CreateRoleWithBodyWithResponse Create a custom role
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /teams/{team}/roles (the `CreateRole` operationId).
+func (c *ClientWithResponses) CreateRoleWithBodyWithResponse(ctx context.Context, team TeamId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateRoleResponse, error) {
+	rsp, err := c.CreateRoleWithBody(ctx, team, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateRoleResponse(rsp)
+}
+
+// CreateRoleWithResponse Create a custom role
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /teams/{team}/roles (the `CreateRole` operationId).
+func (c *ClientWithResponses) CreateRoleWithResponse(ctx context.Context, team TeamId, body CreateRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateRoleResponse, error) {
+	rsp, err := c.CreateRole(ctx, team, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateRoleResponse(rsp)
+}
+
+// DeleteRoleWithResponse performs a DELETE /teams/{team}/roles/{role} (the `DeleteRole` operationId) request.
+//
+// Custom roles only (built-in ones are refused with `role_locked`),
+// and only while no member or API token holds the role
+// (`role_in_use`).
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteRoleWithResponse(ctx context.Context, team TeamId, role RoleId, reqEditors ...RequestEditorFn) (*DeleteRoleResponse, error) {
+	rsp, err := c.DeleteRole(ctx, team, role, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteRoleResponse(rsp)
+}
+
+// GetRoleWithResponse performs a GET /teams/{team}/roles/{role} (the `GetRole` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetRoleWithResponse(ctx context.Context, team TeamId, role RoleId, reqEditors ...RequestEditorFn) (*GetRoleResponse, error) {
+	rsp, err := c.GetRole(ctx, team, role, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetRoleResponse(rsp)
+}
+
+// UpdateRoleWithBodyWithResponse Rename a role or replace its grants
+//
+// Any role can be edited, built-in ones included. The built-in owner
+// role must keep role.manage and member.manage (refused with
+// `role_locked`), and a change that would leave no member able to
+// manage roles and members fails with `last_owner`.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /teams/{team}/roles/{role} (the `UpdateRole` operationId).
+func (c *ClientWithResponses) UpdateRoleWithBodyWithResponse(ctx context.Context, team TeamId, role RoleId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateRoleResponse, error) {
+	rsp, err := c.UpdateRoleWithBody(ctx, team, role, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateRoleResponse(rsp)
+}
+
+// UpdateRoleWithResponse Rename a role or replace its grants
+//
+// Any role can be edited, built-in ones included. The built-in owner
+// role must keep role.manage and member.manage (refused with
+// `role_locked`), and a change that would leave no member able to
+// manage roles and members fails with `last_owner`.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /teams/{team}/roles/{role} (the `UpdateRole` operationId).
+func (c *ClientWithResponses) UpdateRoleWithResponse(ctx context.Context, team TeamId, role RoleId, body UpdateRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateRoleResponse, error) {
+	rsp, err := c.UpdateRole(ctx, team, role, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateRoleResponse(rsp)
+}
+
 // ListTokensWithResponse The caller's API tokens (never their secret)
 //
 // Returns a wrapper object for the known response body format(s).
@@ -11005,7 +12199,7 @@ func (c *ClientWithResponses) ListTokensWithResponse(ctx context.Context, reqEdi
 // CreateTokenWithBodyWithResponse performs a POST /tokens (the `CreateToken` operationId) request,
 // with any type of body and a specified content type.
 //
-// The token acts as its creator, limited to `teams` if set. The secret is returned once.
+// The token acts as its creator, with the creator's role in each team, limited to `teams` if set. The secret is returned once.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) CreateTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateTokenResponse, error) {
@@ -11019,7 +12213,7 @@ func (c *ClientWithResponses) CreateTokenWithBodyWithResponse(ctx context.Contex
 // CreateTokenWithResponse performs a POST /tokens (the `CreateToken` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// The token acts as its creator, limited to `teams` if set. The secret is returned once.
+// The token acts as its creator, with the creator's role in each team, limited to `teams` if set. The secret is returned once.
 func (c *ClientWithResponses) CreateTokenWithResponse(ctx context.Context, body CreateTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateTokenResponse, error) {
 	rsp, err := c.CreateToken(ctx, body, reqEditors...)
 	if err != nil {
@@ -11978,6 +13172,32 @@ func ParseGetMeResponse(rsp *http.Response) (*GetMeResponse, error) {
 	return response, nil
 }
 
+// ParseListPermissionsResponse parses an HTTP response from a ListPermissionsWithResponse call
+func ParseListPermissionsResponse(rsp *http.Response) (*ListPermissionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListPermissionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PermissionList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseDeleteProjectResponse parses an HTTP response from a DeleteProjectWithResponse call
 func ParseDeleteProjectResponse(rsp *http.Response) (*DeleteProjectResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -12910,6 +14130,216 @@ func ParseCreateProjectResponse(rsp *http.Response) (*CreateProjectResponse, err
 	return response, nil
 }
 
+// ParseListRolesResponse parses an HTTP response from a ListRolesWithResponse call
+func ParseListRolesResponse(rsp *http.Response) (*ListRolesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListRolesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RoleList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateRoleResponse parses an HTTP response from a CreateRoleWithResponse call
+func ParseCreateRoleResponse(rsp *http.Response) (*CreateRoleResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateRoleResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest Role
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteRoleResponse parses an HTTP response from a DeleteRoleWithResponse call
+func ParseDeleteRoleResponse(rsp *http.Response) (*DeleteRoleResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteRoleResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetRoleResponse parses an HTTP response from a GetRoleWithResponse call
+func ParseGetRoleResponse(rsp *http.Response) (*GetRoleResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetRoleResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Role
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateRoleResponse parses an HTTP response from a UpdateRoleWithResponse call
+func ParseUpdateRoleResponse(rsp *http.Response) (*UpdateRoleResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateRoleResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Role
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListTokensResponse parses an HTTP response from a ListTokensWithResponse call
 func ParseListTokensResponse(rsp *http.Response) (*ListTokensResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -13094,6 +14524,9 @@ type ServerInterface interface {
 	// GetMe The signed-in user, their teams and whether they are a platform admin
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// ListPermissions The permission catalogue
+	// (GET /permissions)
+	ListPermissions(w http.ResponseWriter, r *http.Request)
 
 	// (DELETE /projects/{project})
 	DeleteProject(w http.ResponseWriter, r *http.Request, project ProjectId)
@@ -13175,6 +14608,21 @@ type ServerInterface interface {
 	// CreateProject Create a project from a GitHub repository
 	// (POST /teams/{team}/projects)
 	CreateProject(w http.ResponseWriter, r *http.Request, team TeamId)
+	// ListRoles The team's roles, built-in first
+	// (GET /teams/{team}/roles)
+	ListRoles(w http.ResponseWriter, r *http.Request, team TeamId)
+	// CreateRole Create a custom role
+	// (POST /teams/{team}/roles)
+	CreateRole(w http.ResponseWriter, r *http.Request, team TeamId)
+
+	// (DELETE /teams/{team}/roles/{role})
+	DeleteRole(w http.ResponseWriter, r *http.Request, team TeamId, role RoleId)
+
+	// (GET /teams/{team}/roles/{role})
+	GetRole(w http.ResponseWriter, r *http.Request, team TeamId, role RoleId)
+	// UpdateRole Rename a role or replace its grants
+	// (PATCH /teams/{team}/roles/{role})
+	UpdateRole(w http.ResponseWriter, r *http.Request, team TeamId, role RoleId)
 	// ListTokens The caller's API tokens (never their secret)
 	// (GET /tokens)
 	ListTokens(w http.ResponseWriter, r *http.Request)
@@ -14338,6 +15786,20 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 	handler.ServeHTTP(w, r)
 }
 
+// ListPermissions operation middleware
+func (siw *ServerInterfaceWrapper) ListPermissions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPermissions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteProject operation middleware
 func (siw *ServerInterfaceWrapper) DeleteProject(w http.ResponseWriter, r *http.Request) {
 
@@ -15237,6 +16699,163 @@ func (siw *ServerInterfaceWrapper) CreateProject(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ListRoles operation middleware
+func (siw *ServerInterfaceWrapper) ListRoles(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "team" -------------
+	var team TeamId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "team", r.PathValue("team"), &team, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "team", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRoles(w, r, team)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateRole operation middleware
+func (siw *ServerInterfaceWrapper) CreateRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "team" -------------
+	var team TeamId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "team", r.PathValue("team"), &team, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "team", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRole(w, r, team)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteRole operation middleware
+func (siw *ServerInterfaceWrapper) DeleteRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "team" -------------
+	var team TeamId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "team", r.PathValue("team"), &team, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "team", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "role" -------------
+	var role RoleId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "role", r.PathValue("role"), &role, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteRole(w, r, team, role)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRole operation middleware
+func (siw *ServerInterfaceWrapper) GetRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "team" -------------
+	var team TeamId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "team", r.PathValue("team"), &team, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "team", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "role" -------------
+	var role RoleId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "role", r.PathValue("role"), &role, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRole(w, r, team, role)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateRole operation middleware
+func (siw *ServerInterfaceWrapper) UpdateRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "team" -------------
+	var team TeamId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "team", r.PathValue("team"), &team, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "team", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "role" -------------
+	var role RoleId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "role", r.PathValue("role"), &role, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateRole(w, r, team, role)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListTokens operation middleware
 func (siw *ServerInterfaceWrapper) ListTokens(w http.ResponseWriter, r *http.Request) {
 
@@ -15425,6 +17044,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/teams/{team}/members", wrapper.ListMembers)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/teams/{team}/members/{user}", wrapper.RemoveMember)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/teams/{team}/members/{user}", wrapper.SetMember)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/permissions", wrapper.ListPermissions)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/teams/{team}/roles", wrapper.ListRoles)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/teams/{team}/roles", wrapper.CreateRole)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/teams/{team}/roles/{role}", wrapper.DeleteRole)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/teams/{team}/roles/{role}", wrapper.GetRole)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/teams/{team}/roles/{role}", wrapper.UpdateRole)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/github/webhook", wrapper.GithubWebhook)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/github/installations", wrapper.ListGithubInstallations)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/github/installations/{installation}/repositories", wrapper.ListGithubRepositories)
@@ -15483,181 +17108,206 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

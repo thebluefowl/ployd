@@ -28,7 +28,7 @@ Generated code (do not edit; `make generate` rewrites it, CI fails if it is stal
 **IDs.** Opaque strings: a type prefix, `_`, then a lowercase ULID (26 characters), e.g.
 `prj_01jf3v8k2m4n6p8r0s2t4v6x8z`. Prefixes: `usr` user, `team` team, `prj` project, `env` environment, `bld` build,
 `rel` release, `var` env var, `dom` domain, `job` job, `run` job run, `tok` API token, `hook` deploy hook, `evt` event,
-`shr` share link. Clients must not parse them. Slugs (team, project) are separate, human-readable and unique where
+`shr` share link, `rol` role. Clients must not parse them. Slugs (team, project) are separate, human-readable and unique where
 noted.
 
 **Kubernetes names.** A CR is named after the ID with `_` replaced by `-` (`rel-01jf...`), except `Project` CRs, which
@@ -46,19 +46,37 @@ no `nextCursor` means the last page.
 **Hashes.** Blobs are addressed by the lowercase hex BLAKE3-256 of their bytes (64 characters) and stored at
 `blobs/<hash>` in the bucket.
 
-## Choices marked as not yet confirmed
+## Decided 2026-12-08
 
-The design leaves six choices to Vishnu. The contracts follow the proposed default for each and mark the places with
-`x-ployd-unconfirmed` (OpenAPI) or an `UNCONFIRMED` comment (proto, schemas, Go), so a change is a local edit:
+The design left six choices open (UC1 to UC6). The owner decided all six on 2026-12-08; they are final and the
+contracts follow them:
 
-| Tag | Proposed default | Where it shows |
+| Tag | Decision | Where it shows |
 |---|---|---|
-| `UC1` | Rollback keeps today's env values and pauses auto-deploy | `POST /environments/{environment}/rollback`, `Project.autoDeployPaused` |
-| `UC2` | Only Owners deploy, roll back and promote production, and read or write production secrets | `x-ployd-role` on those operations |
-| `UC3` | Runtime-public env (`/__ployd/env.js`) is opt-in per project, off by default | `Project.runtimePublicEnv`, manifest `publicEnv` |
-| `UC4` | `@ployd/next-cache` deferred | nothing in the contracts depends on it |
-| `UC5` | Previews require sign-in (preview protection) by default | `Project.protection.previews`, `edge.proto` `Protection` |
+| `UC1` | Rollback keeps today's env values and pauses auto-deploy (production) until someone resumes | `POST /environments/{environment}/rollback`, `Project.autoDeployPaused`, `release.rolled_back` `autoDeployPaused` |
+| `UC2` | **Replaced by role-based access control.** Deploy, rollback, promote and reading or writing secrets are permissions granted by a team's editable roles, not a fixed "owners only" rule. Each team is seeded with three roles from built-in templates (owner: everything; developer: no production deploy, rollback, promote, env write or secret reveal by default; viewer: read only), which members with `role.manage` may edit; custom roles can be added. The seeded owner role always keeps `role.manage` and `member.manage` and cannot be deleted, and a team always keeps a member who holds both. The catalogue, templates, check (`Allow`) and lockout guard live in [`internal/authz`](../internal/authz) | `x-ployd-permission` on every operation, `/permissions`, `/teams/{team}/roles`, `Member.roleId` |
+| `UC3` | Runtime-public env (`/__ployd/env.js`) is opt-in per project (`runtime_public` kind), off by default | `Project.runtimePublicEnv`, `EnvKind`, manifest `publicEnv` |
+| `UC4` | `@ployd/next-cache` deferred past Phase 1 | nothing in the contracts depends on it |
+| `UC5` | Previews require team sign-in by default; a public preview is a per-project setting | `Project.protection.previews`, `edge.proto` `Protection` |
 | `UC6` | One build per pod | nothing in the contracts depends on it |
+
+## Permissions on API operations
+
+Every operation in `openapi.yaml` carries `x-ployd-phase` and `x-ployd-permission`:
+
+- `x-ployd-permission` is a permission from the catalogue in `internal/authz` (also served by `GET /permissions` and
+  listed in the `PermissionName` schema), or one of three special values: `public` (no session; authenticated another
+  way, such as a webhook signature), `authenticated` (any signed-in user, no team permission needed) and
+  `platform-admin` (a user in PloydConfig `spec.platformAdmins`). The caller's role in the team that owns the target
+  must grant the permission. Platform admins are outside team roles: besides the install-level operations they have
+  implicit full access to every team for support, and each such use is recorded in the audit log.
+- `x-ployd-scope` appears exactly on operations whose permission is scoped and says where the scope comes from:
+  `environment` (the kind of the environment the operation targets or deploys to; for `POST /projects/{project}/builds`
+  production for the production branch, else preview), `env-var` (the var's scope: `production` stays production,
+  `preview` and `branch:<name>` are preview) or `production` (always production).
+
+`contracts_test.go` fails if an operation lacks either extension, names a permission the catalogue does not have, or
+gets `x-ployd-scope` wrong, and if the `PermissionName` enum or the role example drifts from `internal/authz`.
 
 ## Things the design leaves open, marked rather than guessed
 
