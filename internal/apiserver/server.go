@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 The Ployd Authors
+
+// Package apiserver implements ployd-api's REST API (contracts/openapi.yaml,
+// the generated internal/api/v1 ServerInterface over net/http): sign-in
+// with GitHub and its rules, the GitHub App and its webhooks, projects, env
+// vars, builds, environments, releases and rollback (WP-03 a and b).
+//
+// Every operation is guarded in one place (guard.go) from the operation's
+// own x-ployd-phase and x-ployd-permission in the embedded spec: Phase 2+
+// operations answer 501, public ones skip authentication, and team
+// permissions are checked against the caller's role (internal/authz) on
+// the team that owns the target, after resolving the target from the path
+// (and, for env-dependent permissions, from the body).
+//
+// Build log and event streams (WP-03 c) are not here: they are a Streams
+// value given in Config.
+package apiserver
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+
+	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
+	"github.com/thebluefowl/ployd/internal/db"
+)
+
+// BasePath is where the API is served (openapi.yaml servers).
+const BasePath = "/api/v1"
+
+// Streams serves the SSE operations (WP-03 c, internal/apiserver/sse).
+// The guard has already authenticated the caller (CallerFrom) and checked
+// `view` on the build's project, or on the team/project query of the event
+// stream, before these are called.
+type Streams interface {
+	StreamBuildLogs(w http.ResponseWriter, r *http.Request, build apiv1.BuildId, params apiv1.StreamBuildLogsParams)
+	StreamEvents(w http.ResponseWriter, r *http.Request, params apiv1.StreamEventsParams)
+}
+
+// Config is what the server needs.
+type Config struct {
+	Store   *db.Store
+	GitHub  GitHub
+	Install InstallConfig
+	// Streams serves build logs and events; nil answers 501.
+	Streams Streams
+	// PublicURL is where the API (and dashboard) are reached, e.g.
+	// https://ployd.example.com; the OAuth callback is PublicURL +
+	// /api/v1/auth/github/callback.
+	PublicURL string
+	// WebhookSecret checks GitHub webhook signatures; empty refuses every
+	// delivery.
+	WebhookSecret string
+	// InsecureCookies drops the Secure attribute (plain-HTTP dev only).
+	InsecureCookies bool
+	// SessionTTL is how long an idle session lasts (default 14 days).
+	SessionTTL time.Duration
+	Logger     *slog.Logger
+	// Now is the clock (tests).
+	Now func() time.Time
+}
+
+// Server implements apiv1.ServerInterface.
+type Server struct {
+	cfg   Config
+	store *db.Store
+	gh    GitHub
+	log   *slog.Logger
+	now   func() time.Time
+	ops   map[string]opInfo // by "METHOD /api/v1/path"
+}
+
+var _ apiv1.ServerInterface = (*Server)(nil)
+
+// New checks cfg and returns a server.
+func New(cfg Config) (*Server, error) {
+	if cfg.Store == nil {
+		return nil, errors.New("apiserver: Store is required")
+	}
+	if cfg.GitHub == nil {
+		return nil, errors.New("apiserver: GitHub is required")
+	}
+	if cfg.Install == nil {
+		return nil, errors.New("apiserver: Install is required")
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.SessionTTL <= 0 {
+		cfg.SessionTTL = 14 * 24 * time.Hour
+	}
+	ops, err := loadOps()
+	if err != nil {
+		return nil, err
+	}
+	return &Server{cfg: cfg, store: cfg.Store, gh: cfg.GitHub, log: cfg.Logger, now: cfg.Now, ops: ops}, nil
+}
+
+// Handler returns the API under BasePath. Anything else under BasePath
+// that matches no operation is a 404 with the standard error body.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc(BasePath+"/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "not_found", "no such operation")
+	})
+	return apiv1.HandlerWithOptions(s, apiv1.StdHTTPServerOptions{
+		BaseURL:    BasePath,
+		BaseRouter: &guardedMux{mux: mux, s: s},
+		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
+			var he *apiv1.RequiredHeaderError
+			if errors.As(err, &he) && he.ParamName == "X-Hub-Signature-256" {
+				// An unsigned webhook is unauthenticated, not malformed.
+				writeError(w, http.StatusUnauthorized, "unauthorized", "missing webhook signature")
+				return
+			}
+			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		},
+	})
+}
+
+// Store is the server's store (for wiring the stream packages).
+func (s *Server) Store() *db.Store { return s.store }

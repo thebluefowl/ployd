@@ -17,6 +17,20 @@ api:
   enabled: true
   replicas: 1
   port: 8080
+  # Edge control stream (gRPC) port; ployd-edge dials ployd-api:<grpcPort>.
+  grpcPort: 9090
+  # Where people reach the API and dashboard, e.g. https://ployd.example.com
+  # (the GitHub OAuth callback is <publicURL>/api/v1/auth/github/callback).
+  # Empty: taken from each request's Host.
+  publicURL: ""
+  # GitHub's web URL for the OAuth sign-in flow (default https://github.com;
+  # the fake GitHub's URL in kind).
+  githubOAuthURL: ""
+  # Drop the Secure attribute from cookies: plain-HTTP development only.
+  insecureCookies: false
+  # Development only: creates a platform-admin user, the default team and
+  # an Owner API token with this secret at start. Never set in production.
+  devBootstrapToken: ""
   resources:
     requests:
       cpu: 10m
