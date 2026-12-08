@@ -33,6 +33,7 @@ const (
 type SPAWorkload struct {
 	// ManifestKey is the object key of the release manifest,
 	// manifests/<release-id>.json (contracts/manifest.schema.json).
+	// +kubebuilder:validation:MinLength=1
 	ManifestKey string `json:"manifestKey"`
 }
 
@@ -43,6 +44,8 @@ type NodeServerWorkload struct {
 	Image string `json:"image"`
 	// +optional
 	Command []string `json:"command,omitempty"`
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
 	// +kubebuilder:default=3000
 	Port int32 `json:"port,omitempty"`
 	// HealthPath for readiness; empty means a TCP check.
@@ -67,6 +70,9 @@ type StaticMount struct {
 
 // Workload is a discriminated union on Type: exactly the member named by
 // Type is set.
+//
+// +kubebuilder:validation:XValidation:rule="(self.type == 'spa') == has(self.spa)",message="spa is required when type is spa and forbidden otherwise"
+// +kubebuilder:validation:XValidation:rule="(self.type == 'node-server') == has(self.nodeServer)",message="nodeServer is required when type is node-server and forbidden otherwise"
 type Workload struct {
 	Type WorkloadType `json:"type"`
 	// +optional
@@ -76,6 +82,8 @@ type Workload struct {
 }
 
 // ReleaseSpec is immutable once created: every deploy makes a new Release.
+//
+// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="Release spec is immutable: every deploy, rollback or promote creates a new Release"
 type ReleaseSpec struct {
 	// ID is the Postgres release ID (rel_...).
 	ID             string    `json:"id"`
@@ -115,9 +123,11 @@ type ReleaseStatus struct {
 //
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
+// +kubebuilder:resource:shortName=prel,categories=ployd
 // +kubebuilder:printcolumn:name="Type",type=string,JSONPath=`.spec.workload.type`
 // +kubebuilder:printcolumn:name="Source",type=string,JSONPath=`.spec.source`
 // +kubebuilder:printcolumn:name="Commit",type=string,JSONPath=`.spec.commitSha`
+// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 type Release struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

@@ -16,11 +16,16 @@ type PloydConfigSpec struct {
 	// +kubebuilder:validation:MinItems=1
 	PlatformAdmins []string `json:"platformAdmins"`
 	// MainDomain gives projects and previews hostnames (<project>.<domain>).
-	// Empty disables previews.
+	// Empty disables previews. An RFC 1123 DNS name, lowercase.
 	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^$|^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$`
 	MainDomain string `json:"mainDomain,omitempty"`
-	// PreviewDomain, when set, hosts previews instead of MainDomain.
+	// PreviewDomain, when set, hosts previews instead of MainDomain. An
+	// RFC 1123 DNS name, lowercase.
 	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^$|^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$`
 	PreviewDomain string `json:"previewDomain,omitempty"`
 	// MaxPreviews caps running server-app previews install-wide.
 	// +kubebuilder:validation:Minimum=0
@@ -49,7 +54,10 @@ type PloydConfigStatus struct {
 //
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:scope=Cluster
+// +kubebuilder:resource:scope=Cluster,shortName=pcfg,categories=ployd
+// +kubebuilder:validation:XValidation:rule="self.metadata.name == 'ployd'",message="the PloydConfig must be named ployd"
+// +kubebuilder:printcolumn:name="Main domain",type=string,JSONPath=`.spec.mainDomain`
+// +kubebuilder:printcolumn:name="Max previews",type=integer,JSONPath=`.spec.maxPreviews`
 type PloydConfig struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
