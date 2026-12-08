@@ -42,6 +42,11 @@ test: test-go test-rust test-ts ## Run all unit tests
 test-go:
 	$(GO) test -race ./...
 
+.PHONY: test-db
+test-db: ## Run the Postgres tests (needs PLOYD_TEST_DATABASE_URL, e.g. postgres://postgres@localhost:5432/postgres)
+	@test -n "$(PLOYD_TEST_DATABASE_URL)" || { echo "PLOYD_TEST_DATABASE_URL is not set" >&2; exit 1; }
+	$(GO) test -race -count=1 ./internal/db/... ./migrations/...
+
 .PHONY: test-rust
 test-rust:
 	$(CARGO) test --workspace
