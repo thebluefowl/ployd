@@ -1,0 +1,212 @@
+{{- /* SPDX-License-Identifier: AGPL-3.0-only */ -}}
+{{- /*
+ployd-edge (WP-07): serves every SPA environment. HTTP on 8080 behind the
+Gateway (Service ployd-edge, port 80), /metrics /healthz /readyz on 9091.
+It needs no Kubernetes API access. The route map comes from ployd-api's
+control stream (PLOYD_API_GRPC, bearer token from Secret ployd-edge-token),
+with routes/current.json in object storage and the last-known-good copy in
+the state dir as fallbacks. Object storage settings come from
+ployd.commonEnv (PLOYD_S3_*, AWS_*).
+*/ -}}
+{{- if .Values.edge.enabled }}
+{{- $component := dict "root" . "component" "edge" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ployd-edge
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: edge
+spec:
+  replicas: {{ .Values.edge.replicas }}
+  selector:
+    matchLabels:
+      {{- include "ployd.selector" $component | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ployd.labels" . | nindent 8 }}
+        app.kubernetes.io/component: edge
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9091"
+        prometheus.io/path: /metrics
+    spec:
+      serviceAccountName: {{ include "ployd.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: edge
+          image: {{ include "ployd.image" (dict "root" . "name" "ployd-edge") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["serve"]
+          env:
+            {{- include "ployd.commonEnv" . | nindent 12 }}
+            - name: PLOYD_EDGE_ADDR
+              value: "0.0.0.0:8080"
+            - name: PLOYD_EDGE_METRICS_ADDR
+              value: "0.0.0.0:9091"
+            - name: PLOYD_API_GRPC
+              value: {{ .Values.edge.apiGrpc | default (printf "http://%s-api.%s:9090" (include "ployd.fullname" .) .Release.Namespace) | quote }}
+            - name: PLOYD_EDGE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.edge.tokenSecret.name }}
+                  key: {{ .Values.edge.tokenSecret.key }}
+            - name: PLOYD_EDGE_REPLICA_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: PLOYD_EDGE_STATE_DIR
+              value: /var/lib/ployd-edge
+            - name: PLOYD_EDGE_MEMORY_CACHE_MB
+              value: {{ .Values.edge.memoryCacheMB | quote }}
+            - name: PLOYD_EDGE_DISK_CACHE_MB
+              value: {{ .Values.edge.diskCacheMB | quote }}
+            - name: PLOYD_EDGE_CLUSTER_CIDRS
+              value: {{ join "," .Values.edge.clusterCIDRs | quote }}
+            - name: PLOYD_EDGE_EGRESS_ALLOW_HOSTS
+              value: {{ join "," .Values.edge.egressAllowHosts | quote }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: metrics
+              containerPort: 9091
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            periodSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 10
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.edge.resources | nindent 12 }}
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/ployd-edge
+      volumes:
+        # Last-known-good route map and the blob/manifest disk cache. An
+        # emptyDir survives container restarts, not pod rescheduling; a new
+        # pod falls back to routes/current.json.
+        - name: state
+          emptyDir:
+            sizeLimit: {{ printf "%dMi" (add (int .Values.edge.diskCacheMB) 256) }}
+      affinity:
+        {{- with .Values.edge.affinity }}
+        {{- toYaml . | nindent 8 }}
+        {{- else }}
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    {{- include "ployd.selector" $component | nindent 20 }}
+        {{- end }}
+      {{- with .Values.edge.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.edge.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  # A fixed name: HTTPRoutes in team namespaces point at ployd-edge.<ns>.
+  name: ployd-edge
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: edge
+spec:
+  selector:
+    {{- include "ployd.selector" $component | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+    - name: metrics
+      port: 9091
+      targetPort: metrics
+      protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ployd-edge
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: edge
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "ployd.selector" $component | nindent 6 }}
+{{- if .Values.edge.gc.enabled }}
+---
+# Blob GC: mark-and-sweep with a 24 h grace period. Single writer: one
+# CronJob, never two runs at once (it also takes gc/lock in the bucket).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ployd-edge-gc
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: edge-gc
+spec:
+  schedule: {{ .Values.edge.gc.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            {{- include "ployd.labels" . | nindent 12 }}
+            app.kubernetes.io/component: edge-gc
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "ployd.serviceAccountName" . }}
+          automountServiceAccountToken: false
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
+          containers:
+            - name: gc
+              image: {{ include "ployd.image" (dict "root" . "name" "ployd-edge") }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              args: ["gc", "--grace-hours", {{ .Values.edge.gc.graceHours | quote }}]
+              env:
+                {{- include "ployd.commonEnv" . | nindent 16 }}
+              securityContext:
+                {{- toYaml .Values.securityContext | nindent 16 }}
+              resources:
+                {{- toYaml .Values.edge.gc.resources | nindent 16 }}
+{{- end }}
+{{- end }}
