@@ -1,0 +1,702 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 The Ployd Authors
+
+//! Answers one request: hostname → route → manifest, then the manifest's
+//! rules in the contract's order (redirects, rewrites, files, fallback),
+//! with headers applied to whatever is served.
+//!
+//! `/__ployd/*` is answered here and nowhere else: it is matched before any
+//! rule, so no rewrite can forward it to an app or a proxy target.
+
+use std::collections::HashMap;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use bytes::Bytes;
+use http::header::{self, HeaderMap, HeaderName, HeaderValue};
+use http::{Method, Request, Response, StatusCode};
+use http_body_util::BodyExt;
+use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
+use ployd_proto::edge::v1 as pb;
+
+use crate::access;
+use crate::content::{Content, FetchError};
+use crate::manifest::{FileEntry, Manifest, match_pattern, substitute};
+use crate::metrics::Metrics;
+use crate::proxy::{Proxy, full};
+use crate::routes::{RouteTable, Routes, normalize_host};
+
+pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
+pub type Body = http_body_util::combinators::BoxBody<Bytes, BoxError>;
+
+pub const IMMUTABLE: &str = "public, max-age=31536000, immutable";
+pub const NO_CACHE: &str = "no-cache";
+pub const REVALIDATE: &str = "public, max-age=0, must-revalidate";
+
+/// Characters escaped in a query value we build.
+const QUERY: &AsciiSet = &CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'#')
+    .add(b'%')
+    .add(b'&')
+    .add(b'+')
+    .add(b'<')
+    .add(b'=')
+    .add(b'>')
+    .add(b'?');
+
+pub fn text(status: StatusCode, body: &'static str) -> Response<Body> {
+    let mut r = Response::new(full(Bytes::from_static(body.as_bytes())));
+    *r.status_mut() = status;
+    r.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+fn empty(status: StatusCode) -> Response<Body> {
+    let mut r = Response::new(full(Bytes::new()));
+    *r.status_mut() = status;
+    r
+}
+
+fn now_unix() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Shared state for every request.
+pub struct Edge {
+    pub routes: Arc<Routes>,
+    pub content: Arc<Content>,
+    pub proxy: Option<Proxy>,
+    pub metrics: Arc<Metrics>,
+    /// Requests per environment since the last Traffic report.
+    pub traffic: Mutex<HashMap<String, u64>>,
+}
+
+impl Edge {
+    pub fn new(
+        routes: Arc<Routes>,
+        content: Arc<Content>,
+        proxy: Option<Proxy>,
+        metrics: Arc<Metrics>,
+    ) -> Self {
+        Edge {
+            routes,
+            content,
+            proxy,
+            metrics,
+            traffic: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Takes the per-environment request counts since the last call.
+    pub fn take_traffic(&self) -> HashMap<String, u64> {
+        std::mem::take(&mut *self.traffic.lock().unwrap())
+    }
+
+    pub async fn handle<B>(&self, req: Request<B>) -> Response<Body>
+    where
+        B: http_body::Body<Data = Bytes> + Send + Sync + 'static,
+        B::Error: Into<BoxError>,
+    {
+        let start = Instant::now();
+        let req = req.map(|b| b.map_err(Into::into).boxed());
+        let resp = self.dispatch(req).await;
+        self.metrics
+            .observe(resp.status().as_u16(), start.elapsed().as_secs_f64());
+        resp
+    }
+
+    async fn dispatch(&self, req: Request<Body>) -> Response<Body> {
+        let host = req
+            .headers()
+            .get(header::HOST)
+            .and_then(|h| h.to_str().ok())
+            .or_else(|| req.uri().host())
+            .map(normalize_host)
+            .unwrap_or_default();
+        let table = self.routes.current();
+        let Some(route) = table.get(&host).cloned() else {
+            return text(
+                StatusCode::NOT_FOUND,
+                "No app is deployed at this address.\n",
+            );
+        };
+        if !route.environment_id.is_empty() {
+            *self
+                .traffic
+                .lock()
+                .unwrap()
+                .entry(route.environment_id.clone())
+                .or_default() += 1;
+        }
+        let raw_path = req.uri().path().to_owned();
+        let Ok(path) = percent_decode_str(&raw_path).decode_utf8() else {
+            return text(StatusCode::BAD_REQUEST, "Bad request\n");
+        };
+        let path = path.into_owned();
+
+        if raw_path == "/__ployd" || raw_path.starts_with("/__ployd/") {
+            return self.internal(&req, &host, &route, &table, &raw_path).await;
+        }
+        if let Some(r) = self.check_access(&req, &host, &route, &table) {
+            return r;
+        }
+        let mut resp = match &route.target {
+            Some(pb::route::Target::Spa(_)) => self.spa(req, &route, &raw_path, &path).await,
+            Some(pb::route::Target::Server(_)) => text(
+                StatusCode::BAD_GATEWAY,
+                "This app is not served by the edge yet.\n",
+            ),
+            None => text(
+                StatusCode::NOT_FOUND,
+                "No app is deployed at this address.\n",
+            ),
+        };
+        if access::protected(&route) {
+            privatize(resp.headers_mut());
+        }
+        resp
+    }
+
+    /// `None` when the visitor may pass.
+    fn check_access(
+        &self,
+        req: &Request<Body>,
+        host: &str,
+        route: &pb::Route,
+        table: &RouteTable,
+    ) -> Option<Response<Body>> {
+        if !access::protected(route) {
+            return None;
+        }
+        let team = route.protection.as_ref().map_or("", |p| p.team_id.as_str());
+        let ok = req
+            .headers()
+            .get_all(header::COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .filter_map(|v| access::cookie(v, access::COOKIE))
+            .any(|t| access::verify(t, &table.access_keys, host, team, now_unix()).is_ok());
+        if ok {
+            return None;
+        }
+        let auth = &table.settings.auth_url;
+        if auth.is_empty() {
+            return Some(text(
+                StatusCode::UNAUTHORIZED,
+                "This preview is private. Sign in to Ployd or use a share link.\n",
+            ));
+        }
+        let ret = req
+            .uri()
+            .path_and_query()
+            .map_or("/", |p| p.as_str())
+            .to_owned();
+        let sep = if auth.contains('?') { '&' } else { '?' };
+        let loc = format!(
+            "{auth}{sep}host={}&return={}",
+            utf8_percent_encode(host, QUERY),
+            utf8_percent_encode(&ret, QUERY)
+        );
+        let mut r = empty(StatusCode::FOUND);
+        if let Ok(v) = HeaderValue::from_str(&loc) {
+            r.headers_mut().insert(header::LOCATION, v);
+        }
+        r.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        Some(r)
+    }
+
+    async fn internal(
+        &self,
+        req: &Request<Body>,
+        host: &str,
+        route: &pb::Route,
+        table: &RouteTable,
+        path: &str,
+    ) -> Response<Body> {
+        if path == "/__ployd/auth" {
+            return self.auth_callback(req, host, route, table);
+        }
+        if let Some(r) = self.check_access(req, host, route, table) {
+            return r;
+        }
+        if path == "/__ployd/env.js" && matches!(*req.method(), Method::GET | Method::HEAD) {
+            let keys = RouteTable::manifest_keys(route);
+            let Some(key) = keys.first() else {
+                return text(StatusCode::NOT_FOUND, "Not found\n");
+            };
+            let m = match self.content.manifest(key).await {
+                Ok(m) => m,
+                Err(e) => return unavailable(&e),
+            };
+            let Some(env) = m.public_env() else {
+                return text(StatusCode::NOT_FOUND, "Not found\n");
+            };
+            let js = env_js(env);
+            let etag = format!("\"env-{}\"", short_hash(js.as_bytes()));
+            let mut r = if if_none_match(req.headers(), &etag) {
+                empty(StatusCode::NOT_MODIFIED)
+            } else {
+                let len = js.len();
+                let mut r = Response::new(if req.method() == Method::HEAD {
+                    full(Bytes::new())
+                } else {
+                    full(Bytes::from(js))
+                });
+                r.headers_mut().insert(
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("text/javascript; charset=utf-8"),
+                );
+                r.headers_mut()
+                    .insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+                r
+            };
+            let h = r.headers_mut();
+            h.insert(header::CACHE_CONTROL, HeaderValue::from_static(NO_CACHE));
+            if let Ok(v) = HeaderValue::from_str(&etag) {
+                h.insert(header::ETAG, v);
+            }
+            if access::protected(route) {
+                privatize(h);
+            }
+            return r;
+        }
+        text(StatusCode::NOT_FOUND, "Not found\n")
+    }
+
+    /// `/__ployd/auth?token=..&return=/path`: a sign-in redirect from
+    /// ployd-api or a share link. Sets the access cookie for this hostname.
+    fn auth_callback(
+        &self,
+        req: &Request<Body>,
+        host: &str,
+        route: &pb::Route,
+        table: &RouteTable,
+    ) -> Response<Body> {
+        let q = query_pairs(req.uri().query().unwrap_or(""));
+        let token = q.get("token").map_or("", String::as_str);
+        let team = route.protection.as_ref().map_or("", |p| p.team_id.as_str());
+        let now = now_unix();
+        let exp = match access::verify(token, &table.access_keys, host, team, now) {
+            Ok(exp) => exp,
+            Err(why) => {
+                crate::log(&format!("access token refused for {host}: {why}"));
+                return text(
+                    StatusCode::FORBIDDEN,
+                    "This link is not valid or has expired.\n",
+                );
+            }
+        };
+        let ret = q.get("return").map_or("/", String::as_str);
+        let ret = if ret.starts_with('/') && !ret.starts_with("//") && !ret.contains('\\') {
+            ret
+        } else {
+            "/"
+        };
+        let mut r = empty(StatusCode::FOUND);
+        let h = r.headers_mut();
+        if let Ok(v) = HeaderValue::from_str(ret) {
+            h.insert(header::LOCATION, v);
+        }
+        let cookie = format!(
+            "{}={token}; Path=/; Max-Age={}; HttpOnly; Secure; SameSite=Lax",
+            access::COOKIE,
+            exp - now
+        );
+        if let Ok(v) = HeaderValue::from_str(&cookie) {
+            h.insert(header::SET_COOKIE, v);
+        }
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        r
+    }
+
+    async fn spa(
+        &self,
+        req: Request<Body>,
+        route: &pb::Route,
+        raw_path: &str,
+        path: &str,
+    ) -> Response<Body> {
+        let keys = RouteTable::manifest_keys(route);
+        let m = match self.content.manifest(&keys[0]).await {
+            Ok(m) => m,
+            Err(e) => return unavailable(&e),
+        };
+        let query = req.uri().query().map(str::to_owned);
+
+        for r in &m.redirects {
+            if let Some(p) = match_pattern(&r.source, raw_path) {
+                let mut dest = substitute(&r.destination, &p);
+                if let Some(q) = &query
+                    && !dest.contains('?')
+                {
+                    dest = format!("{dest}?{q}");
+                }
+                let status = StatusCode::from_u16(r.status)
+                    .ok()
+                    .filter(StatusCode::is_redirection)
+                    .unwrap_or(StatusCode::FOUND);
+                let mut resp = empty(status);
+                if let Ok(v) = HeaderValue::from_str(&dest) {
+                    resp.headers_mut().insert(header::LOCATION, v);
+                }
+                apply_rules(&m, raw_path, resp.headers_mut());
+                return resp;
+            }
+        }
+
+        for r in &m.routes {
+            if let Some(p) = match_pattern(&r.source, raw_path) {
+                let dest = substitute(&r.destination, &p);
+                if dest.starts_with("http://") || dest.starts_with("https://") {
+                    let target = match &query {
+                        Some(q) if !dest.contains('?') => format!("{dest}?{q}"),
+                        _ => dest,
+                    };
+                    let Some(proxy) = &self.proxy else {
+                        return text(StatusCode::BAD_GATEWAY, "Bad gateway\n");
+                    };
+                    self.metrics.proxied.fetch_add(1, Ordering::Relaxed);
+                    let resp = proxy.forward(req, &target).await;
+                    if resp.headers().contains_key("x-ployd-error") {
+                        self.metrics.proxy_refused.fetch_add(1, Ordering::Relaxed);
+                    }
+                    return resp;
+                }
+                let dest_path = dest.split('?').next().unwrap_or("/");
+                let decoded = percent_decode_str(dest_path).decode_utf8_lossy();
+                if !is_read(req.method()) {
+                    return method_not_allowed();
+                }
+                return match lookup(&m, &decoded) {
+                    Some(f) => self.file(&req, &m, raw_path, f, StatusCode::OK).await,
+                    None => self.not_found(&req, &m, raw_path).await,
+                };
+            }
+        }
+
+        if !is_read(req.method()) {
+            return method_not_allowed();
+        }
+        if let Some(f) = lookup(&m, path) {
+            return self.file(&req, &m, raw_path, f, StatusCode::OK).await;
+        }
+        // Version skew: a hashed asset an open tab asks for may only be in
+        // one of the previous manifests of this environment.
+        if has_extension(path) {
+            for k in keys.iter().skip(1) {
+                if let Ok(prev) = self.content.manifest(k).await
+                    && let Some(f) = prev.files.get(path)
+                    && !f.content_type.starts_with("text/html")
+                {
+                    return self.file(&req, &m, raw_path, f, StatusCode::OK).await;
+                }
+            }
+        }
+        if let Some(fb) = &m.fallback
+            && !has_extension(path)
+            && let Some(f) = m.files.get(fb)
+        {
+            return self.file(&req, &m, raw_path, f, StatusCode::OK).await;
+        }
+        self.not_found(&req, &m, raw_path).await
+    }
+
+    async fn not_found(&self, req: &Request<Body>, m: &Manifest, raw_path: &str) -> Response<Body> {
+        match m.files.get("/404.html") {
+            Some(f) => self.file(req, m, raw_path, f, StatusCode::NOT_FOUND).await,
+            None => text(StatusCode::NOT_FOUND, "Not found\n"),
+        }
+    }
+
+    async fn file(
+        &self,
+        req: &Request<Body>,
+        m: &Manifest,
+        raw_path: &str,
+        f: &FileEntry,
+        status: StatusCode,
+    ) -> Response<Body> {
+        let is_html = f.content_type.starts_with("text/html");
+        let env = if is_html { m.public_env() } else { None };
+        let env_tag = env.map(|e| short_hash(env_js(e).as_bytes()));
+        let etag = match &env_tag {
+            Some(t) => format!("\"{}-{t}\"", f.hash),
+            None => format!("\"{}\"", f.hash),
+        };
+        let mut h = HeaderMap::new();
+        let default_cache = if is_html {
+            NO_CACHE
+        } else if raw_path.starts_with("/assets/") {
+            IMMUTABLE
+        } else {
+            REVALIDATE
+        };
+        h.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static(default_cache),
+        );
+        if let Ok(v) = HeaderValue::from_str(&etag) {
+            h.insert(header::ETAG, v);
+        }
+        let negotiated = env.is_none() && !f.encodings.is_empty();
+        if negotiated {
+            h.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+        }
+        apply_rules(m, raw_path, &mut h);
+
+        if status == StatusCode::OK && if_none_match(req.headers(), &etag) {
+            let mut r = empty(StatusCode::NOT_MODIFIED);
+            *r.headers_mut() = h;
+            return r;
+        }
+        if let Ok(v) = HeaderValue::from_str(&f.content_type) {
+            h.insert(header::CONTENT_TYPE, v);
+        }
+        let mut hash = f.hash.as_str();
+        if negotiated && let Some(enc) = pick_encoding(req.headers(), f) {
+            hash = enc.hash.as_str();
+            if let Ok(v) = HeaderValue::from_str(&enc.encoding) {
+                h.insert(header::CONTENT_ENCODING, v);
+            }
+        }
+        let mut bytes = match self.content.blob(hash).await {
+            Ok(b) => b,
+            Err(e) => return unavailable(&e),
+        };
+        if env.is_some() {
+            bytes = inject_env(&bytes);
+        }
+        h.insert(header::CONTENT_LENGTH, HeaderValue::from(bytes.len()));
+        let body = if req.method() == Method::HEAD {
+            Bytes::new()
+        } else {
+            bytes
+        };
+        let mut r = Response::new(full(body));
+        *r.status_mut() = status;
+        *r.headers_mut() = h;
+        r
+    }
+}
+
+fn is_read(m: &Method) -> bool {
+    *m == Method::GET || *m == Method::HEAD
+}
+
+fn method_not_allowed() -> Response<Body> {
+    let mut r = text(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed\n");
+    r.headers_mut()
+        .insert(header::ALLOW, HeaderValue::from_static("GET, HEAD"));
+    r
+}
+
+fn unavailable(e: &FetchError) -> Response<Body> {
+    crate::log(&format!("serving: {e}"));
+    let mut r = text(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "This app is temporarily unavailable.\n",
+    );
+    r.headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from_static("5"));
+    r
+}
+
+/// Shared caches must not keep a protected preview's responses.
+fn privatize(h: &mut HeaderMap) {
+    if let Some(cc) = h.get(header::CACHE_CONTROL).and_then(|v| v.to_str().ok())
+        && let Some(rest) = cc.strip_prefix("public")
+        && let Ok(v) = HeaderValue::from_str(&format!("private{rest}"))
+    {
+        h.insert(header::CACHE_CONTROL, v);
+    }
+}
+
+fn has_extension(path: &str) -> bool {
+    path.rsplit('/')
+        .next()
+        .is_some_and(|last| last.contains('.'))
+}
+
+fn lookup<'a>(m: &'a Manifest, path: &str) -> Option<&'a FileEntry> {
+    if let Some(f) = m.files.get(path) {
+        return Some(f);
+    }
+    if path.ends_with('/') {
+        return m.files.get(&format!("{path}index.html"));
+    }
+    if !has_extension(path) {
+        return m.files.get(&format!("{path}/index.html"));
+    }
+    None
+}
+
+/// Header rules whose pattern matches; later entries win.
+fn apply_rules(m: &Manifest, path: &str, h: &mut HeaderMap) {
+    for rule in &m.headers {
+        if match_pattern(&rule.source, path).is_none() {
+            continue;
+        }
+        for (k, v) in &rule.headers {
+            if let (Ok(k), Ok(v)) = (
+                HeaderName::from_bytes(k.as_bytes()),
+                HeaderValue::from_str(v),
+            ) {
+                h.insert(k, v);
+            }
+        }
+    }
+}
+
+fn if_none_match(h: &HeaderMap, etag: &str) -> bool {
+    h.get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .any(|t| t == "*" || t.trim_start_matches("W/") == etag)
+}
+
+/// The best precompressed variant the client accepts: highest q, then br,
+/// zstd, gzip. None means identity.
+fn pick_encoding<'a>(h: &HeaderMap, f: &'a FileEntry) -> Option<&'a crate::manifest::Encoding> {
+    let mut accepted: Vec<(String, f32)> = Vec::new();
+    for v in h
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+    {
+        for item in v.split(',') {
+            let mut parts = item.split(';');
+            let name = parts.next().unwrap_or("").trim().to_ascii_lowercase();
+            let mut q = 1.0;
+            for p in parts {
+                if let Some(qv) = p.trim().strip_prefix("q=") {
+                    q = qv.trim().parse().unwrap_or(0.0);
+                }
+            }
+            if !name.is_empty() {
+                accepted.push((name, q));
+            }
+        }
+    }
+    let q_of = |enc: &str| {
+        accepted
+            .iter()
+            .find(|(n, _)| n == enc)
+            .or_else(|| accepted.iter().find(|(n, _)| n == "*"))
+            .map_or(0.0, |(_, q)| *q)
+    };
+    let rank = |e: &str| match e {
+        "br" => 3,
+        "zstd" => 2,
+        "gzip" => 1,
+        _ => 0,
+    };
+    f.encodings
+        .iter()
+        .filter(|e| rank(&e.encoding) > 0 && q_of(&e.encoding) > 0.0)
+        .max_by(|a, b| {
+            q_of(&a.encoding)
+                .total_cmp(&q_of(&b.encoding))
+                .then(rank(&a.encoding).cmp(&rank(&b.encoding)))
+        })
+}
+
+fn query_pairs(q: &str) -> HashMap<String, String> {
+    q.split('&')
+        .filter_map(|kv| {
+            let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+            let dec = |s: &str| {
+                percent_decode_str(&s.replace('+', " "))
+                    .decode_utf8_lossy()
+                    .into_owned()
+            };
+            (!k.is_empty()).then(|| (dec(k), dec(v)))
+        })
+        .collect()
+}
+
+fn short_hash(b: &[u8]) -> String {
+    blake3::hash(b).to_hex()[..16].to_owned()
+}
+
+/// `/__ployd/env.js`: the runtime-public env as `window.__PLOYD_ENV__`.
+/// `<` is escaped so the JSON can never close a script element.
+pub fn env_js(env: &std::collections::BTreeMap<String, String>) -> String {
+    let json = serde_json::to_string(env)
+        .unwrap_or_else(|_| "{}".into())
+        .replace('<', "\\u003c");
+    format!("window.__PLOYD_ENV__ = Object.freeze({json});\n")
+}
+
+pub const ENV_TAG: &str = "<script src=\"/__ployd/env.js\"></script>";
+
+/// Adds the env.js script tag to an HTML document: right after `<head ...>`,
+/// else before the first `<script`, else at the start, so it runs before
+/// the app's own scripts.
+pub fn inject_env(html: &[u8]) -> Bytes {
+    let lower = html.to_ascii_lowercase();
+    let find = |needle: &[u8]| lower.windows(needle.len()).position(|w| w == needle);
+    let at = find(b"<head")
+        .and_then(|i| {
+            // `<head>` or `<head ...>`, not `<header>`.
+            let next = *lower.get(i + 5)?;
+            (next == b'>' || next.is_ascii_whitespace())
+                .then(|| {
+                    lower[i..]
+                        .iter()
+                        .position(|&c| c == b'>')
+                        .map(|j| i + j + 1)
+                })
+                .flatten()
+        })
+        .or_else(|| find(b"<script"))
+        .unwrap_or(0);
+    let mut out = Vec::with_capacity(html.len() + ENV_TAG.len());
+    out.extend_from_slice(&html[..at]);
+    out.extend_from_slice(ENV_TAG.as_bytes());
+    out.extend_from_slice(&html[at..]);
+    Bytes::from(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn injection_points() {
+        assert_eq!(
+            inject_env(b"<html><head><title>x</title></head></html>"),
+            format!("<html><head>{ENV_TAG}<title>x</title></head></html>")
+        );
+        assert_eq!(
+            inject_env(b"<HEAD lang=en><x>"),
+            format!("<HEAD lang=en>{ENV_TAG}<x>")
+        );
+        assert_eq!(
+            inject_env(b"<header></header><script src=a.js>"),
+            format!("<header></header>{ENV_TAG}<script src=a.js>")
+        );
+        assert_eq!(inject_env(b"hi"), format!("{ENV_TAG}hi"));
+    }
+
+    #[test]
+    fn env_js_escapes() {
+        let mut env = std::collections::BTreeMap::new();
+        env.insert("A".to_owned(), "</script><b>".to_owned());
+        let js = env_js(&env);
+        assert!(!js.contains("</script>"));
+        assert!(js.starts_with("window.__PLOYD_ENV__ = Object.freeze({\"A\""));
+    }
+}

@@ -4,3 +4,7 @@
 !cmd/
 !internal/
 !api/
+!Cargo.toml
+!Cargo.lock
+!crates/
+!contracts/

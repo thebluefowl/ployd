@@ -53,3 +53,40 @@ securityContext:
   readOnlyRootFilesystem: true
   capabilities:
     drop: ["ALL"]
+
+# ployd-edge (WP-07): serves every SPA environment from object storage.
+edge:
+  enabled: true
+  replicas: 2
+  # ployd-api's edge control stream; defaults to the chart's api Service on 9090.
+  apiGrpc: ""
+  # Shared with ployd-api (the kind harness creates it in dev).
+  tokenSecret:
+    name: ployd-edge-token
+    key: token
+  memoryCacheMB: 256
+  diskCacheMB: 2048
+  # The cluster's pod and service CIDRs: proxy rewrites never reach them,
+  # even when they are public ranges.
+  clusterCIDRs: []
+  # Host names proxy rewrites may reach despite the range checks.
+  egressAllowHosts: []
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  gc:
+    enabled: true
+    schedule: "17 3 * * *"
+    graceHours: 24
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 256Mi
