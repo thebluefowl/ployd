@@ -67,3 +67,62 @@ securityContext:
   readOnlyRootFilesystem: true
   capabilities:
     drop: ["ALL"]
+
+# ployd-operator (WP-04): projects Postgres into CRs and reconciles them.
+operator:
+  enabled: true
+  # Two replicas are safe: leader election picks one.
+  replicas: 1
+  leaderElect: true
+  # Releases kept per environment besides pinned ones and the one serving.
+  keepReleases: 20
+  metricsPort: 8080
+  healthPort: 8081
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# The install-wide PloydConfig CR "ployd" (cluster-scoped), the single
+# source of the main domain for the API and the operator.
+ployd:
+  # Projects get <project>.<mainDomain>; empty means custom domains only
+  # and no previews.
+  mainDomain: ""
+  # Hosts previews instead of mainDomain when set.
+  previewDomain: ""
+  maxPreviews: 10
+  # Emails or GitHub logins. Required: the chart refuses an empty list, and
+  # there is no API that changes it.
+  platformAdmins: []
+
+# WP-08: the shared Gateway "ployd" (in this namespace), the wildcard
+# Certificate "ployd-wildcard" for *.<mainDomain> and one HTTPRoute per SPA
+# environment to the ployd-edge Service, all reconciled by the operator.
+gateway:
+  enabled: true
+  # GatewayClass (Envoy Gateway's).
+  className: ployd
+  # cert-manager issuer of the wildcard certificate. kind: ployd-dev-ca
+  # (hack/kind/issuers.yaml). Ignored when acme.enabled (acme.name is used).
+  issuer: ployd-dev-ca
+  issuerKind: ClusterIssuer
+  edgeService: ployd-edge
+  edgePort: 80
+  # Production: a ClusterIssuer with ACME DNS-01 on Cloudflare.
+  acme:
+    enabled: false
+    name: ployd-acme
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: ""
+    # A Cloudflare API token with Zone:DNS:Edit on the main (and preview)
+    # domain's zone, or the name of an existing Secret holding it under
+    # the key api-token in certManagerNamespace.
+    cloudflareApiToken: ""
+    existingSecret: ""
+    certManagerNamespace: cert-manager
