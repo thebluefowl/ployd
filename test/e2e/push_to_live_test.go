@@ -296,6 +296,16 @@ func edgeClient(t *testing.T) *http.Client {
 		return fmt.Errorf("no Service yet")
 	})
 	ns, name, _ := strings.Cut(svc, "/")
+	// The data-plane pod starts after its Service; a port-forward needs it
+	// running.
+	waitFor(t, serveTimeout, "the Envoy data-plane pod of Gateway ployd", func() error {
+		out, err := runE(70*time.Second, "kubectl", "-n", ns, "wait", "--for=condition=Ready", "pod",
+			"-l", "gateway.envoyproxy.io/owning-gateway-name=ployd", "--timeout=60s")
+		if err != nil {
+			return fmt.Errorf("%w: %s", err, out)
+		}
+		return nil
+	})
 	fw := portForward(t, ns, "svc/"+name, 443)
 
 	pool := x509.NewCertPool()

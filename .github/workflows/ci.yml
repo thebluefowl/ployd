@@ -207,6 +207,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+          # The repo pins pnpm (packageManager); these jobs use npm only.
+          package-manager-cache: false
       - name: Start SeaweedFS
         run: |
           docker run -d --name seaweedfs -p 8333:8333 chrislusf/seaweedfs:4.57 server -s3 -s3.port=8333
@@ -312,6 +314,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+          # The repo pins pnpm (packageManager); these jobs use npm only.
+          package-manager-cache: false
       - name: npm ci && npm run build
         working-directory: test/fixtures/vite-spa
         run: |
