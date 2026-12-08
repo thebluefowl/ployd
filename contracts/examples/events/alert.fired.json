@@ -1,0 +1,16 @@
+{
+  "id": "evt_01jf3vh12b4c6d8e0f2g4h6j8k",
+  "type": "alert.fired",
+  "occurredAt": "2026-12-08T11:00:02Z",
+  "teamId": "team_01jf3v8k2m4n6p8r0s2t4v6x8z",
+  "projectId": "prj_01jf3v9a2b4c6d8e0f2g4h6j8k",
+  "actor": {
+    "type": "system"
+  },
+  "data": {
+    "alertRuleId": "alr_01jf3vm12b4c6d8e0f2g4h6j8k",
+    "name": "Error rate over 5%",
+    "severity": "critical",
+    "value": 0.083
+  }
+}

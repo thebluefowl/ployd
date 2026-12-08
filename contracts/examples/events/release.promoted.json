@@ -1,0 +1,17 @@
+{
+  "id": "evt_01jf3vh12b4c6d8e0f2g4h6j8k",
+  "type": "release.promoted",
+  "occurredAt": "2026-12-08T11:00:02Z",
+  "teamId": "team_01jf3v8k2m4n6p8r0s2t4v6x8z",
+  "projectId": "prj_01jf3v9a2b4c6d8e0f2g4h6j8k",
+  "environmentId": "env_01jf3va12b4c6d8e0f2g4h6j8k",
+  "actor": {
+    "type": "github",
+    "id": "octocat"
+  },
+  "data": {
+    "releaseId": "rel_01jf3vc12b4c6d8e0f2g4h6j8k",
+    "fromReleaseId": "rel_01jf3v812b4c6d8e0f2g4h6j8k",
+    "rebuilt": false
+  }
+}
