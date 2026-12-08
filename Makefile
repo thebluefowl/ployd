@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# make help lists the targets.
+
+SHELL := /usr/bin/env bash
+.SHELLFLAGS := -euo pipefail -c
+.DEFAULT_GOAL := help
+
+GO        ?= go
+CARGO     ?= cargo
+PNPM      ?= pnpm
+HELM      ?= helm
+KIND      ?= kind
+KIND_CLUSTER ?= ployd
+IMAGE_REPO ?= ployd.local
+IMAGE_TAG  ?= e2e
+VERSION   ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+COMMIT    ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
+# Go commands that ship as images. Later packages add theirs.
+GO_IMAGES ?= ployd-api
+
+export KIND_CLUSTER
+
+.PHONY: help
+help: ## Show this help
+	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
+
+.PHONY: deps
+deps: ## Install JS dependencies
+	$(PNPM) install --frozen-lockfile
+
+.PHONY: build
+build: ## Build Go, Rust and TS
+	$(GO) build ./...
+	$(CARGO) build --workspace
+	$(PNPM) -r run build
+
+.PHONY: test
+test: test-go test-rust test-ts ## Run all unit tests
+
+.PHONY: test-go
+test-go:
+	$(GO) test -race ./...
+
+.PHONY: test-rust
+test-rust:
+	$(CARGO) test --workspace
+
+.PHONY: test-ts
+test-ts:
+	$(PNPM) -r run test
+
+.PHONY: lint
+lint: lint-go lint-rust lint-ts lint-chart headers ## Run every linter
+
+.PHONY: lint-go
+lint-go:
+	golangci-lint run ./...
+
+.PHONY: lint-rust
+lint-rust:
+	$(CARGO) fmt --all --check
+	$(CARGO) clippy --workspace --all-targets -- -D warnings
+
+.PHONY: lint-ts
+lint-ts:
+	$(PNPM) run lint
+	$(PNPM) -r run typecheck
+
+.PHONY: lint-chart
+lint-chart:
+	$(HELM) lint charts/ployd
+
+.PHONY: headers
+headers: ## Check SPDX license headers
+	hack/check-headers.sh
+
+.PHONY: generate
+generate: ## Run code generators (CRDs arrive with WP-01)
+	$(GO) generate ./...
+
+.PHONY: images
+images: ## Build the Go images as $(IMAGE_REPO)/<cmd>:$(IMAGE_TAG)
+	@for cmd in $(GO_IMAGES); do \
+	  docker build -f build/go.Dockerfile --build-arg CMD=$$cmd \
+	    --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) \
+	    -t $(IMAGE_REPO)/$$cmd:$(IMAGE_TAG) . ; \
+	done
+
+.PHONY: kind-up
+kind-up: ## Create the kind cluster with Envoy Gateway, cert-manager and SeaweedFS
+	hack/kind-up.sh
+
+.PHONY: kind-down
+kind-down: ## Delete the kind cluster
+	hack/kind-down.sh
+
+.PHONY: kind-load
+kind-load: images ## Build the images and load them into kind
+	@for cmd in $(GO_IMAGES); do \
+	  $(KIND) load docker-image --name $(KIND_CLUSTER) $(IMAGE_REPO)/$$cmd:$(IMAGE_TAG) ; \
+	done
+
+.PHONY: e2e
+e2e: kind-load ## Run the e2e suite against the kind cluster (run make kind-up first)
+	PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
+	  $(GO) test -tags e2e -count=1 -timeout 15m -v ./test/e2e/...

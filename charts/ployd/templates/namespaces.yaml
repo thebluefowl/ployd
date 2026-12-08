@@ -1,0 +1,12 @@
+{{- if .Values.namespaces.createBuilds }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.namespaces.builds }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    pod-security.kubernetes.io/enforce: baseline
+  annotations:
+    # Keep builds (and their caches) if the release is uninstalled by mistake.
+    helm.sh/resource-policy: keep
+{{- end }}
