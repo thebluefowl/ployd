@@ -1,0 +1,55 @@
+# Default values for the Ployd chart. Install into the ployd-system
+# namespace:
+#
+#   helm install ployd charts/ployd -n ployd-system --create-namespace
+
+image:
+  # Registry and repository prefix; each component appends its own name,
+  # e.g. ghcr.io/thebluefowl/ployd-api.
+  repository: ghcr.io/thebluefowl
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+api:
+  enabled: true
+  replicas: 1
+  port: 8080
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+serviceAccount:
+  create: true
+  # Defaults to the release's full name.
+  name: ""
+
+# Namespaces Ployd uses besides its own (shared contract): builders run in
+# builds, each team's workloads in <teamPrefix><team-slug>.
+namespaces:
+  builds: ployd-builds
+  teamPrefix: ployd-t-
+  # Create the builds namespace with the chart.
+  createBuilds: true
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]

@@ -1,0 +1,18 @@
+# Build output
+/bin/
+/target/
+dist/
+node_modules/
+*.test
+coverage.out
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+*.swp
+
+# Local env
+.env
+.env.*
+kubeconfig
