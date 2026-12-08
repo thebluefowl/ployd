@@ -6,7 +6,7 @@ It needs no Kubernetes API access. The route map comes from ployd-api's
 control stream (PLOYD_API_GRPC, bearer token from Secret ployd-edge-token),
 with routes/current.json in object storage and the last-known-good copy in
 the state dir as fallbacks. Object storage settings come from
-ployd.commonEnv (PLOYD_S3_*, AWS_*).
+ployd.env.s3 (PLOYD_S3_*, AWS_*).
 */ -}}
 {{- if .Values.edge.enabled }}
 {{- $component := dict "root" . "component" "edge" }}
@@ -48,7 +48,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["serve"]
           env:
-            {{- include "ployd.commonEnv" . | nindent 12 }}
+            {{- include "ployd.env.s3" . | nindent 12 }}
             - name: PLOYD_EDGE_ADDR
               value: "0.0.0.0:8080"
             - name: PLOYD_EDGE_METRICS_ADDR
@@ -203,7 +203,7 @@ spec:
               imagePullPolicy: {{ .Values.image.pullPolicy }}
               args: ["gc", "--grace-hours", {{ .Values.edge.gc.graceHours | quote }}]
               env:
-                {{- include "ployd.commonEnv" . | nindent 16 }}
+                {{- include "ployd.env.s3" . | nindent 16 }}
               securityContext:
                 {{- toYaml .Values.securityContext | nindent 16 }}
               resources:

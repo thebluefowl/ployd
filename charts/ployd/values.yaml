@@ -23,14 +23,8 @@ api:
   # (the GitHub OAuth callback is <publicURL>/api/v1/auth/github/callback).
   # Empty: taken from each request's Host.
   publicURL: ""
-  # GitHub's web URL for the OAuth sign-in flow (default https://github.com;
-  # the fake GitHub's URL in kind).
-  githubOAuthURL: ""
   # Drop the Secure attribute from cookies: plain-HTTP development only.
   insecureCookies: false
-  # Development only: creates a platform-admin user, the default team and
-  # an Owner API token with this secret at start. Never set in production.
-  devBootstrapToken: ""
   resources:
     requests:
       cpu: 10m
@@ -281,8 +275,6 @@ github:
   privateKey: ""
   # Empty generates one.
   webhookSecret: ""
-  # GitHub organisations whose members may sign in.
-  allowedOrgs: []
   # A Secret with keys app-private-key, webhook-secret, client-secret.
   existingSecret: ""
 

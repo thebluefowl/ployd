@@ -133,8 +133,6 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: status.podIP
-            - name: PLOYD_INSTALL_KEY_DIR
-              value: /var/run/ployd/install-key
             - name: PLOYD_BUILD_NAMESPACE
               value: {{ $buildsNs | quote }}
             - name: PLOYD_BUILDER_IMAGES

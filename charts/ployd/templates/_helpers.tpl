@@ -117,36 +117,38 @@ app.kubernetes.io/component: {{ .component }}
       optional: true
 {{- end -}}
 
-{{- define "ployd.env.github" -}}
+{{/* The GitHub App (installation tokens, the API's base URL): ployd-api
+     and ployd-build. */}}
+{{- define "ployd.env.githubApp" -}}
 - name: PLOYD_GITHUB_API_URL
   value: {{ .Values.github.apiURL | quote }}
-- name: PLOYD_GITHUB_URL
-  value: {{ .Values.github.webURL | quote }}
 - name: PLOYD_GITHUB_APP_ID
   value: {{ .Values.github.appId | toString | quote }}
-- name: PLOYD_GITHUB_APP_SLUG
-  value: {{ .Values.github.appSlug | quote }}
-- name: PLOYD_GITHUB_CLIENT_ID
-  value: {{ .Values.github.clientId | quote }}
-- name: PLOYD_GITHUB_ALLOWED_ORGS
-  value: {{ join "," .Values.github.allowedOrgs | quote }}
 - name: PLOYD_GITHUB_APP_PRIVATE_KEY
   valueFrom:
     secretKeyRef:
       name: {{ include "ployd.secret.github" . }}
       key: app-private-key
       optional: true
-- name: PLOYD_GITHUB_WEBHOOK_SECRET
-  valueFrom:
-    secretKeyRef:
-      name: {{ include "ployd.secret.github" . }}
-      key: webhook-secret
-      optional: true
+{{- end -}}
+
+{{/* Sign-in with GitHub (OAuth app) and push webhooks: ployd-api only. */}}
+{{- define "ployd.env.githubWeb" -}}
+- name: PLOYD_GITHUB_OAUTH_URL
+  value: {{ .Values.github.webURL | quote }}
+- name: PLOYD_GITHUB_CLIENT_ID
+  value: {{ .Values.github.clientId | quote }}
 - name: PLOYD_GITHUB_CLIENT_SECRET
   valueFrom:
     secretKeyRef:
       name: {{ include "ployd.secret.github" . }}
       key: client-secret
+      optional: true
+- name: PLOYD_GITHUB_WEBHOOK_SECRET
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "ployd.secret.github" . }}
+      key: webhook-secret
       optional: true
 {{- end -}}
 
@@ -158,25 +160,17 @@ app.kubernetes.io/component: {{ .component }}
       key: token
 {{- end -}}
 
-{{/* ployd.commonEnv: database, object storage, GitHub, the edge token, the
-     main domain and where the install key is mounted; plus the dev
-     bootstrap token when dev.bootstrapToken is set (kind only). */}}
+{{/* ployd.commonEnv: what ployd-api and ployd-build both read: the
+     database, object storage, the GitHub App and where the install key is
+     mounted. Other components take the finer helpers they need (the
+     operator only ployd.env.database, the edge ployd.env.s3 and its
+     token). */}}
 {{- define "ployd.commonEnv" -}}
 {{ include "ployd.env.database" . }}
 {{ include "ployd.env.s3" . }}
-{{ include "ployd.env.github" . }}
-{{ include "ployd.env.edgeToken" . }}
-- name: PLOYD_MAIN_DOMAIN
-  value: {{ dig "ployd" "mainDomain" "" (.Values | toYaml | fromYaml) | quote }}
+{{ include "ployd.env.githubApp" . }}
 - name: PLOYD_INSTALL_KEY_DIR
   value: /var/run/ployd/install-key
-{{- if .Values.dev.bootstrapToken }}
-- name: PLOYD_DEV_BOOTSTRAP_TOKEN
-  valueFrom:
-    secretKeyRef:
-      name: {{ include "ployd.secret.devBootstrap" . }}
-      key: token
-{{- end }}
 {{- end -}}
 
 {{/* The install key Secret as a pod volume and its mount at
