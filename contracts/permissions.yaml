@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Team permissions and the default role templates (RBAC). Shared contract
+# (WP-0C), and the single source: internal/authz embeds this file, the
+# x-ployd-permission of every operation in openapi.yaml names a permission
+# from it, and contracts_test.go checks both. Schema:
+# permissions.schema.json. Spec: main tab, "Roles and permissions".
+#
+# A permission name is stable: it is stored in the database (roles.permissions)
+# and sent in the API, so it is never renamed or reused.
+#
+# environment says which environment kind the permission is for:
+#   production / preview  the permission is one half of a family split by
+#                         environment ("deploy:production" and
+#                         "deploy:preview"); the name is <family>:<kind>.
+#                         A preview permission also covers env vars scoped
+#                         to a branch.
+#   none                  not tied to an environment.
+#
+# Reading a secret value is not a permission: it is an audited break-glass
+# action that needs a reason (WP-18e).
+version: 1
+permissions:
+  - name: view
+    description: See projects, deployments, logs, metrics and jobs.
+    environment: none
+  - name: deploy:preview
+    description: Build and deploy previews, approve fork pull requests, create preview share links.
+    environment: preview
+  - name: deploy:production
+    description: Deploy to production, pause or resume auto-deploy.
+    environment: production
+  - name: rollback:preview
+    description: Roll back a preview.
+    environment: preview
+  - name: rollback:production
+    description: Roll back production.
+    environment: production
+  - name: promote
+    description: Promote a preview to production.
+    environment: none
+  - name: secrets:preview
+    description: Create and change env vars scoped to previews and branches.
+    environment: preview
+  - name: secrets:production
+    description: Create and change production env vars.
+    environment: production
+  - name: jobs:run
+    description: Run a job now.
+    environment: none
+  - name: jobs:edit
+    description: Change job schedules and commands.
+    environment: none
+  - name: workflows:edit
+    description: Create and change workflows.
+    environment: none
+  - name: project:create
+    description: Create projects.
+    environment: none
+  - name: project:admin
+    description: Change project settings and domains, delete projects.
+    environment: none
+  - name: members:manage
+    description: Add and remove team members.
+    environment: none
+  - name: roles:manage
+    description: Edit roles and assign them.
+    environment: none
+
+# The roles every new team is seeded with. They are defaults: from Phase 2
+# (WP-18) anyone with roles:manage can change them or add custom roles.
+templates:
+  - name: owner
+    displayName: Owner
+    permissions:
+      - view
+      - deploy:preview
+      - deploy:production
+      - rollback:preview
+      - rollback:production
+      - promote
+      - secrets:preview
+      - secrets:production
+      - jobs:run
+      - jobs:edit
+      - workflows:edit
+      - project:create
+      - project:admin
+      - members:manage
+      - roles:manage
+  - name: developer
+    displayName: Developer
+    permissions:
+      - view
+      - deploy:preview
+      - rollback:preview
+      - secrets:preview
+      - jobs:run
+      - jobs:edit
+      - workflows:edit
+      - project:create
+  - name: viewer
+    displayName: Viewer
+    permissions:
+      - view

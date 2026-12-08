@@ -36,3 +36,27 @@ test("calls the API with typed paths", async () => {
   assert.equal(data?.slug, "web");
   assert.deepEqual(seen, [`GET /api/v1/projects/${project.id}`]);
 });
+
+test("types team roles and memberships", async () => {
+  const role: Schemas["Role"] = {
+    id: "rol_01jf3v8q2m4n6p8r0s2t4v6x8z",
+    teamId: "team_01jf3v8k2m4n6p8r0s2t4v6x8z",
+    name: "Release manager",
+    template: "custom",
+    permissions: ["view", "deploy:production", "rollback:production"],
+    memberCount: 1,
+  };
+  const client = createClient({
+    baseUrl: "http://ployd.test/api/v1",
+    fetch: async () => new Response(JSON.stringify({ items: [role] }), { headers: { "content-type": "application/json" } }),
+  });
+  const { data } = await client.GET("/teams/{team}/roles", { params: { path: { team: role.teamId } } });
+  assert.equal(data?.items[0]?.permissions[1], "deploy:production");
+  const member: Schemas["Member"] = {
+    user: { id: "usr_01jf3v8k2m4n6p8r0s2t4v6x8z", name: "Ada" },
+    roleId: role.id,
+    roleName: role.name,
+    projectIds: ["prj_01jf3v8k2m4n6p8r0s2t4v6x8z"],
+  };
+  assert.equal(member.roleId, role.id);
+});

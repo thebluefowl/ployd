@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 The Ployd Authors
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, useContext, useState } from "react";
+import { Link, Navigate, Outlet, Route, Routes, useLocation } from "react-router";
+
+import { api, ApiError, call, type Me } from "./api.ts";
+import { Loading } from "./components/ui.tsx";
+import { BuildLog } from "./pages/BuildLog.tsx";
+import { Deployments } from "./pages/Deployments.tsx";
+import { EnvVars } from "./pages/EnvVars.tsx";
+import { Login } from "./pages/Login.tsx";
+import { NewProject } from "./pages/NewProject.tsx";
+import { ProjectLayout } from "./pages/ProjectLayout.tsx";
+import { Projects } from "./pages/Projects.tsx";
+import { Settings } from "./pages/Settings.tsx";
+import { PermissionsProvider, permissionsFor } from "./permissions.tsx";
+
+export function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route element={<Shell />}>
+        <Route index element={<Projects />} />
+        <Route path="new" element={<NewProject />} />
+        <Route path="projects/:projectId" element={<ProjectLayout />}>
+          <Route index element={<Deployments />} />
+          <Route path="builds/:buildId" element={<BuildLog />} />
+          <Route path="env" element={<EnvVars />} />
+          <Route path="settings" element={<Settings />} />
+        </Route>
+      </Route>
+    </Routes>
+  );
+}
+
+export function useMe() {
+  return useQuery({ queryKey: ["me"], queryFn: () => call<Me>(api.GET("/me")), staleTime: 60_000 });
+}
+
+interface TeamCtx {
+  me: Me;
+  teamId: string;
+  setTeamId: (id: string) => void;
+}
+const TeamContext = createContext<TeamCtx | null>(null);
+
+export function useTeam(): TeamCtx {
+  const t = useContext(TeamContext);
+  if (!t) throw new Error("useTeam outside Shell");
+  return t;
+}
+
+const TEAM_KEY = "ployd.team";
+
+function Shell() {
+  const me = useMe();
+  const loc = useLocation();
+  const qc = useQueryClient();
+  const [picked, setPicked] = useState(() => localStorage.getItem(TEAM_KEY) ?? "");
+  if (me.isPending) return <Loading />;
+  if (me.error instanceof ApiError && me.error.status === 401) {
+    return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
+  }
+  if (me.error || !me.data) return <div className="note note-bad pad">Cannot reach the Ployd API: {String(me.error)}</div>;
+  const data = me.data;
+  const teamId = data.memberships.some((m) => m.team.id === picked) ? picked : (data.memberships[0]?.team.id ?? "");
+  const setTeamId = (id: string) => {
+    localStorage.setItem(TEAM_KEY, id);
+    setPicked(id);
+  };
+  const logout = async () => {
+    await api.POST("/auth/logout");
+    qc.clear();
+    window.location.assign("/login");
+  };
+  return (
+    <TeamContext.Provider value={{ me: data, teamId, setTeamId }}>
+      <PermissionsProvider permissions={permissionsFor(data, teamId)}>
+        <header className="topbar">
+          <Link to="/" className="brand">
+            Ployd
+          </Link>
+          {data.memberships.length > 0 && (
+            <select aria-label="Team" value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+              {data.memberships.map((m) => (
+                <option key={m.team.id} value={m.team.id}>
+                  {m.team.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <span className="spacer" />
+          <span className="muted">{data.user.githubLogin ?? data.user.name}</span>
+          <button className="btn btn-ghost" onClick={logout}>
+            Sign out
+          </button>
+        </header>
+        <main className="page">
+          <Outlet />
+        </main>
+      </PermissionsProvider>
+    </TeamContext.Provider>
+  );
+}

@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 The Ployd Authors
+import { NavLink, Outlet, useOutletContext, useParams } from "react-router";
+
+import type { Project } from "../api.ts";
+import { useTeam } from "../App.tsx";
+import { ErrorNote, Loading } from "../components/ui.tsx";
+import { useProject } from "../hooks.ts";
+import { PermissionsProvider, permissionsFor } from "../permissions.tsx";
+
+export function useProjectContext(): Project {
+  return useOutletContext<Project>();
+}
+
+export function ProjectLayout() {
+  const { projectId = "" } = useParams();
+  const { me } = useTeam();
+  const q = useProject(projectId);
+  if (q.isPending) return <Loading />;
+  if (q.error) return <ErrorNote error={q.error} />;
+  const p = q.data;
+  return (
+    <PermissionsProvider permissions={permissionsFor(me, p.teamId, p.id)}>
+      <div className="page-head project-head">
+        <div>
+          <h1>{p.name}</h1>
+          <div className="small muted">
+            <span className="mono">
+              {p.repo.owner}/{p.repo.name}
+            </span>{" "}
+            · {p.framework ?? "detecting"} · branch <span className="mono">{p.productionBranch}</span>
+          </div>
+        </div>
+      </div>
+      <nav className="tabs" aria-label="Project">
+        <NavLink to={`/projects/${p.id}`} end>
+          Deployments
+        </NavLink>
+        <NavLink to={`/projects/${p.id}/env`}>Environment variables</NavLink>
+        <NavLink to={`/projects/${p.id}/settings`}>Settings</NavLink>
+      </nav>
+      <Outlet context={p} />
+    </PermissionsProvider>
+  );
+}

@@ -42,6 +42,11 @@ test: test-go test-rust test-ts ## Run all unit tests
 test-go:
 	$(GO) test -race ./...
 
+.PHONY: test-db
+test-db: ## Run the Postgres tests (needs PLOYD_TEST_DATABASE_URL, e.g. postgres://postgres@localhost:5432/postgres)
+	@test -n "$(PLOYD_TEST_DATABASE_URL)" || { echo "PLOYD_TEST_DATABASE_URL is not set" >&2; exit 1; }
+	$(GO) test -race -count=1 ./internal/db/... ./migrations/...
+
 .PHONY: test-rust
 test-rust:
 	$(CARGO) test --workspace
@@ -70,6 +75,16 @@ lint-ts:
 .PHONY: lint-chart
 lint-chart:
 	$(HELM) lint charts/ployd
+
+# Kubernetes version of the envtest API server (etcd + kube-apiserver).
+ENVTEST_K8S_VERSION ?= 1.34.1
+ENVTEST_BIN_DIR ?= $(CURDIR)/bin/envtest
+
+.PHONY: test-envtest
+test-envtest: ## Check the CRDs' validation against a real API server (envtest)
+	assets="$$($(GO) tool -modfile=tools/go.mod setup-envtest use $(ENVTEST_K8S_VERSION) --bin-dir $(ENVTEST_BIN_DIR) -p path)"; \
+	  test -n "$$assets"; \
+	  KUBEBUILDER_ASSETS="$$assets" $(GO) test -tags envtest -count=1 -v ./api/...
 
 .PHONY: test-contracts
 test-contracts: ## Validate every contract example

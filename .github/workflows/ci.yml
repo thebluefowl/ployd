@@ -30,9 +30,33 @@ jobs:
       - uses: golangci/golangci-lint-action@v8
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
-          args: --build-tags e2e
+          args: --build-tags e2e,envtest
       - run: go build ./...
       - run: go test -race ./...
+
+  postgres:
+    name: Postgres schema and repositories
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      PLOYD_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      # Includes migrations.TestUpDownUp (up, down to zero, up, then step by step).
+      - run: make test-db
 
   generated:
     name: Generated code is current
@@ -55,6 +79,16 @@ jobs:
           git diff --exit-code
           test -z "$(git status --porcelain)"
 
+  envtest:
+    name: CRD validation (envtest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: make test-envtest
+
   rust:
     name: Rust
     runs-on: ubuntu-latest
@@ -67,6 +101,29 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+
+  sync-s3:
+    name: ployd-sync against SeaweedFS
+    runs-on: ubuntu-latest
+    env:
+      PLOYD_TEST_S3_ENDPOINT: http://127.0.0.1:8333
+      PLOYD_TEST_S3_BUCKET: ployd-sync-test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # A step, not a service: services cannot pass the "server -s3" arguments.
+      - name: Start SeaweedFS
+        run: |
+          docker run -d --name seaweedfs -p 8333:8333 chrislusf/seaweedfs:4.57 server -s3 -s3.port=8333
+          for _ in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:8333/ && break; sleep 1; done
+          curl -fsS -X PUT "http://127.0.0.1:8333/$PLOYD_TEST_S3_BUCKET"
+      # The <1.5 s timing gate (PLOYD_SYNC_TIMING=1) runs nightly on a fixed
+      # runner, not here.
+      - run: cargo test --release -p ployd-sync --test s3 -- --nocapture
+      - name: SeaweedFS logs on failure
+        if: failure()
+        run: docker logs seaweedfs 2>&1 | tail -100
 
   ts:
     name: TypeScript
@@ -129,3 +186,26 @@ jobs:
         run: |
           kubectl get pods -A -o wide || true
           kubectl get events -A --sort-by=.lastTimestamp | tail -50 || true
+
+  dashboard-e2e:
+    name: Dashboard e2e (Playwright, mock API)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        working-directory: web/dashboard
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Playwright
+        working-directory: web/dashboard
+        run: pnpm exec playwright test --trace off
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: web/dashboard/playwright-report

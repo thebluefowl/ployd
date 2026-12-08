@@ -1369,7 +1369,8 @@ func (x *StaticMount) GetManifestKey() string {
 	return ""
 }
 
-// UNCONFIRMED (UC5): previews are protected by default.
+// Previews are protected by default; public previews are a per-project
+// setting (UC5, decided 2026-12-08).
 type Protection struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// When false, anyone can open the hostname.
