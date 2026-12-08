@@ -27,7 +27,6 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -62,11 +61,12 @@ func biKube(t *testing.T, cache string) *pods.Kube {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The chart creates the builds namespace and the build-pod
+	// NetworkPolicy these tests check.
+	installChart(t)
 	var ns corev1.Namespace
-	if err := c.Get(context.Background(), client.ObjectKey{Name: biNamespace}, &ns); apierrors.IsNotFound(err) {
-		t.Skipf("namespace %s does not exist (install the chart first)", biNamespace)
-	} else if err != nil {
-		t.Fatal(err)
+	if err := c.Get(context.Background(), client.ObjectKey{Name: biNamespace}, &ns); err != nil {
+		t.Fatalf("namespace %s: %v", biNamespace, err)
 	}
 	cs, err := kubernetes.NewForConfig(rc)
 	if err != nil {
