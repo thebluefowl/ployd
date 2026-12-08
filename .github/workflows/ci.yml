@@ -91,8 +91,11 @@ jobs:
           version: ${{ env.HELM_VERSION }}
       - name: Install kind
         run: |
-          curl -fsSLo /usr/local/bin/kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
-          chmod +x /usr/local/bin/kind
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSLo "$RUNNER_TEMP/bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          kind version
       # WP-00 acceptance: kind-up and e2e pass on a clean runner in under
       # 10 minutes, so both run in one step with that timeout.
       - name: make kind-up && make e2e
