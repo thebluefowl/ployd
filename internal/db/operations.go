@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 The Ployd Authors
+
+package db
+
+import (
+	"context"
+	"time"
+)
+
+// Job is a scheduled or on-demand task of a project.
+type Job struct {
+	ID             string    `db:"id"`
+	ProjectID      string    `db:"project_id"`
+	Name           string    `db:"name"`
+	Type           string    `db:"type"`
+	Schedule       *string   `db:"schedule"`
+	TimeZone       string    `db:"time_zone"`
+	Path           *string   `db:"path"`
+	Method         string    `db:"method"`
+	Command        *string   `db:"command"`
+	TimeoutSeconds int       `db:"timeout_seconds"`
+	Retries        int       `db:"retries"`
+	Enabled        bool      `db:"enabled"`
+	DefinedInRepo  bool      `db:"defined_in_repo"`
+	CreatedAt      time.Time `db:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at"`
+}
+
+// JobRepo stores jobs.
+type JobRepo struct{ base }
+
+func jobDefaults(j Job) Job {
+	if j.TimeZone == "" {
+		j.TimeZone = "UTC"
+	}
+	if j.Method == "" {
+		j.Method = "GET"
+	}
+	if j.TimeoutSeconds == 0 {
+		j.TimeoutSeconds = 300
+	}
+	return j
+}
+
+// Create inserts j; an empty ID gets a new one; empty TimeZone, Method and
+// TimeoutSeconds get UTC, GET and 300.
+func (r *JobRepo) Create(ctx context.Context, j Job) (Job, error) {
+	j = jobDefaults(j)
+	return one[Job](ctx, r.db, insertSQL("jobs", []string{"id", "project_id", "name", "type", "schedule", "time_zone", "path",
+		"method", "command", "timeout_seconds", "retries", "enabled", "defined_in_repo"}, colsOf[Job]()),
+		idOr(j.ID, PrefixJob), j.ProjectID, j.Name, j.Type, j.Schedule, j.TimeZone, j.Path, j.Method, j.Command,
+		j.TimeoutSeconds, j.Retries, j.Enabled, j.DefinedInRepo)
+}
+
+// Get returns the job with id.
+func (r *JobRepo) Get(ctx context.Context, id string) (Job, error) {
+	return one[Job](ctx, r.db, `SELECT `+colsOf[Job]()+` FROM jobs WHERE id = $1`, id)
+}
+
+// ListByProject lists a project's jobs by name.
+func (r *JobRepo) ListByProject(ctx context.Context, projectID string) ([]Job, error) {
+	return many[Job](ctx, r.db, `SELECT `+colsOf[Job]()+` FROM jobs WHERE project_id = $1 ORDER BY name`, projectID)
+}
+
+// ListEnabled lists every enabled scheduled job (the scheduler's input).
+func (r *JobRepo) ListEnabled(ctx context.Context) ([]Job, error) {
+	return many[Job](ctx, r.db, `SELECT `+colsOf[Job]()+` FROM jobs WHERE enabled AND schedule IS NOT NULL ORDER BY id`)
+}
+
+// Update writes the job's editable fields.
+func (r *JobRepo) Update(ctx context.Context, j Job) (Job, error) {
+	j = jobDefaults(j)
+	return one[Job](ctx, r.db, `UPDATE jobs SET schedule = $2, time_zone = $3, path = $4, method = $5, command = $6,
+		timeout_seconds = $7, retries = $8, enabled = $9, defined_in_repo = $10, updated_at = now()
+		WHERE id = $1 RETURNING `+colsOf[Job](), j.ID, j.Schedule, j.TimeZone, j.Path, j.Method, j.Command,
+		j.TimeoutSeconds, j.Retries, j.Enabled, j.DefinedInRepo)
+}
+
+// Delete removes a job and its runs.
+func (r *JobRepo) Delete(ctx context.Context, id string) error {
+	return execOne(ctx, r.db, `DELETE FROM jobs WHERE id = $1`, id)
+}
+
+// JobRun is one run of a job.
+type JobRun struct {
+	ID            string     `db:"id"`
+	JobID         string     `db:"job_id"`
+	ReleaseID     *string    `db:"release_id"`
+	Status        string     `db:"status"`
+	Trigger       string     `db:"trigger"`
+	StartedBy     *string    `db:"started_by"`
+	StartedAt     time.Time  `db:"started_at"`
+	FinishedAt    *time.Time `db:"finished_at"`
+	ExitCode      *int       `db:"exit_code"`
+	HTTPStatus    *int       `db:"http_status"`
+	ResponseBytes *int64     `db:"response_bytes"`
+}
+
+// JobRunRepo stores job runs.
+type JobRunRepo struct{ base }
+
+// Create inserts a run (status "running" when empty).
+func (r *JobRunRepo) Create(ctx context.Context, jr JobRun) (JobRun, error) {
+	if jr.Status == "" {
+		jr.Status = "running"
+	}
+	if jr.StartedAt.IsZero() {
+		jr.StartedAt = time.Now()
+	}
+	return one[JobRun](ctx, r.db, insertSQL("job_runs", []string{"id", "job_id", "release_id", "status", "trigger",
+		"started_by", "started_at"}, colsOf[JobRun]()),
+		idOr(jr.ID, PrefixJobRun), jr.JobID, jr.ReleaseID, jr.Status, jr.Trigger, jr.StartedBy, jr.StartedAt)
+}
+
+// Get returns the run with id.
+func (r *JobRunRepo) Get(ctx context.Context, id string) (JobRun, error) {
+	return one[JobRun](ctx, r.db, `SELECT `+colsOf[JobRun]()+` FROM job_runs WHERE id = $1`, id)
+}
+
+// Finish records how a run ended.
+func (r *JobRunRepo) Finish(ctx context.Context, jr JobRun) (JobRun, error) {
+	return one[JobRun](ctx, r.db, `UPDATE job_runs SET status = $2, finished_at = $3, exit_code = $4, http_status = $5,
+		response_bytes = $6 WHERE id = $1 RETURNING `+colsOf[JobRun](),
+		jr.ID, jr.Status, jr.FinishedAt, jr.ExitCode, jr.HTTPStatus, jr.ResponseBytes)
+}
+
+// ListByJob returns a page of a job's runs, newest first.
+func (r *JobRunRepo) ListByJob(ctx context.Context, jobID string, p Page) ([]JobRun, string, error) {
+	l := p.limit()
+	items, err := many[JobRun](ctx, r.db, `SELECT `+colsOf[JobRun]()+` FROM job_runs
+		WHERE job_id = $1 AND ($2 = '' OR id < $2) ORDER BY id DESC LIMIT $3`, jobID, p.After, l)
+	return items, next(items, l, func(v JobRun) string { return v.ID }), err
+}
+
+// DBConnection is a team's external database. URL is plaintext in Go and
+// sealed in the table.
+type DBConnection struct {
+	ID            string     `db:"id"`
+	TeamID        string     `db:"team_id"`
+	Name          string     `db:"name"`
+	Engine        string     `db:"engine"`
+	TLSMode       string     `db:"tls_mode"`
+	LastCheckAt   *time.Time `db:"last_check_at"`
+	LastCheckOK   *bool      `db:"last_check_ok"`
+	LastCheckNote *string    `db:"last_check_note"`
+	CreatedAt     time.Time  `db:"created_at"`
+	UpdatedAt     time.Time  `db:"updated_at"`
+	URL           string     `db:"-"`
+}
+
+// ProjectDBLink exposes a DB connection to a project as an env var.
+type ProjectDBLink struct {
+	ProjectID      string    `db:"project_id"`
+	DBConnectionID string    `db:"db_connection_id"`
+	EnvVarName     string    `db:"env_var_name"`
+	Scopes         []string  `db:"scopes"`
+	CreatedAt      time.Time `db:"created_at"`
+}
+
+// DBConnectionRepo stores external database connections and their links.
+type DBConnectionRepo struct{ base }
+
+func dbcAAD(id string) string { return "db_connections.url_encrypted:" + id }
+
+// Create inserts c with its plaintext URL.
+func (r *DBConnectionRepo) Create(ctx context.Context, c DBConnection) (DBConnection, error) {
+	c.ID = idOr(c.ID, PrefixDBConnection)
+	if c.TLSMode == "" {
+		c.TLSMode = "require"
+	}
+	sealed, err := r.seal(ctx, c.URL, dbcAAD(c.ID))
+	if err != nil {
+		return DBConnection{}, err
+	}
+	out, err := one[DBConnection](ctx, r.db, insertSQL("db_connections", []string{"id", "team_id", "name", "engine",
+		"url_encrypted", "tls_mode"}, colsOf[DBConnection]()), c.ID, c.TeamID, c.Name, c.Engine, sealed, c.TLSMode)
+	out.URL = c.URL
+	return out, err
+}
+
+// Get returns a connection with its decrypted URL.
+func (r *DBConnectionRepo) Get(ctx context.Context, id string) (DBConnection, error) {
+	type row struct {
+		DBConnection
+		Sealed []byte `db:"url_encrypted"`
+	}
+	v, err := one[row](ctx, r.db, `SELECT `+colsOf[DBConnection]()+`, url_encrypted FROM db_connections WHERE id = $1`, id)
+	if err != nil {
+		return DBConnection{}, err
+	}
+	c := v.DBConnection
+	if c.URL, err = r.open(ctx, v.Sealed, dbcAAD(c.ID)); err != nil {
+		return DBConnection{}, err
+	}
+	return c, nil
+}
+
+// ListByTeam lists a team's connections without URLs.
+func (r *DBConnectionRepo) ListByTeam(ctx context.Context, teamID string) ([]DBConnection, error) {
+	return many[DBConnection](ctx, r.db, `SELECT `+colsOf[DBConnection]()+` FROM db_connections WHERE team_id = $1 ORDER BY name`, teamID)
+}
+
+// RecordCheck stores the result of a connection check.
+func (r *DBConnectionRepo) RecordCheck(ctx context.Context, id string, ok bool, note *string, at time.Time) error {
+	return execOne(ctx, r.db, `UPDATE db_connections SET last_check_at = $2, last_check_ok = $3, last_check_note = $4
+		WHERE id = $1`, id, at, ok, note)
+}
+
+// Delete removes a connection and its links.
+func (r *DBConnectionRepo) Delete(ctx context.Context, id string) error {
+	return execOne(ctx, r.db, `DELETE FROM db_connections WHERE id = $1`, id)
+}
+
+// Link exposes a connection to a project.
+func (r *DBConnectionRepo) Link(ctx context.Context, l ProjectDBLink) (ProjectDBLink, error) {
+	if l.Scopes == nil {
+		l.Scopes = []string{}
+	}
+	return one[ProjectDBLink](ctx, r.db, insertSQL("project_db_links", []string{"project_id", "db_connection_id",
+		"env_var_name", "scopes"}, colsOf[ProjectDBLink]()), l.ProjectID, l.DBConnectionID, l.EnvVarName, l.Scopes)
+}
+
+// LinksByProject lists a project's links.
+func (r *DBConnectionRepo) LinksByProject(ctx context.Context, projectID string) ([]ProjectDBLink, error) {
+	return many[ProjectDBLink](ctx, r.db, `SELECT `+colsOf[ProjectDBLink]()+` FROM project_db_links
+		WHERE project_id = $1 ORDER BY env_var_name`, projectID)
+}
+
+// Unlink removes a link.
+func (r *DBConnectionRepo) Unlink(ctx context.Context, projectID, connID, envVarName string) error {
+	return execOne(ctx, r.db, `DELETE FROM project_db_links WHERE project_id = $1 AND db_connection_id = $2
+		AND env_var_name = $3`, projectID, connID, envVarName)
+}
+
+// Workflow is a team automation graph (Phase 4; minimal repository).
+type Workflow struct {
+	ID        string         `db:"id"`
+	TeamID    string         `db:"team_id"`
+	Name      string         `db:"name"`
+	Graph     map[string]any `db:"graph"`
+	Trigger   map[string]any `db:"trigger"`
+	Enabled   bool           `db:"enabled"`
+	CreatedAt time.Time      `db:"created_at"`
+	UpdatedAt time.Time      `db:"updated_at"`
+}
+
+// WorkflowRun is one run of a workflow.
+type WorkflowRun struct {
+	ID         string         `db:"id"`
+	WorkflowID string         `db:"workflow_id"`
+	Status     string         `db:"status"`
+	Input      map[string]any `db:"input"`
+	Output     map[string]any `db:"output"`
+	StartedAt  time.Time      `db:"started_at"`
+	FinishedAt *time.Time     `db:"finished_at"`
+}
+
+// WorkflowRepo stores workflows and runs. Minimal: the workflow engine
+// (Phase 4) extends it.
+type WorkflowRepo struct{ base }
+
+func emptyIfNil(m map[string]any) map[string]any {
+	if m == nil {
+		return map[string]any{}
+	}
+	return m
+}
+
+// Create inserts w.
+func (r *WorkflowRepo) Create(ctx context.Context, w Workflow) (Workflow, error) {
+	return one[Workflow](ctx, r.db, insertSQL("workflows", []string{"id", "team_id", "name", "graph", "trigger", "enabled"},
+		colsOf[Workflow]()), idOr(w.ID, PrefixWorkflow), w.TeamID, w.Name, emptyIfNil(w.Graph), emptyIfNil(w.Trigger), w.Enabled)
+}
+
+// Get returns the workflow with id.
+func (r *WorkflowRepo) Get(ctx context.Context, id string) (Workflow, error) {
+	return one[Workflow](ctx, r.db, `SELECT `+colsOf[Workflow]()+` FROM workflows WHERE id = $1`, id)
+}
+
+// CreateRun inserts a run.
+func (r *WorkflowRepo) CreateRun(ctx context.Context, run WorkflowRun) (WorkflowRun, error) {
+	if run.Status == "" {
+		run.Status = "running"
+	}
+	return one[WorkflowRun](ctx, r.db, insertSQL("workflow_runs", []string{"id", "workflow_id", "status", "input"},
+		colsOf[WorkflowRun]()), idOr(run.ID, PrefixWorkflowRun), run.WorkflowID, run.Status, emptyIfNil(run.Input))
+}
+
+// GetRun returns the run with id.
+func (r *WorkflowRepo) GetRun(ctx context.Context, id string) (WorkflowRun, error) {
+	return one[WorkflowRun](ctx, r.db, `SELECT `+colsOf[WorkflowRun]()+` FROM workflow_runs WHERE id = $1`, id)
+}
+
+// AlertRule fires when Expression crosses Threshold (Phase 3; minimal).
+type AlertRule struct {
+	ID         string         `db:"id"`
+	TeamID     string         `db:"team_id"`
+	ProjectID  *string        `db:"project_id"`
+	Name       string         `db:"name"`
+	Expression string         `db:"expression"`
+	Threshold  *float64       `db:"threshold"`
+	Channel    map[string]any `db:"channel"`
+	Enabled    bool           `db:"enabled"`
+	CreatedAt  time.Time      `db:"created_at"`
+	UpdatedAt  time.Time      `db:"updated_at"`
+}
+
+// AlertEvent is one firing of a rule.
+type AlertEvent struct {
+	ID          int64          `db:"id"`
+	AlertRuleID string         `db:"alert_rule_id"`
+	FiredAt     time.Time      `db:"fired_at"`
+	ResolvedAt  *time.Time     `db:"resolved_at"`
+	Details     map[string]any `db:"details"`
+}
+
+// AlertRepo stores alert rules and events. Minimal: the alerting package
+// (Phase 3) extends it.
+type AlertRepo struct{ base }
+
+// CreateRule inserts a rule.
+func (r *AlertRepo) CreateRule(ctx context.Context, a AlertRule) (AlertRule, error) {
+	return one[AlertRule](ctx, r.db, insertSQL("alert_rules", []string{"id", "team_id", "project_id", "name", "expression",
+		"threshold", "channel", "enabled"}, colsOf[AlertRule]()), idOr(a.ID, PrefixAlertRule), a.TeamID, a.ProjectID,
+		a.Name, a.Expression, a.Threshold, emptyIfNil(a.Channel), a.Enabled)
+}
+
+// GetRule returns the rule with id.
+func (r *AlertRepo) GetRule(ctx context.Context, id string) (AlertRule, error) {
+	return one[AlertRule](ctx, r.db, `SELECT `+colsOf[AlertRule]()+` FROM alert_rules WHERE id = $1`, id)
+}
+
+// Fire records a firing.
+func (r *AlertRepo) Fire(ctx context.Context, ruleID string, details map[string]any) (AlertEvent, error) {
+	return one[AlertEvent](ctx, r.db, `INSERT INTO alert_events (alert_rule_id, details) VALUES ($1, $2)
+		RETURNING `+colsOf[AlertEvent](), ruleID, emptyIfNil(details))
+}
+
+// Resolve marks a firing resolved.
+func (r *AlertRepo) Resolve(ctx context.Context, id int64, at time.Time) error {
+	return execOne(ctx, r.db, `UPDATE alert_events SET resolved_at = $2 WHERE id = $1 AND resolved_at IS NULL`, id, at)
+}

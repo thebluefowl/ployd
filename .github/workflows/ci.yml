@@ -34,6 +34,30 @@ jobs:
       - run: go build ./...
       - run: go test -race ./...
 
+  postgres:
+    name: Postgres schema and repositories
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      PLOYD_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      # Includes migrations.TestUpDownUp (up, down to zero, up, then step by step).
+      - run: make test-db
+
   generated:
     name: Generated code is current
     runs-on: ubuntu-latest
