@@ -68,6 +68,29 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
+  sync-s3:
+    name: ployd-sync against SeaweedFS
+    runs-on: ubuntu-latest
+    env:
+      PLOYD_TEST_S3_ENDPOINT: http://127.0.0.1:8333
+      PLOYD_TEST_S3_BUCKET: ployd-sync-test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # A step, not a service: services cannot pass the "server -s3" arguments.
+      - name: Start SeaweedFS
+        run: |
+          docker run -d --name seaweedfs -p 8333:8333 chrislusf/seaweedfs:4.57 server -s3 -s3.port=8333
+          for _ in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:8333/ && break; sleep 1; done
+          curl -fsS -X PUT "http://127.0.0.1:8333/$PLOYD_TEST_S3_BUCKET"
+      # The <1.5 s timing gate (PLOYD_SYNC_TIMING=1) runs nightly on a fixed
+      # runner, not here.
+      - run: cargo test --release -p ployd-sync --test s3 -- --nocapture
+      - name: SeaweedFS logs on failure
+        if: failure()
+        run: docker logs seaweedfs 2>&1 | tail -100
+
   ts:
     name: TypeScript
     runs-on: ubuntu-latest
