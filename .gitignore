@@ -5,6 +5,12 @@ dist/
 node_modules/
 *.test
 coverage.out
+# `go build ./cmd/<name>` at the root leaves the binary here.
+/ployd-api
+/ployd-operator
+/ployd-build
+/ployd-build-agent
+/fake-github
 
 # Editors and OS
 .idea/
