@@ -251,7 +251,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [go]
     # Wave 4: builds every image (Go, Rust, builder) and runs push-to-live.
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
     steps:
@@ -270,14 +270,24 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           kind version
       # WP-00's 10-minute bound covered the chart skeleton; wave 4 builds
-      # all images and a real Vite build in the cluster, so the job has 30.
-      - name: make kind-up && make e2e
-        timeout-minutes: 28
+      # every image (Go, Rust edge, builder) and a real Vite build in the
+      # cluster.
+      - name: make kind-up
+        timeout-minutes: 10
+        run: make kind-up
+      - name: Build and load every image (Go, Rust, builder)
+        timeout-minutes: 25
         run: |
           start=$(date +%s)
-          make kind-up
-          make e2e
-          echo "kind-up + e2e took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+          make kind-load
+          echo "images built and loaded in $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: e2e suite (push to live URL)
+        timeout-minutes: 30
+        run: |
+          start=$(date +%s)
+          PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
+            go test -tags e2e -count=1 -timeout 28m -v ./test/e2e/...
+          echo "e2e took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Cluster state on failure
         if: failure()
         run: |

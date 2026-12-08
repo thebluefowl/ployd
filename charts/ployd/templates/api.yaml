@@ -35,31 +35,30 @@ spec:
           args: ["--addr=:{{ .Values.api.port }}"]
           env:
             {{- include "ployd.commonEnv" . | nindent 12 }}
+            {{- include "ployd.env.githubWeb" . | nindent 12 }}
+            {{- include "ployd.env.edgeToken" . | nindent 12 }}
             - name: PLOYD_INSTALL_CONFIG
               value: kubernetes
             - name: PLOYD_GRPC_ADDR
               value: ":{{ .Values.api.grpcPort }}"
-            - name: PLOYD_EDGE_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: ployd-edge-token
-                  key: token
+            - name: PLOYD_BUILDER_URL
+              value: {{ printf "http://%s-build.%s:%v" (include "ployd.fullname" .) .Release.Namespace .Values.build.port | quote }}
             {{- with .Values.api.publicURL }}
             - name: PLOYD_PUBLIC_URL
-              value: {{ . | quote }}
-            {{- end }}
-            {{- with .Values.api.githubOAuthURL }}
-            - name: PLOYD_GITHUB_OAUTH_URL
               value: {{ . | quote }}
             {{- end }}
             {{- if .Values.api.insecureCookies }}
             - name: PLOYD_INSECURE_COOKIES
               value: "true"
             {{- end }}
-            {{- with .Values.api.devBootstrapToken }}
-            # Development only: a platform-admin token (see cmd/ployd-api).
+            {{- if .Values.dev.bootstrapToken }}
+            # Development only: a platform-admin user, team and API token
+            # (cmd/ployd-api). Never set dev.bootstrapToken in production.
             - name: PLOYD_DEV_BOOTSTRAP_TOKEN
-              value: {{ . | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ployd.secret.devBootstrap" . }}
+                  key: token
             {{- end }}
           ports:
             - name: http

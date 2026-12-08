@@ -16,6 +16,8 @@ image:
 # under (<project-slug>.ployd.test).
 ployd:
   mainDomain: ployd.test
+  # The dev bootstrap user (dev.bootstrapToken) is ployd-dev-admin.
+  platformAdmins: [ployd-dev-admin]
 
 # Shared Gateway "ployd" with a wildcard HTTPS listener for *.ployd.test.
 gateway:
@@ -43,7 +45,6 @@ github:
   clientId: ployd-dev-client
   clientSecret: ployd-dev-client-secret
   webhookSecret: ployd-dev-webhook-secret
-  allowedOrgs: [acme]
 
 secrets:
   edgeToken: ployd-dev-edge-token-0123456789abcdef
@@ -54,5 +55,31 @@ dev:
 
 fakeGithub:
   enabled: true
-  user: e2e-admin
+  # The OAuth user, admin on the fixture repos (acme/vite-spa, public): the
+  # same login as the dev bootstrap admin.
+  user: ployd-dev-admin
   userOrgs: [acme]
+
+# One edge replica is enough on a one-node cluster.
+edge:
+  replicas: 1
+
+build:
+  # make kind-load puts ployd.local/ployd-builder:e2e on the node.
+  builderPullPolicy: Never
+  # A small cache claim per project on kind's local-path provisioner.
+  cache:
+    type: pvc
+    size: 1Gi
+  networkPolicy:
+    allow:
+      - name: object storage (hack/kind/seaweedfs.yaml)
+        namespace: seaweedfs
+        podLabels:
+          app.kubernetes.io/name: seaweedfs
+        ports: [8333]
+      - name: the fake GitHub (source tarballs)
+        namespace: ployd-system
+        podLabels:
+          app.kubernetes.io/name: ployd-fake-github
+        ports: [8080]
