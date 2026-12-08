@@ -1,129 +1,79 @@
 {
   "items": [
     {
-      "name": "project.read",
-      "description": "See the team's projects, their environments, releases and domains.",
-      "scoped": false
+      "name": "view",
+      "description": "See projects, deployments, logs, metrics and jobs.",
+      "environment": "none"
     },
     {
-      "name": "project.create",
-      "description": "Create a project from a GitHub repository.",
-      "scoped": false
+      "name": "deploy:preview",
+      "description": "Build and deploy previews, approve fork pull requests, create preview share links.",
+      "environment": "preview"
     },
     {
-      "name": "project.update",
-      "description": "Change a project's settings.",
-      "scoped": false
+      "name": "deploy:production",
+      "description": "Deploy to production, pause or resume auto-deploy.",
+      "environment": "production"
     },
     {
-      "name": "project.delete",
-      "description": "Delete a project with its environments, releases and jobs.",
-      "scoped": false
+      "name": "rollback:preview",
+      "description": "Roll back a preview.",
+      "environment": "preview"
     },
     {
-      "name": "build.read",
-      "description": "See builds and their logs.",
-      "scoped": false
-    },
-    {
-      "name": "build.cancel",
-      "description": "Cancel a queued or running build.",
-      "scoped": false
-    },
-    {
-      "name": "build.approve",
-      "description": "Approve a build from a fork pull request.",
-      "scoped": false
-    },
-    {
-      "name": "deploy",
-      "description": "Create a release in an environment: build and deploy a branch, redeploy, resume auto-deploy, delete a preview.",
-      "scoped": true
-    },
-    {
-      "name": "rollback",
-      "description": "Point an environment at an earlier release.",
-      "scoped": true
+      "name": "rollback:production",
+      "description": "Roll back production.",
+      "environment": "production"
     },
     {
       "name": "promote",
-      "description": "Promote a preview release to production.",
-      "scoped": false
+      "description": "Promote a preview to production.",
+      "environment": "none"
     },
     {
-      "name": "release.pin",
-      "description": "Pin or unpin a release so it is never garbage-collected.",
-      "scoped": false
+      "name": "secrets:preview",
+      "description": "Create and change env vars scoped to previews and branches.",
+      "environment": "preview"
     },
     {
-      "name": "env.read",
-      "description": "See env var names, kinds and metadata, and the values of vars that reach the browser.",
-      "scoped": true
+      "name": "secrets:production",
+      "description": "Create and change production env vars.",
+      "environment": "production"
     },
     {
-      "name": "env.write",
-      "description": "Create, import, change and delete env vars.",
-      "scoped": true
-    },
-    {
-      "name": "secret.reveal",
-      "description": "Read the value of an env var that does not reach the browser.",
-      "scoped": true
-    },
-    {
-      "name": "environment.wake",
-      "description": "Wake a sleeping preview.",
-      "scoped": true
-    },
-    {
-      "name": "environment.share",
-      "description": "Create a share link that opens a protected environment without signing in.",
-      "scoped": true
-    },
-    {
-      "name": "domain.manage",
-      "description": "Add, verify and remove custom domains.",
-      "scoped": false
-    },
-    {
-      "name": "job.read",
-      "description": "See jobs and their runs.",
-      "scoped": false
-    },
-    {
-      "name": "job.manage",
-      "description": "Create, change and delete jobs.",
-      "scoped": false
-    },
-    {
-      "name": "job.run",
+      "name": "jobs:run",
       "description": "Run a job now.",
-      "scoped": false
+      "environment": "none"
     },
     {
-      "name": "member.read",
-      "description": "See the team and its members and roles.",
-      "scoped": false
+      "name": "jobs:edit",
+      "description": "Change job schedules and commands.",
+      "environment": "none"
     },
     {
-      "name": "member.manage",
-      "description": "Rename the team, add and remove members and change their role.",
-      "scoped": false
+      "name": "workflows:edit",
+      "description": "Create and change workflows.",
+      "environment": "none"
     },
     {
-      "name": "role.manage",
-      "description": "Create, edit and delete the team's roles.",
-      "scoped": false
+      "name": "project:create",
+      "description": "Create projects.",
+      "environment": "none"
     },
     {
-      "name": "token.manage",
-      "description": "Create and revoke the team's API tokens.",
-      "scoped": false
+      "name": "project:admin",
+      "description": "Change project settings and domains, delete projects.",
+      "environment": "none"
     },
     {
-      "name": "event.read",
-      "description": "See the team's events.",
-      "scoped": false
+      "name": "members:manage",
+      "description": "Add and remove team members.",
+      "environment": "none"
+    },
+    {
+      "name": "roles:manage",
+      "description": "Edit roles and assign them.",
+      "environment": "none"
     }
   ]
 }

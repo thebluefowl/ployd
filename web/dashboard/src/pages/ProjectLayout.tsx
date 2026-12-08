@@ -6,7 +6,7 @@ import type { Project } from "../api.ts";
 import { useTeam } from "../App.tsx";
 import { ErrorNote, Loading } from "../components/ui.tsx";
 import { useProject } from "../hooks.ts";
-import { grantsFor, PermissionsProvider } from "../permissions.tsx";
+import { PermissionsProvider, permissionsFor } from "../permissions.tsx";
 
 export function useProjectContext(): Project {
   return useOutletContext<Project>();
@@ -20,7 +20,7 @@ export function ProjectLayout() {
   if (q.error) return <ErrorNote error={q.error} />;
   const p = q.data;
   return (
-    <PermissionsProvider grants={grantsFor(me, p.teamId)}>
+    <PermissionsProvider permissions={permissionsFor(me, p.teamId, p.id)}>
       <div className="page-head project-head">
         <div>
           <h1>{p.name}</h1>

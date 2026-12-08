@@ -125,45 +125,42 @@ func (r *TeamRepo) Delete(ctx context.Context, id string) error {
 	return execOne(ctx, r.db, `DELETE FROM teams WHERE id = $1`, id)
 }
 
-// Grant is one entry of a role's grants: a permission string from
-// internal/authz's catalogue and the scopes it applies to (an environment
-// kind such as "production" or "preview"; empty means every scope). The
-// database stores it as data and gives it no meaning.
-type Grant struct {
-	Permission string   `json:"permission"`
-	Scopes     []string `json:"scopes"`
+// Role is a named set of permissions in one team. Permissions are names
+// from contracts/permissions.yaml; the database stores them as data and
+// internal/authz decides what they mean. Template is "owner", "developer"
+// or "viewer" for a role seeded from a default, "custom" otherwise.
+type Role struct {
+	ID          string    `db:"id"`
+	TeamID      string    `db:"team_id"`
+	Name        string    `db:"name"`
+	Template    string    `db:"template"`
+	Permissions []string  `db:"permissions"`
+	CreatedAt   time.Time `db:"created_at"`
+	UpdatedAt   time.Time `db:"updated_at"`
 }
 
-// Role is a named set of grants in one team. BuiltinKey is set ("owner",
-// "developer", "viewer") on roles seeded from a template.
-type Role struct {
-	ID         string    `db:"id"`
-	TeamID     string    `db:"team_id"`
-	Name       string    `db:"name"`
-	BuiltinKey *string   `db:"builtin_key"`
-	Grants     []Grant   `db:"grants"`
-	CreatedAt  time.Time `db:"created_at"`
-	UpdatedAt  time.Time `db:"updated_at"`
-}
+// TemplateCustom is the Template of a role a team made.
+const TemplateCustom = "custom"
 
 // RoleRepo stores roles.
 type RoleRepo struct{ base }
 
-func normGrants(g []Grant) []Grant {
-	out := make([]Grant, len(g))
-	for i, v := range g {
-		if v.Scopes == nil {
-			v.Scopes = []string{}
-		}
-		out[i] = v
+func normRole(role Role) Role {
+	if role.Template == "" {
+		role.Template = TemplateCustom
 	}
-	return out
+	if role.Permissions == nil {
+		role.Permissions = []string{}
+	}
+	return role
 }
 
-// Create inserts role; an empty ID gets a new one.
+// Create inserts role; an empty ID gets a new one and an empty Template is
+// custom.
 func (r *RoleRepo) Create(ctx context.Context, role Role) (Role, error) {
-	return one[Role](ctx, r.db, insertSQL("roles", []string{"id", "team_id", "name", "builtin_key", "grants"}, colsOf[Role]()),
-		idOr(role.ID, PrefixRole), role.TeamID, role.Name, role.BuiltinKey, normGrants(role.Grants))
+	role = normRole(role)
+	return one[Role](ctx, r.db, insertSQL("roles", []string{"id", "team_id", "name", "template", "permissions"}, colsOf[Role]()),
+		idOr(role.ID, PrefixRole), role.TeamID, role.Name, role.Template, role.Permissions)
 }
 
 // Get returns the role with id.
@@ -171,55 +168,68 @@ func (r *RoleRepo) Get(ctx context.Context, id string) (Role, error) {
 	return one[Role](ctx, r.db, `SELECT `+colsOf[Role]()+` FROM roles WHERE id = $1`, id)
 }
 
-// GetBuiltin returns a team's role seeded from the template key.
-func (r *RoleRepo) GetBuiltin(ctx context.Context, teamID, key string) (Role, error) {
-	return one[Role](ctx, r.db, `SELECT `+colsOf[Role]()+` FROM roles WHERE team_id = $1 AND builtin_key = $2`, teamID, key)
+// GetByTemplate returns a team's role seeded from the default template.
+func (r *RoleRepo) GetByTemplate(ctx context.Context, teamID, template string) (Role, error) {
+	return one[Role](ctx, r.db, `SELECT `+colsOf[Role]()+` FROM roles WHERE team_id = $1 AND template = $2
+		AND template <> 'custom'`, teamID, template)
 }
 
-// ListByTeam lists a team's roles, built-in first, then by name.
+// ListByTeam lists a team's roles: the defaults (owner, developer, viewer),
+// then custom roles by name.
 func (r *RoleRepo) ListByTeam(ctx context.Context, teamID string) ([]Role, error) {
 	return many[Role](ctx, r.db, `SELECT `+colsOf[Role]()+` FROM roles WHERE team_id = $1
-		ORDER BY builtin_key IS NULL, name`, teamID)
+		ORDER BY array_position(ARRAY['owner', 'developer', 'viewer', 'custom'], template), name`, teamID)
 }
 
-// Update writes the role's name and grants.
+// Update writes the role's name and permissions (the template never
+// changes).
 func (r *RoleRepo) Update(ctx context.Context, role Role) (Role, error) {
-	return one[Role](ctx, r.db, `UPDATE roles SET name = $2, grants = $3, updated_at = now()
-		WHERE id = $1 RETURNING `+colsOf[Role](), role.ID, role.Name, normGrants(role.Grants))
+	role = normRole(role)
+	return one[Role](ctx, r.db, `UPDATE roles SET name = $2, permissions = $3, updated_at = now()
+		WHERE id = $1 RETURNING `+colsOf[Role](), role.ID, role.Name, role.Permissions)
 }
 
-// Delete removes a custom role. A built-in role is never deleted here
-// (ErrNotFound); a role still held by a member or token fails with
+// Delete removes a role. A role still held by a member or token fails with
 // ErrReferenced.
 func (r *RoleRepo) Delete(ctx context.Context, id string) error {
-	return execOne(ctx, r.db, `DELETE FROM roles WHERE id = $1 AND builtin_key IS NULL`, id)
+	return execOne(ctx, r.db, `DELETE FROM roles WHERE id = $1`, id)
 }
 
-// Membership gives a user one role in a team.
+// Membership gives a user one role in a team, limited to ProjectIDs
+// (empty: every project of the team).
 type Membership struct {
-	UserID    string    `db:"user_id"`
-	TeamID    string    `db:"team_id"`
-	RoleID    string    `db:"role_id"`
-	CreatedAt time.Time `db:"created_at"`
-	UpdatedAt time.Time `db:"updated_at"`
+	UserID     string    `db:"user_id"`
+	TeamID     string    `db:"team_id"`
+	RoleID     string    `db:"role_id"`
+	ProjectIDs []string  `db:"project_ids"`
+	CreatedAt  time.Time `db:"created_at"`
+	UpdatedAt  time.Time `db:"updated_at"`
 }
 
 // Member is a membership with its user and role, for member lists and
 // authorization.
 type Member struct {
-	User User
-	Role Role
+	User       User
+	Role       Role
+	ProjectIDs []string
+}
+
+func normIDs(ids []string) []string {
+	if ids == nil {
+		return []string{}
+	}
+	return ids
 }
 
 // MembershipRepo stores memberships.
 type MembershipRepo struct{ base }
 
 // Add makes userID a member of teamID with roleID (a role of that team,
-// else ErrReferenced). A second Add for the same user and team is
-// ErrConflict; use SetRole.
-func (r *MembershipRepo) Add(ctx context.Context, userID, teamID, roleID string) (Membership, error) {
-	return one[Membership](ctx, r.db, insertSQL("memberships", []string{"user_id", "team_id", "role_id"}, colsOf[Membership]()),
-		userID, teamID, roleID)
+// else ErrReferenced), limited to projectIDs (nil or empty: every project).
+// A second Add for the same user and team is ErrConflict; use SetRole.
+func (r *MembershipRepo) Add(ctx context.Context, userID, teamID, roleID string, projectIDs []string) (Membership, error) {
+	return one[Membership](ctx, r.db, insertSQL("memberships", []string{"user_id", "team_id", "role_id", "project_ids"}, colsOf[Membership]()),
+		userID, teamID, roleID, normIDs(projectIDs))
 }
 
 // Get returns userID's membership of teamID.
@@ -227,7 +237,8 @@ func (r *MembershipRepo) Get(ctx context.Context, userID, teamID string) (Member
 	return one[Membership](ctx, r.db, `SELECT `+colsOf[Membership]()+` FROM memberships WHERE user_id = $1 AND team_id = $2`, userID, teamID)
 }
 
-// GetMember returns userID's membership of teamID with the role's grants.
+// GetMember returns userID's membership of teamID with the role's
+// permissions.
 func (r *MembershipRepo) GetMember(ctx context.Context, userID, teamID string) (Member, error) {
 	ms, err := r.members(ctx, `WHERE m.user_id = $1 AND m.team_id = $2`, userID, teamID)
 	if err != nil {
@@ -251,7 +262,8 @@ func (r *MembershipRepo) ListByUser(ctx context.Context, userID string) ([]Membe
 
 func (r *MembershipRepo) members(ctx context.Context, where string, args ...any) ([]Member, error) {
 	rows, err := r.db.Query(ctx, `SELECT u.id, u.email, u.name, u.github_login, u.avatar_url, u.is_install_admin,
-		u.created_at, u.updated_at, ro.id, ro.team_id, ro.name, ro.builtin_key, ro.grants, ro.created_at, ro.updated_at
+		u.created_at, u.updated_at, ro.id, ro.team_id, ro.name, ro.template, ro.permissions, ro.created_at, ro.updated_at,
+		m.project_ids
 		FROM memberships m JOIN users u ON u.id = m.user_id JOIN roles ro ON ro.id = m.role_id `+where+`
 		ORDER BY u.name, u.id`, args...)
 	if err != nil {
@@ -263,8 +275,8 @@ func (r *MembershipRepo) members(ctx context.Context, where string, args ...any)
 		var m Member
 		u, ro := &m.User, &m.Role
 		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &u.GithubLogin, &u.AvatarURL, &u.IsInstallAdmin,
-			&u.CreatedAt, &u.UpdatedAt, &ro.ID, &ro.TeamID, &ro.Name, &ro.BuiltinKey, &ro.Grants,
-			&ro.CreatedAt, &ro.UpdatedAt); err != nil {
+			&u.CreatedAt, &u.UpdatedAt, &ro.ID, &ro.TeamID, &ro.Name, &ro.Template, &ro.Permissions,
+			&ro.CreatedAt, &ro.UpdatedAt, &m.ProjectIDs); err != nil {
 			return nil, mapErr(err)
 		}
 		out = append(out, m)
@@ -272,10 +284,11 @@ func (r *MembershipRepo) members(ctx context.Context, where string, args ...any)
 	return out, mapErr(rows.Err())
 }
 
-// SetRole changes a member's role.
-func (r *MembershipRepo) SetRole(ctx context.Context, userID, teamID, roleID string) (Membership, error) {
-	return one[Membership](ctx, r.db, `UPDATE memberships SET role_id = $3, updated_at = now()
-		WHERE user_id = $1 AND team_id = $2 RETURNING `+colsOf[Membership](), userID, teamID, roleID)
+// SetRole changes a member's role and project list (nil or empty: every
+// project).
+func (r *MembershipRepo) SetRole(ctx context.Context, userID, teamID, roleID string, projectIDs []string) (Membership, error) {
+	return one[Membership](ctx, r.db, `UPDATE memberships SET role_id = $3, project_ids = $4, updated_at = now()
+		WHERE user_id = $1 AND team_id = $2 RETURNING `+colsOf[Membership](), userID, teamID, roleID, normIDs(projectIDs))
 }
 
 // Remove takes userID out of teamID.

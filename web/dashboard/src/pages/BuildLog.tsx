@@ -9,7 +9,7 @@ import { ErrorNote, Loading, StatusPill } from "../components/ui.tsx";
 import { ago, duration, shortSha } from "../format.ts";
 import { isActive, useEnvironments, useRelease } from "../hooks.ts";
 import { useBuildLog } from "../logStream.ts";
-import { useCan } from "../permissions.tsx";
+import { envPermission, useCan } from "../permissions.tsx";
 import { useProjectContext } from "./ProjectLayout.tsx";
 
 export function BuildLog() {
@@ -62,7 +62,7 @@ export function BuildLog() {
             {b.finishedAt && ` · ${duration(b.startedAt ?? b.createdAt, b.finishedAt)}`}
           </span>
           <span className="spacer" />
-          {isActive(b) && !log.ended && can("build.cancel") && (
+          {isActive(b) && !log.ended && can(envPermission("deploy", b.branch === p.productionBranch ? "production" : "preview")) && (
             <button className="btn btn-small" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
               Cancel build
             </button>

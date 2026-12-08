@@ -19,8 +19,8 @@
 // Secret columns (env var values, database URLs, the OIDC client secret) are
 // sealed with internal/crypto/envelope before they reach Postgres.
 //
-// Permission logic is not here: roles store their grants as data (Grant) and
-// internal/authz decides what they mean.
+// Permission logic is not here: roles store their permission names as data
+// and internal/authz decides what they mean.
 package db
 
 import (

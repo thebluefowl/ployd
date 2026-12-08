@@ -80,7 +80,7 @@ spec:
               envSnapshotHash:
                 description: |-
                   EnvSnapshotHash identifies the env values at release time. Rollback
-                  keeps today's values and only warns when they differ.
+                  keeps today's values and only warns when they differ (UC1, decided 2026-12-08).
                 type: string
               environmentRef:
                 description: ObjectRef names another Ployd object in the same namespace.

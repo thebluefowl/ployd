@@ -17,6 +17,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"google.golang.org/protobuf/encoding/protojson"
+	"sigs.k8s.io/yaml"
 
 	"github.com/thebluefowl/ployd/contracts"
 	"github.com/thebluefowl/ployd/internal/authz"
@@ -242,46 +243,159 @@ func TestOpenAPIValid(t *testing.T) {
 
 // specialPermissions are the x-ployd-permission values that are not team
 // permissions.
-var specialPermissions = []string{"public", "authenticated", "platform-admin"}
+var specialPermissions = []string{"public", "authenticated", "platform-admin", "break-glass"}
 
-// Every operation's x-ployd-permission is in the authz catalogue (or a
-// special value), and x-ployd-scope is present exactly on scoped ones. This
-// keeps openapi.yaml and internal/authz in sync.
+// permissionsDoc is contracts/permissions.yaml as JSON.
+func permissionsDoc(t *testing.T) any {
+	t.Helper()
+	b, err := contracts.FS.ReadFile(contracts.Permissions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := yaml.YAMLToJSON(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := jsonschema.UnmarshalJSON(strings.NewReader(string(j)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// permissions.yaml validates against its schema, and authz loads it (which
+// checks what the schema cannot: families have both halves, templates name
+// known permissions).
+func TestPermissionsFile(t *testing.T) {
+	s := compile(t, contracts.PermissionsSchema)
+	doc := permissionsDoc(t)
+	if err := s.Validate(doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(authz.Catalogue()) != len(doc.(map[string]any)["permissions"].([]any)) {
+		t.Error("authz does not load every permission")
+	}
+	bad := doc.(map[string]any)
+	bad["permissions"] = append(bad["permissions"].([]any), map[string]any{"name": "x", "description": "x", "environment": "staging"})
+	if s.Validate(bad) == nil {
+		t.Error("unknown environment accepted")
+	}
+}
+
+// checkOpPermission checks an operation's x-ployd-permission: a special value,
+// a permission of permissions.yaml, or "<family>:{env}" with x-ployd-scope.
+func checkOpPermission(perm, scope string, hasScope bool) string {
+	if slices.Contains(specialPermissions, perm) {
+		if hasScope {
+			return "x-ployd-scope on " + perm
+		}
+		return ""
+	}
+	if fam, ok := strings.CutSuffix(perm, ":{env}"); ok {
+		if !slices.Contains(authz.Families(), fam) {
+			return perm + ": " + fam + " is not a family split by environment"
+		}
+		if !hasScope || !slices.Contains([]string{"environment", "env-var"}, scope) {
+			return perm + " needs x-ployd-scope environment or env-var"
+		}
+		return ""
+	}
+	if _, ok := authz.Lookup(authz.Permission(perm)); !ok {
+		return "x-ployd-permission " + perm + " is not in contracts/permissions.yaml"
+	}
+	if hasScope {
+		return perm + " is a single permission but has x-ployd-scope"
+	}
+	return ""
+}
+
+// Every operation's x-ployd-permission names a permission of
+// permissions.yaml, a family with its scope, or a special value. This keeps
+// openapi.yaml and permissions.yaml in sync.
 func TestOpenAPIPermissions(t *testing.T) {
 	doc := loadOpenAPI(t)
 	for path, item := range doc.Paths.Map() {
 		for method, op := range item.Operations() {
 			perm, _ := op.Extensions["x-ployd-permission"].(string)
 			scope, hasScope := op.Extensions["x-ployd-scope"].(string)
-			if slices.Contains(specialPermissions, perm) {
-				if hasScope {
-					t.Errorf("%s %s: x-ployd-scope on %s", method, path, perm)
-				}
-				if (perm == "public") != (op.Security != nil && len(*op.Security) == 0) {
-					t.Errorf("%s %s: public must go with security: [] and only then", method, path)
-				}
-				continue
+			if msg := checkOpPermission(perm, scope, hasScope); msg != "" {
+				t.Errorf("%s %s: %s", method, path, msg)
 			}
-			info, ok := authz.Lookup(authz.Permission(perm))
-			if !ok {
-				t.Errorf("%s %s: x-ployd-permission %q is not in internal/authz", method, path, perm)
-				continue
+			if (perm == "public") != (op.Security != nil && len(*op.Security) == 0) {
+				t.Errorf("%s %s: public must go with security: [] and only then", method, path)
 			}
-			switch {
-			case info.Scoped && !hasScope:
-				t.Errorf("%s %s: %s is scoped but has no x-ployd-scope", method, path, perm)
-			case !info.Scoped && hasScope:
-				t.Errorf("%s %s: %s is not scoped but has x-ployd-scope", method, path, perm)
-			case hasScope && !slices.Contains([]string{"environment", "env-var", "production"}, scope):
-				t.Errorf("%s %s: unknown x-ployd-scope %q", method, path, scope)
-			}
+		}
+	}
+	for _, c := range []struct{ perm, scope string }{
+		{"deploy", "environment"}, {"view:{env}", "environment"}, {"deploy:{env}", ""},
+		{"deploy:{env}", "production"}, {"deploy:production", "environment"}, {"secret.reveal", ""},
+		{"secrets:reveal", ""}, {"public", "environment"},
+	} {
+		if checkOpPermission(c.perm, c.scope, c.scope != "") == "" {
+			t.Errorf("%q with scope %q accepted", c.perm, c.scope)
 		}
 	}
 }
 
-// The PermissionName and PermissionScope enums are the authz catalogue and
-// scopes, in order; the permission list example is the catalogue; the role
-// example is the developer template.
+// The deploy-related operations check the spec's permissions (main tab,
+// Roles and permissions; WP-03), and reading a secret is break-glass.
+func TestOpenAPIDeployPermissions(t *testing.T) {
+	doc := loadOpenAPI(t)
+	want := map[string][2]string{ // operationId -> permission, scope
+		"createBuild":           {"deploy:{env}", "environment"},
+		"cancelBuild":           {"deploy:{env}", "environment"},
+		"approveBuild":          {"deploy:preview", ""},
+		"setAutoDeploy":         {"deploy:production", ""},
+		"createShareLink":       {"deploy:{env}", "environment"},
+		"rollback":              {"rollback:{env}", "environment"},
+		"promoteRelease":        {"promote", ""},
+		"createEnvVar":          {"secrets:{env}", "env-var"},
+		"importEnvVars":         {"secrets:{env}", "env-var"},
+		"updateEnvVar":          {"secrets:{env}", "env-var"},
+		"deleteEnvVar":          {"secrets:{env}", "env-var"},
+		"getEnvVar":             {"view", ""},
+		"revealEnvVar":          {"break-glass", ""},
+		"createProject":         {"project:create", ""},
+		"deleteProject":         {"project:admin", ""},
+		"runJob":                {"jobs:run", ""},
+		"updateJob":             {"jobs:edit", ""},
+		"setMember":             {"members:manage", ""},
+		"updateRole":            {"roles:manage", ""},
+		"listPermissions":       {"authenticated", ""},
+		"updateInstallSettings": {"platform-admin", ""},
+	}
+	got := map[string][2]string{}
+	phase := map[string]any{}
+	for _, item := range doc.Paths.Map() {
+		for _, op := range item.Operations() {
+			perm, _ := op.Extensions["x-ployd-permission"].(string)
+			scope, _ := op.Extensions["x-ployd-scope"].(string)
+			got[op.OperationID] = [2]string{perm, scope}
+			phase[op.OperationID] = op.Extensions["x-ployd-phase"]
+		}
+	}
+	for id, w := range want {
+		if got[id] != w {
+			t.Errorf("%s: %v, want %v", id, got[id], w)
+		}
+	}
+	// Role editing and custom roles are WP-18 (Phase 2); so is break-glass.
+	for _, id := range []string{"createRole", "updateRole", "deleteRole", "revealEnvVar"} {
+		if n, _ := phase[id].(float64); n != 2 {
+			t.Errorf("%s: x-ployd-phase %v, want 2", id, phase[id])
+		}
+	}
+	if p := doc.Paths.Find("/env-vars/{envVar}/reveal").Post; p.RequestBody == nil ||
+		!slices.Contains(p.RequestBody.Value.Content.Get("application/json").Schema.Value.Required, "reason") {
+		t.Error("break-glass reveal must require a reason")
+	}
+	if len(doc.Paths.Find("/env-vars/{envVar}").Get.Parameters) != 0 {
+		t.Error("getEnvVar must not take reveal")
+	}
+}
+
+// The PermissionName and RoleTemplate enums, the permission list example
+// and the role example (the developer template) follow permissions.yaml.
 func TestOpenAPIMatchesAuthz(t *testing.T) {
 	doc := loadOpenAPI(t)
 	var want []any
@@ -291,26 +405,25 @@ func TestOpenAPIMatchesAuthz(t *testing.T) {
 	if got := doc.Components.Schemas["PermissionName"].Value.Enum; !reflect.DeepEqual(got, want) {
 		t.Errorf("PermissionName enum %v, want %v", got, want)
 	}
-	var scopes []any
-	for _, s := range authz.Scopes() {
-		scopes = append(scopes, string(s))
-	}
-	if got := doc.Components.Schemas["PermissionScope"].Value.Enum; !reflect.DeepEqual(got, scopes) {
-		t.Errorf("PermissionScope enum %v, want %v", got, scopes)
-	}
 	var tpls []any
 	for _, tp := range authz.Templates() {
 		tpls = append(tpls, string(tp))
 	}
+	tpls = append(tpls, string(authz.TemplateCustom))
 	if got := doc.Components.Schemas["RoleTemplate"].Value.Enum; !reflect.DeepEqual(got, tpls) {
 		t.Errorf("RoleTemplate enum %v, want %v", got, tpls)
+	}
+	for _, gone := range []string{"Grant", "PermissionScope"} {
+		if doc.Components.Schemas[gone] != nil {
+			t.Errorf("schema %s is retired", gone)
+		}
 	}
 
 	var list struct {
 		Items []struct {
 			Name        string `json:"name"`
 			Description string `json:"description"`
-			Scoped      bool   `json:"scoped"`
+			Environment string `json:"environment"`
 		} `json:"items"`
 	}
 	b, err := os.ReadFile("examples/api/PermissionList.json")
@@ -322,20 +435,17 @@ func TestOpenAPIMatchesAuthz(t *testing.T) {
 	}
 	cat := authz.Catalogue()
 	if len(list.Items) != len(cat) {
-		t.Fatalf("PermissionList.json has %d items, catalogue %d", len(list.Items), len(cat))
+		t.Fatalf("PermissionList.json has %d items, permissions.yaml %d", len(list.Items), len(cat))
 	}
 	for i, it := range list.Items {
-		if it.Name != string(cat[i].Permission) || it.Description != cat[i].Description || it.Scoped != cat[i].Scoped {
+		if it.Name != string(cat[i].Permission) || it.Description != cat[i].Description || it.Environment != string(cat[i].Environment) {
 			t.Errorf("PermissionList.json item %d %+v differs from %+v", i, it, cat[i])
 		}
 	}
 
 	var role struct {
-		Template string `json:"template"`
-		Grants   []struct {
-			Permission string   `json:"permission"`
-			Scopes     []string `json:"scopes"`
-		} `json:"grants"`
+		Template    string             `json:"template"`
+		Permissions []authz.Permission `json:"permissions"`
 	}
 	b, err = os.ReadFile("examples/api/Role.json")
 	if err != nil {
@@ -344,18 +454,9 @@ func TestOpenAPIMatchesAuthz(t *testing.T) {
 	if err := json.Unmarshal(b, &role); err != nil {
 		t.Fatal(err)
 	}
-	tpl, _ := authz.TemplateRole(authz.Template(role.Template))
-	var got authz.Role
-	got.Name = "x"
-	for _, g := range role.Grants {
-		gr := authz.Grant{Permission: authz.Permission(g.Permission)}
-		for _, s := range g.Scopes {
-			gr.Scopes = append(gr.Scopes, authz.Scope(s))
-		}
-		got.Grants = append(got.Grants, gr)
-	}
-	if !reflect.DeepEqual(got.Grants, tpl.Grants) {
-		t.Errorf("Role.json grants differ from the %s template", role.Template)
+	tpl, ok := authz.TemplateRole(authz.Template(role.Template))
+	if !ok || !slices.Equal(role.Permissions, tpl.Permissions) {
+		t.Errorf("Role.json permissions differ from the %s template", role.Template)
 	}
 }
 

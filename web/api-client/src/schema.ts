@@ -167,15 +167,20 @@ export interface paths {
         };
         get?: never;
         /**
-         * Add a user to the team or change their role
-         * @description A user holds exactly one role in a team. The team must always keep
-         *     at least one member whose role grants both role.manage and
-         *     member.manage; a change that would leave none fails with
-         *     `last_owner`.
+         * Add a user to the team, or change their role or project list
+         * @description A user holds exactly one role in a team, optionally limited to
+         *     `projectIds` (absent or empty: every project of the team). Adding a
+         *     member needs members:manage; changing an existing member's role or
+         *     project list is assigning a role and needs roles:manage as well.
+         *     Nobody can grant a permission they do not hold: the role's
+         *     permissions must all be the caller's (else `forbidden`). The team
+         *     must always keep at least one member with roles:manage on the whole
+         *     team; a change that would leave none fails with `last_owner`.
+         *     Every change is written to the audit log.
          */
         put: operations["setMember"];
         post?: never;
-        /** @description Fails with `last_owner` when no remaining member could manage roles and members. */
+        /** @description Fails with `last_owner` when no remaining member holds roles:manage. Audited. */
         delete: operations["removeMember"];
         options?: never;
         head?: never;
@@ -191,7 +196,7 @@ export interface paths {
         };
         /**
          * The permission catalogue
-         * @description Every permission a role can grant, in a stable order (internal/authz is the source).
+         * @description Every permission a role can grant, in the order of contracts/permissions.yaml (the source).
          */
         get: operations["listPermissions"];
         put?: never;
@@ -212,10 +217,14 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** The team's roles, built-in first */
+        /** The team's roles, the default templates first */
         get: operations["listRoles"];
         put?: never;
-        /** Create a custom role */
+        /**
+         * Create a custom role
+         * @description Phase 2 (WP-18). The role's permissions must all be the caller's
+         *     (no escalation, else `forbidden`). Audited.
+         */
         post: operations["createRole"];
         delete?: never;
         options?: never;
@@ -239,19 +248,18 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * @description Custom roles only (built-in ones are refused with `role_locked`),
-         *     and only while no member or API token holds the role
-         *     (`role_in_use`).
+         * @description Phase 2 (WP-18). Only while no member or API token holds the role
+         *     (`role_in_use`). Audited.
          */
         delete: operations["deleteRole"];
         options?: never;
         head?: never;
         /**
-         * Rename a role or replace its grants
-         * @description Any role can be edited, built-in ones included. The built-in owner
-         *     role must keep role.manage and member.manage (refused with
-         *     `role_locked`), and a change that would leave no member able to
-         *     manage roles and members fails with `last_owner`.
+         * Rename a role or replace its permissions
+         * @description Phase 2 (WP-18). Any role can be edited, the default templates
+         *     included. Permissions it adds must be the caller's (no escalation,
+         *     else `forbidden`), and a change that would leave no member with
+         *     roles:manage fails with `last_owner`. Audited.
          */
         patch: operations["updateRole"];
         trace?: never;
@@ -404,7 +412,6 @@ export interface paths {
         /**
          * @description Values are never returned by this list. `missing` names keys that
          *     `.env.example` at the production commit expects and no scope sets.
-         *     Only vars in scopes where the caller holds env.read are listed.
          */
         get: operations["listEnvVars"];
         put?: never;
@@ -449,10 +456,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description With `reveal=true` the value is included and the read is written
-         *     to the audit log. Revealing a var whose value reaches the browser
-         *     (`reachesBrowser`) needs only env.read; any other var needs
-         *     secret.reveal in the var's scope as well.
+         * @description The value is included only when the var reaches the browser
+         *     (`reachesBrowser`), since it is public anyway. Any other value is
+         *     read only through the break-glass `POST /env-vars/{envVar}/reveal`.
          */
         get: operations["getEnvVar"];
         put?: never;
@@ -461,6 +467,31 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["updateEnvVar"];
+        trace?: never;
+    };
+    "/env-vars/{envVar}/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                envVar: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Break-glass read of a secret value
+         * @description Reading a secret value is not a permission (WP-18e). This action
+         *     needs a reason; it is written to the audit log and the members of
+         *     the team with roles:manage are notified. Platform admins may use
+         *     it; who else may is decided in WP-18.
+         */
+        post: operations["revealEnvVar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/projects/{project}/builds": {
@@ -480,8 +511,8 @@ export interface paths {
          * Build a branch or commit now (redeploy)
          * @description Builds the head of `branch`, or `commitSha` on it. A build of the
          *     production branch deploys to production when it succeeds even while
-         *     auto-deploy is paused, because a person asked for it. The scope of
-         *     `deploy` is production for the production branch, else preview.
+         *     auto-deploy is paused, because a person asked for it. It needs
+         *     deploy:production for the production branch, else deploy:preview.
          */
         post: operations["createBuild"];
         delete?: never;
@@ -921,7 +952,7 @@ export interface paths {
         };
         /**
          * Events the caller may see, newest first
-         * @description Only events of teams where the caller holds event.read.
+         * @description Only events of teams (and projects) the caller can view.
          */
         get: operations["listEvents"];
         put?: never;
@@ -972,7 +1003,7 @@ export interface components {
                  * @description Stable, snake_case. Known codes: bad_request, unauthorized,
                  *     forbidden, not_found, conflict, defined_in_repo,
                  *     repo_not_readable, hostname_taken, hostname_reserved,
-                 *     last_owner, role_locked, role_in_use, team_not_empty,
+                 *     last_owner, role_in_use, team_not_empty,
                  *     production_environment,
                  *     build_not_cancellable, build_not_awaiting_approval,
                  *     release_not_in_environment, preview_cap_reached,
@@ -987,43 +1018,35 @@ export interface components {
             };
         };
         /**
-         * @description A permission of the catalogue (internal/authz). Never renamed or reused.
+         * @description A permission of contracts/permissions.yaml. Never renamed or reused.
          * @enum {string}
          */
-        PermissionName: "project.read" | "project.create" | "project.update" | "project.delete" | "build.read" | "build.cancel" | "build.approve" | "deploy" | "rollback" | "promote" | "release.pin" | "env.read" | "env.write" | "secret.reveal" | "environment.wake" | "environment.share" | "domain.manage" | "job.read" | "job.manage" | "job.run" | "member.read" | "member.manage" | "role.manage" | "token.manage" | "event.read";
-        /**
-         * @description An environment scope. A var scoped to branch:<name> is in the preview scope.
-         * @enum {string}
-         */
-        PermissionScope: "production" | "preview";
+        PermissionName: "view" | "deploy:preview" | "deploy:production" | "rollback:preview" | "rollback:production" | "promote" | "secrets:preview" | "secrets:production" | "jobs:run" | "jobs:edit" | "workflows:edit" | "project:create" | "project:admin" | "members:manage" | "roles:manage";
         Permission: {
             name: components["schemas"]["PermissionName"];
             description: string;
-            /** @description Granted per scope; unscoped permissions ignore scopes. */
-            scoped: boolean;
+            /**
+             * @description The environment kind the permission is for; a preview permission also covers env vars scoped to a branch.
+             * @enum {string}
+             */
+            environment: "production" | "preview" | "none";
         };
         PermissionList: {
             items: components["schemas"]["Permission"][];
         };
-        Grant: {
-            permission: components["schemas"]["PermissionName"];
-            /** @description For a scoped permission, the scopes it is granted in; empty or absent means every scope. Must be absent or empty for an unscoped permission. */
-            scopes?: components["schemas"]["PermissionScope"][];
-        };
         /**
-         * @description The built-in role a team is seeded with on creation.
+         * @description The default template a role was seeded from, or custom for a role a team made.
          * @enum {string}
          */
-        RoleTemplate: "owner" | "developer" | "viewer";
+        RoleTemplate: "owner" | "developer" | "viewer" | "custom";
         Role: {
             /** @example rol_01jf3v8q2m4n6p8r0s2t4v6x8z */
             id: string;
             teamId: string;
             name: string;
             description?: string;
-            /** @description Set on the three built-in roles, absent on custom roles. Built-in roles cannot be deleted; the owner role always keeps role.manage and member.manage. */
-            readonly template?: components["schemas"]["RoleTemplate"];
-            grants: components["schemas"]["Grant"][];
+            readonly template: components["schemas"]["RoleTemplate"];
+            permissions: components["schemas"]["PermissionName"][];
             readonly memberCount: number;
             /** Format: date-time */
             createdAt?: string;
@@ -1033,13 +1056,13 @@ export interface components {
         RoleCreate: {
             name: string;
             description?: string;
-            grants: components["schemas"]["Grant"][];
+            permissions: components["schemas"]["PermissionName"][];
         };
-        /** @description Every field optional; `grants` replaces the role's grants. */
+        /** @description Every field optional; `permissions` replaces the role's permissions. */
         RoleUpdate: {
             name?: string;
             description?: string;
-            grants?: components["schemas"]["Grant"][];
+            permissions?: components["schemas"]["PermissionName"][];
         };
         RoleList: {
             items: components["schemas"]["Role"][];
@@ -1061,8 +1084,10 @@ export interface components {
                 team: components["schemas"]["Team"];
                 roleId: string;
                 readonly roleName: string;
+                /** @description The projects the role is limited to; empty means every project of the team. */
+                readonly projectIds: string[];
                 /** @description What the caller's role grants in this team, so clients can hide what it cannot do. The server checks every call regardless. */
-                readonly grants: components["schemas"]["Grant"][];
+                readonly permissions: components["schemas"]["PermissionName"][];
             }[];
         };
         InstallSettings: {
@@ -1131,6 +1156,8 @@ export interface components {
             user: components["schemas"]["User"];
             roleId: string;
             readonly roleName: string;
+            /** @description The projects the role is limited to; empty means every project of the team. */
+            projectIds: string[];
         };
         MemberList: {
             items: components["schemas"]["Member"][];
@@ -1253,7 +1280,7 @@ export interface components {
             key: string;
             kind: components["schemas"]["EnvKind"];
             scope: components["schemas"]["EnvScope"];
-            /** @description Only with reveal=true. */
+            /** @description Only for a var that reaches the browser, or from the break-glass reveal. */
             value?: string;
             /** @description True when the value can end up in browser code (runtime_public, or a build var named VITE_*, NEXT_PUBLIC_*, ...). */
             readonly reachesBrowser?: boolean;
@@ -1561,7 +1588,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Signed in, but the caller's role does not grant the operation's permission in its scope. */
+        /** @description Signed in, but the caller's role does not grant the operation's permission (for this environment and project), or the request would grant a permission the caller does not hold. */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -1909,6 +1936,8 @@ export interface operations {
                 "application/json": {
                     /** @description A role of this team. */
                     roleId: string;
+                    /** @description Limit the role to these projects of the team; absent or empty means every project. */
+                    projectIds?: string[];
                 };
             };
         };
@@ -2461,9 +2490,7 @@ export interface operations {
     };
     getEnvVar: {
         parameters: {
-            query?: {
-                reveal?: boolean;
-            };
+            query?: never;
             header?: never;
             path: {
                 envVar: string;
@@ -2531,6 +2558,37 @@ export interface operations {
                     "application/json": components["schemas"]["EnvVar"];
                 };
             };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    revealEnvVar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                envVar: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvVar"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };

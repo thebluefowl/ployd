@@ -27,16 +27,16 @@ CREATE TABLE teams (
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- A team's roles (RBAC, replaces the old owner/developer/viewer enum). grants
--- is a JSON array of {"permission": "...", "scopes": ["production", ...]};
--- its meaning belongs to internal/authz. builtin_key marks the roles seeded
--- from a template ("owner", "developer", "viewer").
+-- A team's roles (RBAC, main tab "Roles and permissions"). permissions holds
+-- names from contracts/permissions.yaml; their meaning belongs to
+-- internal/authz. template says which default the role was seeded from
+-- (owner, developer, viewer) or custom for a role a team made.
 CREATE TABLE roles (
     id          text PRIMARY KEY CHECK (id ~ '^rol_[0-9a-z]{26}$'),
     team_id     text NOT NULL REFERENCES teams (id) ON DELETE CASCADE,
     name        text NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
-    builtin_key text,
-    grants      jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(grants) = 'array'),
+    template    text NOT NULL DEFAULT 'custom' CHECK (template IN ('owner', 'developer', 'viewer', 'custom')),
+    permissions text[] NOT NULL DEFAULT '{}' CHECK (array_position(permissions, NULL) IS NULL),
     created_at  timestamptz NOT NULL DEFAULT now(),
     updated_at  timestamptz NOT NULL DEFAULT now(),
     UNIQUE (team_id, name),
@@ -44,15 +44,18 @@ CREATE TABLE roles (
     -- a role of its own team.
     UNIQUE (team_id, id)
 );
-CREATE UNIQUE INDEX roles_builtin_key ON roles (team_id, builtin_key) WHERE builtin_key IS NOT NULL;
+-- At most one role per default template in a team.
+CREATE UNIQUE INDEX roles_template ON roles (team_id, template) WHERE template <> 'custom';
 
--- One role per user per team.
+-- One role per user per team, optionally limited to some of the team's
+-- projects (project_ids empty = every project).
 CREATE TABLE memberships (
-    user_id    text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    team_id    text NOT NULL REFERENCES teams (id) ON DELETE CASCADE,
-    role_id    text NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now(),
+    user_id     text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    team_id     text NOT NULL REFERENCES teams (id) ON DELETE CASCADE,
+    role_id     text NOT NULL,
+    project_ids text[] NOT NULL DEFAULT '{}' CHECK (array_position(project_ids, NULL) IS NULL),
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    updated_at  timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (user_id, team_id),
     FOREIGN KEY (team_id, role_id) REFERENCES roles (team_id, id) ON DELETE RESTRICT
 );

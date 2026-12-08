@@ -6,7 +6,7 @@
 // pagination, the build log SSE stream). Plus /__mock/* controls for tests.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { type Grant, MockError, MockStore } from "./store.ts";
+import { MockError, MockStore, OWNER_PERMISSIONS } from "./store.ts";
 
 const SESSION = "ployd_session";
 
@@ -119,7 +119,7 @@ export function createMockHandler(store: MockStore) {
     return store.addEnvVar(ctx.params.project, body(ctx));
   });
   route("POST", "/projects/{project}/env-vars/import", (ctx) => store.importEnvVars(ctx.params.project, body(ctx)));
-  route("GET", "/env-vars/{envVar}", ({ params, query }) => store.envVar(params.envVar, query.get("reveal") === "true"));
+  route("GET", "/env-vars/{envVar}", ({ params }) => store.envVar(params.envVar));
   route("PATCH", "/env-vars/{envVar}", (ctx) => store.updateEnvVar(ctx.params.envVar, body(ctx)));
   route("DELETE", "/env-vars/{envVar}", ({ params, res }) => {
     store.deleteEnvVar(params.envVar);
@@ -191,10 +191,11 @@ export function createMockHandler(store: MockStore) {
         store.reset();
         return json(res, 204);
       }
-      if (url.pathname === "/__mock/grants" && req.method === "PUT") {
-        // Test hook: give the signed-in user explicit RBAC grants (null = allow all).
-        const grants = (await readBody(req)) as Grant[] | null;
-        store.me.memberships[0].grants = grants ?? undefined;
+      if (url.pathname === "/__mock/permissions" && req.method === "PUT") {
+        // Test hook: set the signed-in user's permissions in the first team
+        // (null = the owner template).
+        const perms = (await readBody(req)) as typeof OWNER_PERMISSIONS | null;
+        store.me.memberships[0] = { ...store.me.memberships[0], permissions: perms ?? [...OWNER_PERMISSIONS] };
         return json(res, 204);
       }
       if (!url.pathname.startsWith("/api/v1/")) {

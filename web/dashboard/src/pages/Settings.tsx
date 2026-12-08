@@ -68,7 +68,7 @@ function SettingsForm({ project: p }: { project: Project }) {
   const [runtimePublicEnv, setRuntimePublicEnv] = useState(p.runtimePublicEnv);
   const [saved, setSaved] = useState(false);
   const rootFromRepo = p.definedInRepo.includes("build.root");
-  const editable = can("project.update");
+  const editable = can("project:admin");
   const save = useMutation({
     mutationFn: () =>
       call<Project>(

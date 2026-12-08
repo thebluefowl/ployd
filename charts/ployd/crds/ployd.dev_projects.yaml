@@ -48,7 +48,7 @@ spec:
               autoDeployPaused:
                 description: |-
                   AutoDeployPaused stops pushes to the production branch deploying.
-                  Set by a production rollback until someone resumes.
+                  Set by a production rollback until someone resumes (UC1, decided 2026-12-08).
                 type: boolean
               displayName:
                 description: DisplayName is the project's name for people.

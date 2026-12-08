@@ -1,68 +1,59 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 The Ployd Authors
 //
-// Which actions to offer. Permissions come from team RBAC (deploy, rollback,
-// env.write, secret.reveal, project.update, ... each optionally scoped to
-// production or preview). The API is the authority and answers 403 on its
-// own; the dashboard only hides or disables what it knows the user cannot
-// do. While the API does not say (no grants on /me), everything is offered.
+// Which actions to offer. Permissions come from team RBAC
+// (contracts/permissions.yaml): view, deploy:preview, deploy:production,
+// rollback:*, promote, secrets:*, jobs:*, project:*, members:manage,
+// roles:manage. /me lists, per membership, the role's permissions and the
+// projects it is limited to. The API is the authority and answers 403 on
+// its own; the dashboard only hides what it knows the user cannot do.
 import { createContext, type ReactNode, useContext } from "react";
 
-import type { Me } from "./api.ts";
+import type { Me, Schemas } from "./api.ts";
 
-export type Scope = "production" | "preview";
+export type Permission = Schemas["PermissionName"];
 
-export interface Grant {
-  permission: string;
-  /** Empty or absent: every scope. */
-  scopes?: string[];
-}
+/** undefined means "not known" (or a platform admin): allow, and let the API decide. */
+export type Permissions = readonly string[] | undefined;
 
-/** undefined means "not known": allow, and let the API decide. */
-export type Grants = Grant[] | undefined;
-
-/** An env var scope or environment kind, as an RBAC scope. */
-export function scopeOf(scopeOrKind: string | undefined): Scope | undefined {
-  if (!scopeOrKind) return undefined;
-  return scopeOrKind === "production" ? "production" : "preview";
-}
-
-export function allows(grants: Grants, permission: string, scope?: string): boolean {
-  if (!grants) return true;
-  const s = scopeOf(scope);
-  return grants.some((g) => g.permission === permission && (!s || !g.scopes?.length || g.scopes.includes(s)));
-}
-
-type Membership = Me["memberships"][number] & { grants?: unknown; permissions?: unknown };
+/** The actions whose permission depends on the environment. */
+export type Family = "deploy" | "rollback" | "secrets";
 
 /**
- * The default source: grants the API lists on the user's membership of the
- * team (`grants` or `permissions`, as [{permission, scopes}]), if it lists
- * any. Swap it with setGrantsSource when the RBAC contract settles.
+ * The permission an action needs on an environment kind or env var scope:
+ * production stays production; preview and branch:<name> are preview.
  */
-let grantsSource = (me: Me | undefined, teamId: string | undefined): Grants => {
-  const m = me?.memberships.find((x) => x.team.id === teamId) as Membership | undefined;
-  const list = m?.grants ?? m?.permissions;
-  return Array.isArray(list) ? (list as Grant[]) : undefined;
-};
-
-export function setGrantsSource(fn: typeof grantsSource): void {
-  grantsSource = fn;
+export function envPermission(family: Family, kindOrScope: string): Permission {
+  return `${family}:${kindOrScope === "production" ? "production" : "preview"}`;
 }
 
-export function grantsFor(me: Me | undefined, teamId: string | undefined): Grants {
-  return grantsSource(me, teamId);
+export function allows(perms: Permissions, permission: Permission): boolean {
+  return !perms || perms.includes(permission);
 }
 
-export type Can = (permission: string, scope?: string) => boolean;
+/**
+ * What the user may do in a team, on one project (projectId) or at team
+ * level. A membership limited to some projects grants nothing on another
+ * project, and only view at team level.
+ */
+export function permissionsFor(me: Me | undefined, teamId: string | undefined, projectId?: string): Permissions {
+  if (!me) return undefined;
+  const m = me.memberships.find((x) => x.team.id === teamId);
+  if (!m) return me.platformAdmin ? undefined : [];
+  if (m.projectIds.length === 0) return m.permissions;
+  if (projectId) return m.projectIds.includes(projectId) ? m.permissions : [];
+  return m.permissions.filter((p) => p === "view");
+}
+
+export type Can = (permission: Permission) => boolean;
 
 const CanContext = createContext<Can>(() => true);
 
-export function PermissionsProvider({ grants, children }: { grants: Grants; children: ReactNode }) {
-  return <CanContext.Provider value={(p, s) => allows(grants, p, s)}>{children}</CanContext.Provider>;
+export function PermissionsProvider({ permissions, children }: { permissions: Permissions; children: ReactNode }) {
+  return <CanContext.Provider value={(p) => allows(permissions, p)}>{children}</CanContext.Provider>;
 }
 
-/** can(permission, scope) for the team in context. */
+/** can(permission) for the team (and project) in context. */
 export function useCan(): Can {
   return useContext(CanContext);
 }
