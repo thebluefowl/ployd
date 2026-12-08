@@ -242,12 +242,18 @@ jobs:
       - run: helm lint charts/ployd
       # ployd.platformAdmins is required (the chart refuses an empty list).
       - run: helm template ployd charts/ployd -n ployd-system --kube-version 1.34.0 --set 'ployd.platformAdmins={ci@example.com}' > /dev/null
+      - run: helm lint charts/ployd -f charts/ployd/values-kind.yaml
+      - run: helm template ployd charts/ployd -n ployd-system --kube-version 1.34.0 -f charts/ployd/values-kind.yaml > /dev/null
       - run: hack/check-headers.sh
 
   e2e:
     name: e2e on kind
     runs-on: ubuntu-latest
     needs: [go]
+    # Wave 4: builds every image (Go, Rust, builder) and runs push-to-live.
+    timeout-minutes: 30
+    env:
+      PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -263,10 +269,10 @@ jobs:
           chmod +x "$RUNNER_TEMP/bin/kind"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           kind version
-      # WP-00 acceptance: kind-up and e2e pass on a clean runner in under
-      # 10 minutes, so both run in one step with that timeout.
+      # WP-00's 10-minute bound covered the chart skeleton; wave 4 builds
+      # all images and a real Vite build in the cluster, so the job has 30.
       - name: make kind-up && make e2e
-        timeout-minutes: 10
+        timeout-minutes: 28
         run: |
           start=$(date +%s)
           make kind-up
@@ -277,6 +283,31 @@ jobs:
         run: |
           kubectl get pods -A -o wide || true
           kubectl get events -A --sort-by=.lastTimestamp | tail -50 || true
+          mkdir -p "$PLOYD_E2E_ARTIFACTS"
+          kubectl get all -A -o wide > "$PLOYD_E2E_ARTIFACTS/all.txt" 2>&1 || true
+          kind export logs --name ployd "$PLOYD_E2E_ARTIFACTS/kind-logs" || true
+      - name: Upload e2e diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-diagnostics
+          path: ${{ env.PLOYD_E2E_ARTIFACTS }}
+          if-no-files-found: ignore
+
+  fixture:
+    name: e2e fixture builds (Vite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: npm ci && npm run build
+        working-directory: test/fixtures/vite-spa
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          ls dist/assets/*.js dist/assets/*.css
 
   dashboard-e2e:
     name: Dashboard e2e (Playwright, mock API)

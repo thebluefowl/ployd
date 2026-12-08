@@ -13,6 +13,12 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY cmd ./cmd
 COPY internal ./internal
+# Packages the commands import besides internal/: CRD types, contracts,
+# migrations, and the fixtures cmd/fake-github embeds.
+COPY api ./api
+COPY contracts ./contracts
+COPY migrations ./migrations
+COPY test/fixtures ./test/fixtures
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     test -n "$CMD" && \
     CGO_ENABLED=0 go build -trimpath \

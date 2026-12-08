@@ -1,0 +1,8 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+body {
+  font-family: system-ui, sans-serif;
+  margin: 2rem;
+}
+#title {
+  color: #1d4ed8;
+}
