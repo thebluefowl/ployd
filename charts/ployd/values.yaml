@@ -53,3 +53,78 @@ securityContext:
   readOnlyRootFilesystem: true
   capabilities:
     drop: ["ALL"]
+
+# ployd-build (WP-05): the build scheduler and the build pods it runs in the
+# builds namespace (one pod per build).
+build:
+  enabled: true
+  replicas: 1
+  # Build log endpoint: GET /builds/{id}/logs?follow=1.
+  port: 8080
+  # Builds this replica runs at once.
+  maxConcurrent: 4
+  timeout: 30m
+  # Builder image per Node.js major line ("24": "repo/ployd-builder:tag").
+  # Empty: <image.repository>/ployd-builder:<image.tag> for nodeVersion.
+  builderImages: {}
+  nodeVersion: "24"
+  # The builder image's digest (part of the build key); empty uses the
+  # image reference.
+  builderImageDigest: ""
+  builderPullPolicy: IfNotPresent
+  # Build pods. Memory request and limit come from each project's build
+  # memory setting (default 4096 MiB).
+  pod:
+    cpu: "1"
+    cpuLimit: "2"
+    # Builder nodes, e.g. { ployd.dev/builder: "true" }; with tolerations
+    # for their taint.
+    nodeSelector: {}
+    tolerations: []
+  # Per-project package manager cache: pvc (a claim per project; use a
+  # node-local NVMe storage class), hostPath (/var/lib/ployd/cache/<project>
+  # on the node: needs the builds namespace at PodSecurity "privileged") or
+  # emptyDir (no cache).
+  cache:
+    type: pvc
+    storageClass: ""
+    size: 20Gi
+  networkPolicy:
+    enabled: true
+    dns:
+      namespace: kube-system
+      podLabels:
+        k8s-app: kube-dns
+    # In-cluster services build pods may reach (all other cluster addresses
+    # are blocked): the object store, and in development the fake GitHub.
+    allow:
+      - name: object storage (bundled SeaweedFS)
+        namespace: seaweedfs
+        podLabels:
+          app.kubernetes.io/name: seaweedfs
+        ports: [8333]
+    # Internet egress minus these: the metadata address, private ranges
+    # (pod, service and node networks, so the Kubernetes API too) and
+    # loopback. Narrow them to your cluster's CIDRs if builds must reach a
+    # private registry.
+    blockedCIDRs:
+      - 169.254.0.0/16
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - 100.64.0.0/10
+      - 127.0.0.0/8
+    blockedCIDRsV6:
+      - fc00::/7
+      - fe80::/10
+      - ::1/128
+  # The scheduler's own pod.
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}

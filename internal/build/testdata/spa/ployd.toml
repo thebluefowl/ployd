@@ -1,0 +1,6 @@
+[build]
+output = "dist"
+
+[[headers]]
+source = "/assets/*"
+cache = "public, max-age=31536000, immutable"
