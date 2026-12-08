@@ -1,0 +1,996 @@
+{
+ "comment": "Shared by internal/egress (Go) and crates/egress (Rust). kind: host = Resolve(host); url = CheckURL; rebind = dial host:80 with a resolver answering dns_seq in turn, dial = the address the connection must go to; redirect = CheckURL(urls[0]) then the redirect check for urls[i] as redirect number i. dns maps a name to its answer (unlisted names fail to resolve). reason is the shared Reason string.",
+ "cases": [
+  {
+   "name": "public name",
+   "kind": "host",
+   "host": "example.com",
+   "expect": "allow",
+   "dns": {
+    "example.com": [
+     "93.184.216.34"
+    ]
+   }
+  },
+  {
+   "name": "public v4 literal",
+   "kind": "host",
+   "host": "93.184.216.34",
+   "expect": "allow"
+  },
+  {
+   "name": "public v6 literal",
+   "kind": "host",
+   "host": "2606:2800:220:1:248:1893:25c8:1946",
+   "expect": "allow"
+  },
+  {
+   "name": "public name, mixed-case trailing dot",
+   "kind": "host",
+   "host": "Example.COM.",
+   "expect": "allow",
+   "dns": {
+    "example.com": [
+     "93.184.216.34"
+    ]
+   }
+  },
+  {
+   "name": "name resolving to 10/8",
+   "kind": "host",
+   "host": "internal.example",
+   "expect": "deny",
+   "reason": "private",
+   "dns": {
+    "internal.example": [
+     "10.1.2.3"
+    ]
+   }
+  },
+  {
+   "name": "name resolving to 172.16/12",
+   "kind": "host",
+   "host": "a.example",
+   "expect": "deny",
+   "reason": "private",
+   "dns": {
+    "a.example": [
+     "172.31.255.1"
+    ]
+   }
+  },
+  {
+   "name": "name resolving to 192.168/16",
+   "kind": "host",
+   "host": "b.example",
+   "expect": "deny",
+   "reason": "private",
+   "dns": {
+    "b.example": [
+     "192.168.1.1"
+    ]
+   }
+  },
+  {
+   "name": "localhost resolves to loopback",
+   "kind": "host",
+   "host": "localhost",
+   "expect": "deny",
+   "reason": "loopback",
+   "dns": {
+    "localhost": [
+     "127.0.0.1",
+     "::1"
+    ]
+   }
+  },
+  {
+   "name": "one of several A records is private",
+   "kind": "host",
+   "host": "multi.example",
+   "expect": "deny",
+   "reason": "private",
+   "dns": {
+    "multi.example": [
+     "93.184.216.34",
+     "10.0.0.5"
+    ]
+   }
+  },
+  {
+   "name": "one of A and AAAA is loopback",
+   "kind": "host",
+   "host": "dual.example",
+   "expect": "deny",
+   "reason": "loopback",
+   "dns": {
+    "dual.example": [
+     "93.184.216.34",
+     "::1"
+    ]
+   }
+  },
+  {
+   "name": "no addresses",
+   "kind": "host",
+   "host": "empty.example",
+   "expect": "deny",
+   "reason": "no_addresses",
+   "dns": {
+    "empty.example": []
+   }
+  },
+  {
+   "name": "127.0.0.1",
+   "kind": "host",
+   "host": "127.0.0.1",
+   "expect": "deny",
+   "reason": "loopback"
+  },
+  {
+   "name": "127.255.255.254",
+   "kind": "host",
+   "host": "127.255.255.254",
+   "expect": "deny",
+   "reason": "loopback"
+  },
+  {
+   "name": "::1",
+   "kind": "host",
+   "host": "::1",
+   "expect": "deny",
+   "reason": "loopback"
+  },
+  {
+   "name": "[::1] bracketed",
+   "kind": "host",
+   "host": "[::1]",
+   "expect": "deny",
+   "reason": "loopback"
+  },
+  {
+   "name": "0.0.0.0",
+   "kind": "host",
+   "host": "0.0.0.0",
+   "expect": "deny",
+   "reason": "unspecified"
+  },
+  {
+   "name": "0.1.2.3 in 0/8",
+   "kind": "host",
+   "host": "0.1.2.3",
+   "expect": "deny",
+   "reason": "unspecified"
+  },
+  {
+   "name": ":: unspecified",
+   "kind": "host",
+   "host": "::",
+   "expect": "deny",
+   "reason": "unspecified"
+  },
+  {
+   "name": "10.0.0.1",
+   "kind": "host",
+   "host": "10.0.0.1",
+   "expect": "deny",
+   "reason": "private"
+  },
+  {
+   "name": "172.16.0.1",
+   "kind": "host",
+   "host": "172.16.0.1",
+   "expect": "deny",
+   "reason": "private"
+  },
+  {
+   "name": "192.168.0.1",
+   "kind": "host",
+   "host": "192.168.0.1",
+   "expect": "deny",
+   "reason": "private"
+  },
+  {
+   "name": "169.254.169.254 metadata",
+   "kind": "host",
+   "host": "169.254.169.254",
+   "expect": "deny",
+   "reason": "metadata"
+  },
+  {
+   "name": "169.254.170.2 ECS metadata",
+   "kind": "host",
+   "host": "169.254.170.2",
+   "expect": "deny",
+   "reason": "metadata"
+  },
+  {
+   "name": "100.100.100.200 Alibaba metadata",
+   "kind": "host",
+   "host": "100.100.100.200",
+   "expect": "deny",
+   "reason": "metadata"
+  },
+  {
+   "name": "fd00:ec2::254 AWS IPv6 metadata",
+   "kind": "host",
+   "host": "fd00:ec2::254",
+   "expect": "deny",
+   "reason": "metadata"
+  },
+  {
+   "name": "169.254.1.1 link-local",
+   "kind": "host",
+   "host": "169.254.1.1",
+   "expect": "deny",
+   "reason": "link_local"
+  },
+  {
+   "name": "100.64.0.1 CGNAT",
+   "kind": "host",
+   "host": "100.64.0.1",
+   "expect": "deny",
+   "reason": "cgnat"
+  },
+  {
+   "name": "100.127.255.255 CGNAT",
+   "kind": "host",
+   "host": "100.127.255.255",
+   "expect": "deny",
+   "reason": "cgnat"
+  },
+  {
+   "name": "fc00::1 unique-local",
+   "kind": "host",
+   "host": "fc00::1",
+   "expect": "deny",
+   "reason": "unique_local"
+  },
+  {
+   "name": "fd12:3456::1 unique-local",
+   "kind": "host",
+   "host": "fd12:3456::1",
+   "expect": "deny",
+   "reason": "unique_local"
+  },
+  {
+   "name": "fe80::1 link-local",
+   "kind": "host",
+   "host": "fe80::1",
+   "expect": "deny",
+   "reason": "link_local"
+  },
+  {
+   "name": "fe80::1%eth0 zone",
+   "kind": "host",
+   "host": "fe80::1%eth0",
+   "expect": "deny",
+   "reason": "invalid_host"
+  },
+  {
+   "name": "IPv4-mapped private",
+   "kind": "host",
+   "host": "::ffff:10.0.0.1",
+   "expect": "deny",
+   "reason": "private"
+  },
+  {
+   "name": "IPv4-mapped metadata",
+   "kind": "host",
+   "host": "::ffff:169.254.169.254",
+   "expect": "deny",
+   "reason": "metadata"
+  },
+  {
+   "name": "IPv4-mapped loopback hex form",
+   "kind": "host",
+   "host": "::ffff:7f00:1",
+   "expect": "deny",
+   "reason": "loopback"
+  },
+  {
+   "name": "IPv4-compatible metadata",
+   "kind": "host",
+   "host": "::169.254.169.254",
+   "expect": "deny",
+   "reason": "metadata"
+  },
+  {
+   "name": "NAT64 metadata",
+   "kind": "host",
+   "host": "64:ff9b::a9fe:a9fe",
+   "expect": "deny",
+   "reason": "metadata"
+  },
+  {
+   "name": "NAT64 private",
+   "kind": "host",
+   "host": "64:ff9b::10.0.0.1",
+   "expect": "deny",
+   "reason": "private"
+  },
+  {
+   "name": "NAT64 local-use prefix",
+   "kind": "host",
+   "host": "64:ff9b:1::1",
+   "expect": "deny",
+   "reason": "reserved"
+  },
+  {
+   "name": "6to4 metadata",
+   "kind": "host",
+   "host": "2002:a9fe:a9fe::",
+   "expect": "deny",
+   "reason": "metadata"
+  },
+  {
+   "name": "6to4 loopback",
+   "kind": "host",
+   "host": "2002:7f00:1::1",
+   "expect": "deny",
+   "reason": "loopback"
+  },
+  {
+   "name": "Teredo",
+   "kind": "host",
+   "host": "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+   "expect": "deny",
+   "reason": "reserved"
+  },
+  {
+   "name": "decimal 2130706433",
+   "kind": "host",
+   "host": "2130706433",
+   "expect": "deny",
+   "reason": "loopback"
+  },
+  {
+   "name": "hex 0x7f.1",
+   "kind": "host",
+   "host": "0x7f.1",
+   "expect": "deny",
+   "reason": "loopback"
+  },
+  {
+   "name": "octal 017700000001",
+   "kind": "host",
+   "host": "017700000001",
+   "expect": "deny",
+   "reason": "loopback"
+  },
+  {
+   "name": "hex whole 0x7f000001",
+   "kind": "host",
+   "host": "0x7f000001",
+   "expect": "deny",
+   "reason": "loopback"
+  },
+  {
+   "name": "octal dotted 0177.0.0.1",
+   "kind": "host",
+   "host": "0177.0.0.1",
+   "expect": "deny",
+   "reason": "loopback"
+  },
+  {
+   "name": "short 127.1",
+   "kind": "host",
+   "host": "127.1",
+   "expect": "deny",
+   "reason": "loopback"
+  },
+  {
+   "name": "decimal metadata 2852039166",
+   "kind": "host",
+   "host": "2852039166",
+   "expect": "deny",
+   "reason": "metadata"
+  },
+  {
+   "name": "numeric but invalid 256.0.0.1",
+   "kind": "host",
+   "host": "256.0.0.1",
+   "expect": "deny",
+   "reason": "invalid_host"
+  },
+  {
+   "name": "numeric but invalid 1.2.3.4.5",
+   "kind": "host",
+   "host": "1.2.3.4.5",
+   "expect": "deny",
+   "reason": "invalid_host"
+  },
+  {
+   "name": "numeric but invalid 08.0.0.1 (bad octal)",
+   "kind": "host",
+   "host": "08.0.0.1",
+   "expect": "deny",
+   "reason": "invalid_host"
+  },
+  {
+   "name": "empty host",
+   "kind": "host",
+   "host": "",
+   "expect": "deny",
+   "reason": "invalid_host"
+  },
+  {
+   "name": "multicast 224.0.0.1",
+   "kind": "host",
+   "host": "224.0.0.1",
+   "expect": "deny",
+   "reason": "multicast"
+  },
+  {
+   "name": "multicast ff02::1",
+   "kind": "host",
+   "host": "ff02::1",
+   "expect": "deny",
+   "reason": "multicast"
+  },
+  {
+   "name": "broadcast",
+   "kind": "host",
+   "host": "255.255.255.255",
+   "expect": "deny",
+   "reason": "broadcast"
+  },
+  {
+   "name": "reserved 240/4",
+   "kind": "host",
+   "host": "240.0.0.1",
+   "expect": "deny",
+   "reason": "reserved"
+  },
+  {
+   "name": "benchmarking 198.18/15",
+   "kind": "host",
+   "host": "198.19.0.1",
+   "expect": "deny",
+   "reason": "benchmarking"
+  },
+  {
+   "name": "documentation 192.0.2/24",
+   "kind": "host",
+   "host": "192.0.2.1",
+   "expect": "deny",
+   "reason": "documentation"
+  },
+  {
+   "name": "documentation 198.51.100/24",
+   "kind": "host",
+   "host": "198.51.100.7",
+   "expect": "deny",
+   "reason": "documentation"
+  },
+  {
+   "name": "documentation 203.0.113/24",
+   "kind": "host",
+   "host": "203.0.113.9",
+   "expect": "deny",
+   "reason": "documentation"
+  },
+  {
+   "name": "documentation 2001:db8::/32",
+   "kind": "host",
+   "host": "2001:db8::1",
+   "expect": "deny",
+   "reason": "documentation"
+  },
+  {
+   "name": "documentation 3fff::/20",
+   "kind": "host",
+   "host": "3fff::1",
+   "expect": "deny",
+   "reason": "documentation"
+  },
+  {
+   "name": "IETF 192.0.0/24",
+   "kind": "host",
+   "host": "192.0.0.8",
+   "expect": "deny",
+   "reason": "reserved"
+  },
+  {
+   "name": "6to4 relay anycast",
+   "kind": "host",
+   "host": "192.88.99.1",
+   "expect": "deny",
+   "reason": "reserved"
+  },
+  {
+   "name": "IPv6 outside 2000::/3",
+   "kind": "host",
+   "host": "4000::1",
+   "expect": "deny",
+   "reason": "reserved"
+  },
+  {
+   "name": "discard-only 100::/64",
+   "kind": "host",
+   "host": "100::1",
+   "expect": "deny",
+   "reason": "reserved"
+  },
+  {
+   "name": "name with legacy-looking label is a name",
+   "kind": "host",
+   "host": "0x7f.example",
+   "expect": "allow",
+   "dns": {
+    "0x7f.example": [
+     "93.184.216.34"
+    ]
+   }
+  },
+  {
+   "name": "cluster service CIDR",
+   "kind": "host",
+   "host": "10.96.0.10",
+   "expect": "deny",
+   "reason": "cluster",
+   "policy": {
+    "cluster_cidrs": [
+     "10.96.0.0/12",
+     "10.244.0.0/16"
+    ]
+   }
+  },
+  {
+   "name": "cluster pod CIDR via DNS",
+   "kind": "host",
+   "host": "pod.example",
+   "expect": "deny",
+   "reason": "cluster",
+   "dns": {
+    "pod.example": [
+     "10.244.3.4"
+    ]
+   },
+   "policy": {
+    "cluster_cidrs": [
+     "10.96.0.0/12",
+     "10.244.0.0/16"
+    ]
+   }
+  },
+  {
+   "name": "public cluster CIDR",
+   "kind": "host",
+   "host": "34.118.224.1",
+   "expect": "deny",
+   "reason": "cluster",
+   "policy": {
+    "cluster_cidrs": [
+     "34.118.224.0/20"
+    ]
+   }
+  },
+  {
+   "name": "cluster CIDR via IPv4-mapped",
+   "kind": "host",
+   "host": "::ffff:34.118.224.1",
+   "expect": "deny",
+   "reason": "cluster",
+   "policy": {
+    "cluster_cidrs": [
+     "34.118.224.0/20"
+    ]
+   }
+  },
+  {
+   "name": "admin deny CIDR",
+   "kind": "host",
+   "host": "203.0.114.5",
+   "expect": "deny",
+   "reason": "denied_cidr",
+   "policy": {
+    "deny_cidrs": [
+     "203.0.114.0/24"
+    ]
+   }
+  },
+  {
+   "name": "allowlisted internal host",
+   "kind": "host",
+   "host": "grafana.internal",
+   "expect": "allow",
+   "dns": {
+    "grafana.internal": [
+     "10.0.5.5"
+    ]
+   },
+   "policy": {
+    "allow_hosts": [
+     "grafana.internal"
+    ]
+   }
+  },
+  {
+   "name": "allowlist ignores case and trailing dot",
+   "kind": "host",
+   "host": "Grafana.Internal.",
+   "expect": "allow",
+   "dns": {
+    "grafana.internal": [
+     "10.0.5.5"
+    ]
+   },
+   "policy": {
+    "allow_hosts": [
+     "grafana.internal"
+    ]
+   }
+  },
+  {
+   "name": "allowlist does not cover other names",
+   "kind": "host",
+   "host": "other.internal",
+   "expect": "deny",
+   "reason": "private",
+   "dns": {
+    "other.internal": [
+     "10.0.5.6"
+    ]
+   },
+   "policy": {
+    "allow_hosts": [
+     "grafana.internal"
+    ]
+   }
+  },
+  {
+   "name": "allowlist does not cover subdomains without wildcard",
+   "kind": "host",
+   "host": "x.grafana.internal",
+   "expect": "deny",
+   "reason": "private",
+   "dns": {
+    "x.grafana.internal": [
+     "10.0.5.6"
+    ]
+   },
+   "policy": {
+    "allow_hosts": [
+     "grafana.internal"
+    ]
+   }
+  },
+  {
+   "name": "allowlisted name still refuses metadata",
+   "kind": "host",
+   "host": "grafana.internal",
+   "expect": "deny",
+   "reason": "metadata",
+   "dns": {
+    "grafana.internal": [
+     "169.254.169.254"
+    ]
+   },
+   "policy": {
+    "allow_hosts": [
+     "grafana.internal"
+    ]
+   }
+  },
+  {
+   "name": "same-team Service",
+   "kind": "host",
+   "host": "web.ployd-t-acme.svc.cluster.local",
+   "expect": "allow",
+   "dns": {
+    "web.ployd-t-acme.svc.cluster.local": [
+     "10.96.4.20"
+    ]
+   },
+   "policy": {
+    "cluster_cidrs": [
+     "10.96.0.0/12"
+    ],
+    "allow_hosts": [
+     "*.ployd-t-acme.svc.cluster.local"
+    ]
+   }
+  },
+  {
+   "name": "other team's Service",
+   "kind": "host",
+   "host": "web.ployd-t-evil.svc.cluster.local",
+   "expect": "deny",
+   "reason": "cluster",
+   "dns": {
+    "web.ployd-t-evil.svc.cluster.local": [
+     "10.96.4.21"
+    ]
+   },
+   "policy": {
+    "cluster_cidrs": [
+     "10.96.0.0/12"
+    ],
+    "allow_hosts": [
+     "*.ployd-t-acme.svc.cluster.local"
+    ]
+   }
+  },
+  {
+   "name": "suffix trick is not the team",
+   "kind": "host",
+   "host": "web.ployd-t-acme.svc.cluster.local.evil.com",
+   "expect": "deny",
+   "reason": "cluster",
+   "dns": {
+    "web.ployd-t-acme.svc.cluster.local.evil.com": [
+     "10.96.4.20"
+    ]
+   },
+   "policy": {
+    "cluster_cidrs": [
+     "10.96.0.0/12"
+    ],
+    "allow_hosts": [
+     "*.ployd-t-acme.svc.cluster.local"
+    ]
+   }
+  },
+  {
+   "name": "allowlisted literal",
+   "kind": "host",
+   "host": "127.0.0.1",
+   "expect": "allow",
+   "policy": {
+    "allow_hosts": [
+     "127.0.0.1"
+    ]
+   }
+  },
+  {
+   "name": "https public",
+   "kind": "url",
+   "url": "https://example.com/hook",
+   "expect": "allow",
+   "dns": {
+    "example.com": [
+     "93.184.216.34"
+    ]
+   }
+  },
+  {
+   "name": "metadata URL",
+   "kind": "url",
+   "url": "http://169.254.169.254/latest/meta-data/",
+   "expect": "deny",
+   "reason": "metadata"
+  },
+  {
+   "name": "bracketed mapped URL",
+   "kind": "url",
+   "url": "http://[::ffff:169.254.169.254]/",
+   "expect": "deny",
+   "reason": "metadata"
+  },
+  {
+   "name": "decimal URL",
+   "kind": "url",
+   "url": "http://2130706433:8080/",
+   "expect": "deny",
+   "reason": "loopback"
+  },
+  {
+   "name": "ftp scheme",
+   "kind": "url",
+   "url": "ftp://example.com/",
+   "expect": "deny",
+   "reason": "scheme",
+   "dns": {
+    "example.com": [
+     "93.184.216.34"
+    ]
+   }
+  },
+  {
+   "name": "file scheme",
+   "kind": "url",
+   "url": "file:///etc/passwd",
+   "expect": "deny",
+   "reason": "scheme"
+  },
+  {
+   "name": "gopher scheme",
+   "kind": "url",
+   "url": "gopher://example.com/",
+   "expect": "deny",
+   "reason": "scheme",
+   "dns": {
+    "example.com": [
+     "93.184.216.34"
+    ]
+   }
+  },
+  {
+   "name": "DNS rebinding: public then private connects to the checked address",
+   "kind": "rebind",
+   "host": "rebind.example",
+   "dns_seq": [
+    [
+     "93.184.216.34"
+    ],
+    [
+     "127.0.0.1"
+    ]
+   ],
+   "expect": "allow",
+   "dial": "93.184.216.34"
+  },
+  {
+   "name": "DNS rebinding: private first is refused",
+   "kind": "rebind",
+   "host": "rebind.example",
+   "dns_seq": [
+    [
+     "169.254.169.254"
+    ],
+    [
+     "93.184.216.34"
+    ]
+   ],
+   "expect": "deny",
+   "reason": "metadata"
+  },
+  {
+   "name": "redirect chain stays public",
+   "kind": "redirect",
+   "urls": [
+    "https://example.com/a",
+    "https://evil.example/b"
+   ],
+   "max_redirects": 5,
+   "dns": {
+    "example.com": [
+     "93.184.216.34"
+    ],
+    "evil.example": [
+     "93.184.216.34"
+    ],
+    "meta.example": [
+     "169.254.169.254"
+    ]
+   },
+   "expect": "allow"
+  },
+  {
+   "name": "redirect to metadata IP",
+   "kind": "redirect",
+   "urls": [
+    "https://example.com/a",
+    "http://169.254.169.254/"
+   ],
+   "max_redirects": 5,
+   "dns": {
+    "example.com": [
+     "93.184.216.34"
+    ],
+    "evil.example": [
+     "93.184.216.34"
+    ],
+    "meta.example": [
+     "169.254.169.254"
+    ]
+   },
+   "expect": "deny",
+   "reason": "metadata"
+  },
+  {
+   "name": "redirect through a name to metadata",
+   "kind": "redirect",
+   "urls": [
+    "https://example.com/a",
+    "https://evil.example/b",
+    "http://meta.example/latest"
+   ],
+   "max_redirects": 5,
+   "dns": {
+    "example.com": [
+     "93.184.216.34"
+    ],
+    "evil.example": [
+     "93.184.216.34"
+    ],
+    "meta.example": [
+     "169.254.169.254"
+    ]
+   },
+   "expect": "deny",
+   "reason": "metadata"
+  },
+  {
+   "name": "redirect to decimal loopback",
+   "kind": "redirect",
+   "urls": [
+    "https://example.com/a",
+    "http://2130706433/"
+   ],
+   "max_redirects": 5,
+   "dns": {
+    "example.com": [
+     "93.184.216.34"
+    ],
+    "evil.example": [
+     "93.184.216.34"
+    ],
+    "meta.example": [
+     "169.254.169.254"
+    ]
+   },
+   "expect": "deny",
+   "reason": "loopback"
+  },
+  {
+   "name": "redirect to file scheme",
+   "kind": "redirect",
+   "urls": [
+    "https://example.com/a",
+    "file:///etc/passwd"
+   ],
+   "max_redirects": 5,
+   "dns": {
+    "example.com": [
+     "93.184.216.34"
+    ],
+    "evil.example": [
+     "93.184.216.34"
+    ],
+    "meta.example": [
+     "169.254.169.254"
+    ]
+   },
+   "expect": "deny",
+   "reason": "scheme"
+  },
+  {
+   "name": "redirect limit reached",
+   "kind": "redirect",
+   "urls": [
+    "https://example.com/1",
+    "https://example.com/2",
+    "https://example.com/3",
+    "https://example.com/4"
+   ],
+   "max_redirects": 2,
+   "dns": {
+    "example.com": [
+     "93.184.216.34"
+    ],
+    "evil.example": [
+     "93.184.216.34"
+    ],
+    "meta.example": [
+     "169.254.169.254"
+    ]
+   },
+   "expect": "deny",
+   "reason": "redirect_limit"
+  },
+  {
+   "name": "redirect limit exactly met",
+   "kind": "redirect",
+   "urls": [
+    "https://example.com/1",
+    "https://example.com/2",
+    "https://example.com/3"
+   ],
+   "max_redirects": 2,
+   "dns": {
+    "example.com": [
+     "93.184.216.34"
+    ],
+    "evil.example": [
+     "93.184.216.34"
+    ],
+    "meta.example": [
+     "169.254.169.254"
+    ]
+   },
+   "expect": "allow"
+  }
+ ]
+}
