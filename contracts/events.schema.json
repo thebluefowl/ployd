@@ -1,0 +1,726 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ployd.dev/contracts/events.schema.json",
+  "title": "Ployd event",
+  "description": "A row of the Postgres events table (inserted with NOTIFY ployd_events), and the data of an SSE event on /api/v1/events/stream. Consumed by workflows, alerts and the dashboard. Shared contract (WP-0C): later packages add event types (with their data schema here) and optional data fields; they never change an existing type's meaning. Delivery to consumers is at least once: dedupe on id.",
+  "type": "object",
+  "required": [
+    "id",
+    "type",
+    "occurredAt",
+    "teamId",
+    "actor",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^evt_[0-9a-z]{26}$"
+    },
+    "type": {
+      "enum": [
+        "build.started",
+        "build.succeeded",
+        "build.failed",
+        "deploy.succeeded",
+        "deploy.failed",
+        "release.rolled_back",
+        "release.promoted",
+        "preview.created",
+        "preview.slept",
+        "preview.woken",
+        "preview.deleted",
+        "job.run.finished",
+        "alert.fired",
+        "alert.resolved"
+      ]
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "teamId": {
+      "type": "string",
+      "pattern": "^team_[0-9a-z]{26}$"
+    },
+    "projectId": {
+      "type": "string",
+      "pattern": "^prj_[0-9a-z]{26}$"
+    },
+    "environmentId": {
+      "type": "string",
+      "pattern": "^env_[0-9a-z]{26}$"
+    },
+    "actor": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "user",
+            "github",
+            "system",
+            "workflow"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "description": "User ID, GitHub login, workflow ID; absent for system."
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "trigger": {
+      "type": "object",
+      "description": "Set on events caused by a workflow run, so loops can be stopped (chains deeper than 3 are refused).",
+      "additionalProperties": false,
+      "properties": {
+        "workflowRunId": {
+          "type": "string"
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "data": {
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "build.started"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data",
+          "projectId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "buildId",
+              "commitSha",
+              "branch"
+            ],
+            "properties": {
+              "buildId": {
+                "type": "string",
+                "pattern": "^bld_[0-9a-z]{26}$"
+              },
+              "commitSha": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              },
+              "branch": {
+                "type": "string"
+              },
+              "pullRequest": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "trigger": {
+                "enum": [
+                  "push",
+                  "pull_request",
+                  "manual",
+                  "promote",
+                  "deploy_hook"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "build.succeeded"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data",
+          "projectId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "buildId",
+              "commitSha",
+              "durationMs"
+            ],
+            "properties": {
+              "buildId": {
+                "type": "string",
+                "pattern": "^bld_[0-9a-z]{26}$"
+              },
+              "commitSha": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              },
+              "durationMs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reused": {
+                "type": "boolean",
+                "description": "True when the build key matched and an existing artifact was reused."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "build.failed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data",
+          "projectId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "buildId",
+              "commitSha",
+              "reason"
+            ],
+            "properties": {
+              "buildId": {
+                "type": "string",
+                "pattern": "^bld_[0-9a-z]{26}$"
+              },
+              "commitSha": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              },
+              "reason": {
+                "enum": [
+                  "error",
+                  "out_of_memory",
+                  "timed_out",
+                  "cancelled",
+                  "superseded",
+                  "builder_lost"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "durationMs": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "deploy.succeeded"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data",
+          "projectId",
+          "environmentId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "releaseId",
+              "url",
+              "source"
+            ],
+            "properties": {
+              "releaseId": {
+                "type": "string",
+                "pattern": "^rel_[0-9a-z]{26}$"
+              },
+              "buildId": {
+                "type": "string",
+                "pattern": "^bld_[0-9a-z]{26}$"
+              },
+              "commitSha": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              },
+              "source": {
+                "enum": [
+                  "deploy",
+                  "rollback",
+                  "promote"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "deploy.failed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data",
+          "projectId",
+          "environmentId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "reason"
+            ],
+            "properties": {
+              "releaseId": {
+                "type": "string",
+                "pattern": "^rel_[0-9a-z]{26}$"
+              },
+              "buildId": {
+                "type": "string",
+                "pattern": "^bld_[0-9a-z]{26}$"
+              },
+              "commitSha": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              },
+              "reason": {
+                "enum": [
+                  "readiness_timeout",
+                  "pre_deploy_failed",
+                  "crash_loop",
+                  "error"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "release.rolled_back"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data",
+          "projectId",
+          "environmentId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "releaseId",
+              "rolledBackFrom",
+              "previousReleaseId",
+              "autoDeployPaused",
+              "envChanged"
+            ],
+            "properties": {
+              "releaseId": {
+                "type": "string",
+                "pattern": "^rel_[0-9a-z]{26}$",
+                "description": "The new release (source=rollback)."
+              },
+              "rolledBackFrom": {
+                "type": "string",
+                "pattern": "^rel_[0-9a-z]{26}$",
+                "description": "The earlier release whose artifact is reused."
+              },
+              "previousReleaseId": {
+                "type": "string",
+                "pattern": "^rel_[0-9a-z]{26}$",
+                "description": "The release that was serving before."
+              },
+              "autoDeployPaused": {
+                "type": "boolean",
+                "description": "UNCONFIRMED (UC1)."
+              },
+              "envChanged": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "release.promoted"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data",
+          "projectId",
+          "environmentId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "releaseId",
+              "fromReleaseId",
+              "rebuilt"
+            ],
+            "properties": {
+              "releaseId": {
+                "type": "string",
+                "pattern": "^rel_[0-9a-z]{26}$"
+              },
+              "fromReleaseId": {
+                "type": "string",
+                "pattern": "^rel_[0-9a-z]{26}$"
+              },
+              "rebuilt": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "preview.created"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data",
+          "projectId",
+          "environmentId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "hostname"
+            ],
+            "properties": {
+              "hostname": {
+                "type": "string"
+              },
+              "branch": {
+                "type": "string"
+              },
+              "pullRequest": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "preview.slept"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data",
+          "projectId",
+          "environmentId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "reason"
+            ],
+            "properties": {
+              "reason": {
+                "enum": [
+                  "idle",
+                  "evicted"
+                ]
+              },
+              "idleSeconds": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "preview.woken"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data",
+          "projectId",
+          "environmentId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "waitedMs"
+            ],
+            "properties": {
+              "waitedMs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "evicted": {
+                "type": "string",
+                "description": "Environment ID put to sleep to make room, if any."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "preview.deleted"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data",
+          "projectId",
+          "environmentId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "reason"
+            ],
+            "properties": {
+              "reason": {
+                "enum": [
+                  "pr_closed",
+                  "branch_deleted",
+                  "inactive",
+                  "manual",
+                  "project_deleted"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "job.run.finished"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data",
+          "projectId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "jobId",
+              "runId",
+              "status",
+              "durationMs"
+            ],
+            "properties": {
+              "jobId": {
+                "type": "string",
+                "pattern": "^job_[0-9a-z]{26}$"
+              },
+              "runId": {
+                "type": "string",
+                "pattern": "^run_[0-9a-z]{26}$"
+              },
+              "status": {
+                "enum": [
+                  "succeeded",
+                  "failed",
+                  "timed_out",
+                  "skipped_overlap"
+                ]
+              },
+              "durationMs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "exitCode": {
+                "type": "integer"
+              },
+              "httpStatus": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "releaseId": {
+                "type": "string",
+                "pattern": "^rel_[0-9a-z]{26}$"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "alert.fired"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "alertRuleId",
+              "name",
+              "severity"
+            ],
+            "properties": {
+              "alertRuleId": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "severity": {
+                "enum": [
+                  "info",
+                  "warning",
+                  "critical"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "alert.resolved"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "alertRuleId",
+              "name"
+            ],
+            "properties": {
+              "alertRuleId": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ployd.dev/contracts/ployd.schema.json",
+  "title": "ployd.toml",
+  "description": "The repo's Ployd config, validated as JSON after TOML parsing. internal/config is the one parser, used by ployd-api and ployd-build. Every field is optional: what ployd.toml leaves out falls back to dashboard settings and detection. ployd.toml at the deployed commit wins for build, routing and jobs; each Release stores the resolved result. Shared contract (WP-0C): add optional fields only. Unknown keys are errors, so a typo is caught at build time.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "framework": {
+          "description": "Overrides detection.",
+          "enum": ["vite", "create-react-app", "angular", "svelte", "vue", "astro", "static", "nextjs", "nestjs", "node"]
+        },
+        "root": { "type": "string", "description": "App directory inside the repo (monorepos). Default \".\"." },
+        "watch": {
+          "type": "array",
+          "description": "Extra paths (globs, from the repo root) whose changes trigger a build, beyond root and its workspace dependencies.",
+          "items": { "type": "string" }
+        },
+        "install": { "type": "string", "description": "Install command. Default from the package manager." },
+        "command": { "type": "string", "description": "Build command. Default the build script." },
+        "output": { "type": "string", "description": "Build output directory for SPAs, relative to root." },
+        "node": {
+          "type": "string",
+          "description": "Node.js major line, e.g. \"24\". Wins over engines.node and .nvmrc.",
+          "pattern": "^[0-9]{2}$"
+        }
+      }
+    },
+    "spa": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fallback": {
+          "description": "History fallback file, or false to disable. Default \"/index.html\".",
+          "oneOf": [{ "type": "string", "pattern": "^/" }, { "const": false }]
+        }
+      }
+    },
+    "server": {
+      "type": "object",
+      "description": "Server apps (Next.js, NestJS, other Node servers).",
+      "additionalProperties": false,
+      "properties": {
+        "start": { "type": "string", "description": "Start command. Default from the framework or the start script." },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Port the app listens on; PORT is set to it. Default 3000." },
+        "health_path": { "type": "string", "pattern": "^/", "description": "Readiness path. Default: /health for NestJS with terminus, else a TCP check." },
+        "route_timeout": { "$ref": "#/$defs/duration", "description": "Gateway and edge upstream timeout. Default: the largest maxDuration found (Next.js), else 60s." },
+        "shutdown_grace": { "$ref": "#/$defs/duration", "description": "terminationGracePeriodSeconds; waitUntil work is drained within it. Default 90s for Next.js, 30s otherwise." }
+      }
+    },
+    "deploy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pre": { "type": "string", "description": "Runs once on the new release, with production env, before traffic switches. Non-zero exit fails the deploy." },
+        "pre_timeout": { "$ref": "#/$defs/duration", "description": "Default 10m." }
+      }
+    },
+    "routes": {
+      "type": "array",
+      "description": "Rewrites. A destination starting with / is a path in the app; an http(s) URL is proxied (through the outbound guard).",
+      "items": {
+        "type": "object",
+        "required": ["source", "destination"],
+        "additionalProperties": false,
+        "properties": {
+          "source": { "$ref": "#/$defs/pattern" },
+          "destination": { "type": "string", "pattern": "^(/|https?://)" }
+        }
+      }
+    },
+    "redirects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source", "destination"],
+        "additionalProperties": false,
+        "properties": {
+          "source": { "$ref": "#/$defs/pattern" },
+          "destination": { "type": "string", "minLength": 1 },
+          "status": { "enum": [301, 302, 303, 307, 308], "default": 308 }
+        }
+      }
+    },
+    "headers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source"],
+        "minProperties": 2,
+        "additionalProperties": false,
+        "properties": {
+          "source": { "$ref": "#/$defs/pattern" },
+          "cache": { "type": "string", "description": "Shorthand for the Cache-Control header." },
+          "values": {
+            "type": "object",
+            "description": "Other headers, by name.",
+            "propertyNames": { "pattern": "^[A-Za-z0-9-]+$" },
+            "additionalProperties": { "type": "string" }
+          }
+        }
+      }
+    },
+    "jobs": {
+      "type": "array",
+      "description": "Scheduled tasks and scripts. A job has either path (HTTP job, no pod) or command (command job, Phase 3), not both.",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "additionalProperties": false,
+        "oneOf": [
+          { "required": ["path"], "not": { "required": ["command"] } },
+          { "required": ["command"], "not": { "required": ["path"] } }
+        ],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?$" },
+          "schedule": { "type": "string", "description": "Five-field cron. Omit for an on-demand script.", "pattern": "^\\S+( \\S+){4}$" },
+          "timezone": { "type": "string", "description": "IANA name. Default UTC." },
+          "path": { "type": "string", "pattern": "^/", "description": "HTTP job: request sent to the production app with Authorization: Bearer $CRON_SECRET." },
+          "method": { "enum": ["GET", "POST"], "default": "GET" },
+          "command": { "type": "string" },
+          "timeout": { "$ref": "#/$defs/duration", "description": "Default 1h (command), the route timeout (HTTP)." },
+          "retries": { "type": "integer", "minimum": 0, "maximum": 5, "default": 1 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "duration": {
+      "type": "string",
+      "description": "Go duration: \"90s\", \"10m\", \"1h30m\".",
+      "pattern": "^([0-9]+(ms|s|m|h))+$"
+    },
+    "pattern": {
+      "type": "string",
+      "description": "Path pattern: literal segments, :name for one segment, * at the end for the rest (:splat in the destination).",
+      "pattern": "^/"
+    }
+  }
+}

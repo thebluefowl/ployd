@@ -1,0 +1,8 @@
+version: v2
+modules:
+  - path: contracts
+lint:
+  use: [STANDARD]
+  except: [PACKAGE_DIRECTORY_MATCH]
+breaking:
+  use: [WIRE_JSON]

@@ -1,0 +1,11 @@
+# Generates Go types, a client and a net/http server interface from
+# contracts/openapi.yaml. Run `make generate`.
+package: apiv1
+output: api.gen.go
+generate:
+  models: true
+  client: true
+  std-http-server: true
+  embedded-spec: true
+output-options:
+  skip-prune: true

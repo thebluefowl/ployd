@@ -1,0 +1,12 @@
+{
+  "id": "dom_01jf3vp12b4c6d8e0f2g4h6j8k",
+  "projectId": "prj_01jf3v9a2b4c6d8e0f2g4h6j8k",
+  "environmentId": "env_01jf3va12b4c6d8e0f2g4h6j8k",
+  "hostname": "www.acme.com",
+  "state": "pending_ownership",
+  "dns": {
+    "target": "gateway.apps.acme.com",
+    "ownershipRecord": "_ployd-challenge.www.acme.com",
+    "ownershipValue": "ployd-verify=3f9a1c"
+  }
+}

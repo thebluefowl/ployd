@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 The Ployd Authors
+
+package v1alpha1
+
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+// DomainSpec is the desired state of a custom Domain.
+type DomainSpec struct {
+	// ID is the Postgres domain ID (dom_...).
+	ID             string    `json:"id"`
+	ProjectRef     ObjectRef `json:"projectRef"`
+	EnvironmentRef ObjectRef `json:"environmentRef"`
+	// Hostname, lowercase. Unique across the install (checked by the API).
+	Hostname string `json:"hostname"`
+	// OwnershipToken is the value expected in the TXT record
+	// _ployd-challenge.<hostname>.
+	OwnershipToken string `json:"ownershipToken"`
+}
+
+// DomainPhase mirrors the API's Domain.state.
+// +kubebuilder:validation:Enum=PendingDNS;PendingOwnership;PendingCertificate;Active;Error
+type DomainPhase string
+
+// DomainStatus is the observed state of a Domain.
+type DomainStatus struct {
+	// +optional
+	Phase DomainPhase `json:"phase,omitempty"`
+	// +optional
+	LastCheckTime *metav1.Time `json:"lastCheckTime,omitempty"`
+	// +optional
+	Message string `json:"message,omitempty"`
+	// +optional
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// Domain is a custom hostname for an Environment. It owns a Certificate and
+// its hostname on the Environment's HTTPRoute, added only once DNS,
+// ownership and the certificate are all good.
+//
+// +kubebuilder:object:root=true
+// +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="Hostname",type=string,JSONPath=`.spec.hostname`
+// +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
+type Domain struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   DomainSpec   `json:"spec"`
+	Status DomainStatus `json:"status,omitempty"`
+}
+
+// DomainList is a list of Domains.
+//
+// +kubebuilder:object:root=true
+type DomainList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []Domain `json:"items"`
+}
+
+func init() { register(&Domain{}, &DomainList{}) }

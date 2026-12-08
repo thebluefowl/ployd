@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "repo_not_readable",
+    "message": "You cannot read acme/secret on GitHub."
+  }
+}

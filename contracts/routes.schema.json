@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ployd.dev/contracts/routes.schema.json",
+  "title": "Ployd route map (routes/current.json)",
+  "description": "The protojson form of edge.proto's RouteSnapshot, written to routes/current.json in object storage by ployd-api on every change. ployd-edge reads it on start when ployd-api is unreachable and keeps a copy on local disk. edge.proto is authoritative; this schema must stay in step with it (a test parses the example with the generated Go types).",
+  "type": "object",
+  "required": ["revision", "routes"],
+  "properties": {
+    "revision": { "type": "string", "pattern": "^[0-9]+$", "description": "uint64, as protojson writes it." },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "routes": { "type": "array", "items": { "$ref": "#/$defs/route" } },
+    "accessKeys": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["keyId", "publicKey"],
+        "properties": {
+          "keyId": { "type": "string" },
+          "publicKey": { "type": "string", "contentEncoding": "base64" },
+          "notAfter": { "type": "string", "format": "date-time" }
+        }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "authUrl": { "type": "string" },
+        "wakeTimeoutSeconds": { "type": "integer", "minimum": 0 },
+        "trafficReportSeconds": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "$defs": {
+    "route": {
+      "type": "object",
+      "required": ["hostname", "teamId", "projectId", "environmentId", "kind", "releaseId"],
+      "oneOf": [
+        { "required": ["spa"], "not": { "required": ["server"] } },
+        { "required": ["server"], "not": { "required": ["spa"] } }
+      ],
+      "properties": {
+        "hostname": { "type": "string" },
+        "teamId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "environmentId": { "type": "string" },
+        "kind": { "enum": ["ENVIRONMENT_KIND_PRODUCTION", "ENVIRONMENT_KIND_PREVIEW", "ENVIRONMENT_KIND_RELEASE"] },
+        "releaseId": { "type": "string" },
+        "spa": {
+          "type": "object",
+          "required": ["manifestKey"],
+          "properties": {
+            "manifestKey": { "type": "string", "pattern": "^manifests/rel_[0-9a-z]{26}\\.json$" },
+            "previousManifestKeys": { "type": "array", "maxItems": 3, "items": { "type": "string" } }
+          }
+        },
+        "server": {
+          "type": "object",
+          "required": ["serviceHost", "servicePort", "state"],
+          "properties": {
+            "serviceHost": { "type": "string" },
+            "servicePort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "state": { "enum": ["SERVER_STATE_RUNNING", "SERVER_STATE_SLEEPING", "SERVER_STATE_WAKING", "SERVER_STATE_QUEUED"] },
+            "staticMounts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["pathPrefix", "manifestKey"],
+                "properties": {
+                  "pathPrefix": { "type": "string", "pattern": "^/" },
+                  "manifestKey": { "type": "string" }
+                }
+              }
+            },
+            "routeTimeoutSeconds": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "protection": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "teamId": { "type": "string" }
+          }
+        },
+        "rateLimitRps": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

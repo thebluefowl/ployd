@@ -1,0 +1,14 @@
+{
+  "id": "bld_01jf3vd12b4c6d8e0f2g4h6j8k",
+  "projectId": "prj_01jf3v9a2b4c6d8e0f2g4h6j8k",
+  "commitSha": "9f3c2a1b4d5e6f708192a3b4c5d6e7f809a1b2c3",
+  "commitMessage": "Add pricing page",
+  "branch": "main",
+  "status": "succeeded",
+  "trigger": "push",
+  "triggeredBy": "octocat",
+  "createdAt": "2026-12-08T10:59:48Z",
+  "startedAt": "2026-12-08T10:59:49Z",
+  "finishedAt": "2026-12-08T11:00:00Z",
+  "releaseId": "rel_01jf3vc12b4c6d8e0f2g4h6j8k"
+}
