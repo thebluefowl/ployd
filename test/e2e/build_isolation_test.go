@@ -188,7 +188,12 @@ const try1 = (hp) => new Promise((res) => {
 });
 (async () => { for (const hp of process.argv.slice(1)) console.log("PROBE " + hp + " " + await try1(hp)); })();`
 	args := append(append([]string{}, blocked...), allowed...)
-	cmd := "node -e '" + strings.ReplaceAll(probe, "'", `'\''`) + "' " + strings.Join(args, " ")
+	// kind's kindnet enforces NetworkPolicy (kube-network-policies) from an
+	// informer: a new pod's address is added to its rules a moment after
+	// the pod starts, so the probe waits for that first. A CNI that
+	// programs policy before the container starts (Calico, Cilium) has no
+	// such window; production clusters should use one.
+	cmd := "sleep 10; node -e '" + strings.ReplaceAll(probe, "'", `'\''`) + "' " + strings.Join(args, " ")
 	st, out := biRun(t, k, biSpec("prj_e2enet0000000000000000000", 256, cmd))
 	if st.Phase != pods.Succeeded {
 		t.Fatalf("probe pod: %+v\n%s", st, out)
