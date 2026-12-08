@@ -238,3 +238,71 @@ edge:
         memory: 32Mi
       limits:
         memory: 256Mi
+
+# --- Shared runtime configuration (wave 4, kind harness) -------------------
+# Read by every component through the "ployd.commonEnv" helper
+# (templates/_helpers.tpl) and the Secrets in templates/secrets.yaml.
+
+# Postgres. Set url (a DSN), or existingSecret (a Secret with key "url"),
+# or dev.enabled for an in-cluster Postgres 16 (kind only).
+postgres:
+  url: ""
+  existingSecret: ""
+  dev:
+    enabled: false
+    image: postgres:16
+    user: ployd
+    password: ployd
+    database: ployd
+
+# S3-compatible object storage (blobs/, manifests/, routes/, encodings/).
+storage:
+  endpoint: ""
+  bucket: ployd
+  region: us-east-1
+  # Credentials: stored in the ployd-s3 Secret, or bring existingSecret with
+  # keys access-key-id and secret-access-key.
+  accessKeyId: ""
+  secretAccessKey: ""
+  existingSecret: ""
+  # Create the bucket with a pre-install hook (kind's SeaweedFS).
+  createBucket: false
+  bucketJobImage: curlimages/curl:8.11.1
+
+# The GitHub App and OAuth app.
+github:
+  apiURL: https://api.github.com
+  webURL: https://github.com
+  appId: 0
+  appSlug: ""
+  clientId: ""
+  clientSecret: ""
+  # PEM; empty generates one (useful only with the fake GitHub).
+  privateKey: ""
+  # Empty generates one.
+  webhookSecret: ""
+  # GitHub organisations whose members may sign in.
+  allowedOrgs: []
+  # A Secret with keys app-private-key, webhook-secret, client-secret.
+  existingSecret: ""
+
+secrets:
+  # Edge control stream token (Secret ployd-edge-token); empty generates one.
+  edgeToken: ""
+  # Install key for envelope encryption (Secret ployd-install-key, kept on
+  # uninstall): base64 of 32 bytes; empty generates one.
+  installKey: ""
+  installKeyId: k1
+
+dev:
+  # When set, ployd-api creates a platform-admin user, a default team and
+  # an API token with this value at start. Never set it in production.
+  bootstrapToken: ""
+
+# The fake GitHub (cmd/fake-github), for kind and e2e only.
+fakeGithub:
+  enabled: false
+  # Default: ployd-api's /api/v1/github/webhook in this release.
+  webhookURL: ""
+  user: e2e-admin
+  userOrgs: [acme]

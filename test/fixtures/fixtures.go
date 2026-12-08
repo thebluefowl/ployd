@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 The Ployd Authors
+
+// Package fixtures embeds the test repositories that cmd/fake-github serves
+// and the e2e suite deploys. Only the files a repository would hold are
+// embedded: node_modules and dist from a local build are left out.
+package fixtures
+
+import (
+	"embed"
+	"io/fs"
+)
+
+//go:embed vite-spa/index.html vite-spa/package.json vite-spa/package-lock.json vite-spa/ployd.toml vite-spa/src
+var files embed.FS
+
+// Repo is a fixture repository the fake GitHub serves.
+type Repo struct {
+	Owner, Name string
+	// Files is the repository's tree.
+	Files fs.FS
+}
+
+// Repos lists every fixture repository.
+func Repos() []Repo {
+	return []Repo{{Owner: "acme", Name: "vite-spa", Files: sub("vite-spa")}}
+}
+
+// ViteSPA is test/fixtures/vite-spa, served as acme/vite-spa.
+func ViteSPA() fs.FS { return sub("vite-spa") }
+
+func sub(dir string) fs.FS {
+	f, err := fs.Sub(files, dir)
+	if err != nil {
+		panic(err) // the embed pattern guarantees dir exists
+	}
+	return f
+}
+
+// ViteSPAText is a sentence in vite-spa's index.html that the e2e suite
+// looks for on the deployed site.
+const ViteSPAText = "Hello from the Ployd vite-spa fixture"

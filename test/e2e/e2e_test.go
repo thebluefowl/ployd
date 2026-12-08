@@ -73,13 +73,7 @@ func TestClusterDependencies(t *testing.T) {
 
 // Acceptance (WP-00): `make e2e` installs the chart skeleton on kind.
 func TestChartInstalls(t *testing.T) {
-	chart := filepath.Join(repoRoot(t), "charts", "ployd")
-	run(t, 4*time.Minute, "helm", "upgrade", "--install", release, chart,
-		"--namespace", namespace, "--create-namespace",
-		"--set", "image.repository="+env("PLOYD_IMAGE_REPO", "ployd.local"),
-		"--set", "image.tag="+env("PLOYD_IMAGE_TAG", "e2e"),
-		"--set", "image.pullPolicy=Never",
-		"--wait", "--timeout", "3m")
+	installChart(t)
 
 	run(t, 2*time.Minute, "kubectl", "-n", namespace, "rollout", "status", "deploy/"+release+"-api", "--timeout=90s")
 
