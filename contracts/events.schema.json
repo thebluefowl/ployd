@@ -388,7 +388,7 @@
               },
               "autoDeployPaused": {
                 "type": "boolean",
-                "description": "UNCONFIRMED (UC1)."
+                "description": "True when the rollback paused auto-deploy (production rollbacks; UC1, decided 2026-12-08)."
               },
               "envChanged": {
                 "type": "boolean"

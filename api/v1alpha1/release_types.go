@@ -95,7 +95,7 @@ type ReleaseSpec struct {
 	// +optional
 	ResolvedConfig *runtime.RawExtension `json:"resolvedConfig,omitempty"`
 	// EnvSnapshotHash identifies the env values at release time. Rollback
-	// keeps today's values and only warns when they differ (UNCONFIRMED: UC1).
+	// keeps today's values and only warns when they differ (UC1, decided 2026-12-08).
 	// +optional
 	EnvSnapshotHash string `json:"envSnapshotHash,omitempty"`
 	// EnvSecretRef names the per-Environment Secret holding runtime env.

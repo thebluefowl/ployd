@@ -1,0 +1,81 @@
+{
+  "createdAt": "2026-12-08T10:00:00Z",
+  "description": "Builds and deploys previews; production is read-only.",
+  "grants": [
+    {
+      "permission": "project.read"
+    },
+    {
+      "permission": "project.create"
+    },
+    {
+      "permission": "project.update"
+    },
+    {
+      "permission": "build.read"
+    },
+    {
+      "permission": "build.cancel"
+    },
+    {
+      "permission": "build.approve"
+    },
+    {
+      "permission": "env.read"
+    },
+    {
+      "permission": "job.read"
+    },
+    {
+      "permission": "job.run"
+    },
+    {
+      "permission": "member.read"
+    },
+    {
+      "permission": "event.read"
+    },
+    {
+      "permission": "deploy",
+      "scopes": [
+        "preview"
+      ]
+    },
+    {
+      "permission": "rollback",
+      "scopes": [
+        "preview"
+      ]
+    },
+    {
+      "permission": "env.write",
+      "scopes": [
+        "preview"
+      ]
+    },
+    {
+      "permission": "secret.reveal",
+      "scopes": [
+        "preview"
+      ]
+    },
+    {
+      "permission": "environment.wake",
+      "scopes": [
+        "preview"
+      ]
+    },
+    {
+      "permission": "environment.share",
+      "scopes": [
+        "preview"
+      ]
+    }
+  ],
+  "id": "rol_01jf3v8q2m4n6p8r0s2t4v6x8z",
+  "memberCount": 4,
+  "name": "Developer",
+  "teamId": "team_01jf3v8k2m4n6p8r0s2t4v6x8z",
+  "template": "developer",
+  "updatedAt": "2026-12-08T10:00:00Z"
+}

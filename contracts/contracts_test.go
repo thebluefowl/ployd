@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,6 +19,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/thebluefowl/ployd/contracts"
+	"github.com/thebluefowl/ployd/internal/authz"
 	edgev1 "github.com/thebluefowl/ployd/internal/edge/v1"
 )
 
@@ -217,18 +220,142 @@ func loadOpenAPI(t *testing.T) *openapi3.T {
 
 func TestOpenAPIValid(t *testing.T) {
 	doc := loadOpenAPI(t)
-	// Every operation says its phase and role (see README).
+	// Every operation says its phase and permission (see README).
 	for path, item := range doc.Paths.Map() {
 		for method, op := range item.Operations() {
-			for _, ext := range []string{"x-ployd-phase", "x-ployd-role"} {
+			for _, ext := range []string{"x-ployd-phase", "x-ployd-permission"} {
 				if _, ok := op.Extensions[ext]; !ok {
 					t.Errorf("%s %s: missing %s", method, path, ext)
+				}
+			}
+			for _, ext := range []string{"x-ployd-role", "x-ployd-role-note", "x-ployd-unconfirmed"} {
+				if _, ok := op.Extensions[ext]; ok {
+					t.Errorf("%s %s: %s is retired", method, path, ext)
 				}
 			}
 			if op.OperationID == "" {
 				t.Errorf("%s %s: missing operationId", method, path)
 			}
 		}
+	}
+}
+
+// specialPermissions are the x-ployd-permission values that are not team
+// permissions.
+var specialPermissions = []string{"public", "authenticated", "platform-admin"}
+
+// Every operation's x-ployd-permission is in the authz catalogue (or a
+// special value), and x-ployd-scope is present exactly on scoped ones. This
+// keeps openapi.yaml and internal/authz in sync.
+func TestOpenAPIPermissions(t *testing.T) {
+	doc := loadOpenAPI(t)
+	for path, item := range doc.Paths.Map() {
+		for method, op := range item.Operations() {
+			perm, _ := op.Extensions["x-ployd-permission"].(string)
+			scope, hasScope := op.Extensions["x-ployd-scope"].(string)
+			if slices.Contains(specialPermissions, perm) {
+				if hasScope {
+					t.Errorf("%s %s: x-ployd-scope on %s", method, path, perm)
+				}
+				if (perm == "public") != (op.Security != nil && len(*op.Security) == 0) {
+					t.Errorf("%s %s: public must go with security: [] and only then", method, path)
+				}
+				continue
+			}
+			info, ok := authz.Lookup(authz.Permission(perm))
+			if !ok {
+				t.Errorf("%s %s: x-ployd-permission %q is not in internal/authz", method, path, perm)
+				continue
+			}
+			switch {
+			case info.Scoped && !hasScope:
+				t.Errorf("%s %s: %s is scoped but has no x-ployd-scope", method, path, perm)
+			case !info.Scoped && hasScope:
+				t.Errorf("%s %s: %s is not scoped but has x-ployd-scope", method, path, perm)
+			case hasScope && !slices.Contains([]string{"environment", "env-var", "production"}, scope):
+				t.Errorf("%s %s: unknown x-ployd-scope %q", method, path, scope)
+			}
+		}
+	}
+}
+
+// The PermissionName and PermissionScope enums are the authz catalogue and
+// scopes, in order; the permission list example is the catalogue; the role
+// example is the developer template.
+func TestOpenAPIMatchesAuthz(t *testing.T) {
+	doc := loadOpenAPI(t)
+	var want []any
+	for _, i := range authz.Catalogue() {
+		want = append(want, string(i.Permission))
+	}
+	if got := doc.Components.Schemas["PermissionName"].Value.Enum; !reflect.DeepEqual(got, want) {
+		t.Errorf("PermissionName enum %v, want %v", got, want)
+	}
+	var scopes []any
+	for _, s := range authz.Scopes() {
+		scopes = append(scopes, string(s))
+	}
+	if got := doc.Components.Schemas["PermissionScope"].Value.Enum; !reflect.DeepEqual(got, scopes) {
+		t.Errorf("PermissionScope enum %v, want %v", got, scopes)
+	}
+	var tpls []any
+	for _, tp := range authz.Templates() {
+		tpls = append(tpls, string(tp))
+	}
+	if got := doc.Components.Schemas["RoleTemplate"].Value.Enum; !reflect.DeepEqual(got, tpls) {
+		t.Errorf("RoleTemplate enum %v, want %v", got, tpls)
+	}
+
+	var list struct {
+		Items []struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			Scoped      bool   `json:"scoped"`
+		} `json:"items"`
+	}
+	b, err := os.ReadFile("examples/api/PermissionList.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &list); err != nil {
+		t.Fatal(err)
+	}
+	cat := authz.Catalogue()
+	if len(list.Items) != len(cat) {
+		t.Fatalf("PermissionList.json has %d items, catalogue %d", len(list.Items), len(cat))
+	}
+	for i, it := range list.Items {
+		if it.Name != string(cat[i].Permission) || it.Description != cat[i].Description || it.Scoped != cat[i].Scoped {
+			t.Errorf("PermissionList.json item %d %+v differs from %+v", i, it, cat[i])
+		}
+	}
+
+	var role struct {
+		Template string `json:"template"`
+		Grants   []struct {
+			Permission string   `json:"permission"`
+			Scopes     []string `json:"scopes"`
+		} `json:"grants"`
+	}
+	b, err = os.ReadFile("examples/api/Role.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &role); err != nil {
+		t.Fatal(err)
+	}
+	tpl, _ := authz.TemplateRole(authz.Template(role.Template))
+	var got authz.Role
+	got.Name = "x"
+	for _, g := range role.Grants {
+		gr := authz.Grant{Permission: authz.Permission(g.Permission)}
+		for _, s := range g.Scopes {
+			gr.Scopes = append(gr.Scopes, authz.Scope(s))
+		}
+		got.Grants = append(got.Grants, gr)
+	}
+	if !reflect.DeepEqual(got.Grants, tpl.Grants) {
+		t.Errorf("Role.json grants differ from the %s template", role.Template)
 	}
 }
 

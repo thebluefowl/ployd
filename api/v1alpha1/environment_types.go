@@ -57,7 +57,7 @@ type EnvironmentSpec struct {
 	// +optional
 	Asleep bool `json:"asleep,omitempty"`
 	// Protected requires a team member's session or a share link
-	// (UNCONFIRMED: UC5, previews default to true).
+	// (previews default to true: UC5, decided 2026-12-08).
 	// +optional
 	Protected bool `json:"protected,omitempty"`
 }

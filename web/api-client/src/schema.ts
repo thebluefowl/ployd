@@ -168,14 +168,92 @@ export interface paths {
         get?: never;
         /**
          * Add a user to the team or change their role
-         * @description A team always keeps at least one owner; removing or demoting the last one fails with `last_owner`.
+         * @description A user holds exactly one role in a team. The team must always keep
+         *     at least one member whose role grants both role.manage and
+         *     member.manage; a change that would leave none fails with
+         *     `last_owner`.
          */
         put: operations["setMember"];
         post?: never;
+        /** @description Fails with `last_owner` when no remaining member could manage roles and members. */
         delete: operations["removeMember"];
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The permission catalogue
+         * @description Every permission a role can grant, in a stable order (internal/authz is the source).
+         */
+        get: operations["listPermissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/{team}/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /** The team's roles, built-in first */
+        get: operations["listRoles"];
+        put?: never;
+        /** Create a custom role */
+        post: operations["createRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/{team}/roles/{role}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+                /** @description Role ID. */
+                role: components["parameters"]["RoleId"];
+            };
+            cookie?: never;
+        };
+        get: operations["getRole"];
+        put?: never;
+        post?: never;
+        /**
+         * @description Custom roles only (built-in ones are refused with `role_locked`),
+         *     and only while no member or API token holds the role
+         *     (`role_in_use`).
+         */
+        delete: operations["deleteRole"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a role or replace its grants
+         * @description Any role can be edited, built-in ones included. The built-in owner
+         *     role must keep role.manage and member.manage (refused with
+         *     `role_locked`), and a change that would leave no member able to
+         *     manage roles and members fails with `last_owner`.
+         */
+        patch: operations["updateRole"];
         trace?: never;
     };
     "/github/webhook": {
@@ -326,6 +404,7 @@ export interface paths {
         /**
          * @description Values are never returned by this list. `missing` names keys that
          *     `.env.example` at the production commit expects and no scope sets.
+         *     Only vars in scopes where the caller holds env.read are listed.
          */
         get: operations["listEnvVars"];
         put?: never;
@@ -370,9 +449,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description With `reveal=true` the value is included; that needs developer for
-         *     non-production scopes and owner for production, and is written to
-         *     the audit log. Viewers never see values.
+         * @description With `reveal=true` the value is included and the read is written
+         *     to the audit log. Revealing a var whose value reaches the browser
+         *     (`reachesBrowser`) needs only env.read; any other var needs
+         *     secret.reveal in the var's scope as well.
          */
         get: operations["getEnvVar"];
         put?: never;
@@ -400,7 +480,8 @@ export interface paths {
          * Build a branch or commit now (redeploy)
          * @description Builds the head of `branch`, or `commitSha` on it. A build of the
          *     production branch deploys to production when it succeeds even while
-         *     auto-deploy is paused, because a person asked for it.
+         *     auto-deploy is paused, because a person asked for it. The scope of
+         *     `deploy` is production for the production branch, else preview.
          */
         post: operations["createBuild"];
         delete?: never;
@@ -807,7 +888,7 @@ export interface paths {
         /** The caller's API tokens (never their secret) */
         get: operations["listTokens"];
         put?: never;
-        /** @description The token acts as its creator, limited to `teams` if set. The secret is returned once. */
+        /** @description The token acts as its creator, with the creator's role in each team, limited to `teams` if set. The secret is returned once. */
         post: operations["createToken"];
         delete?: never;
         options?: never;
@@ -838,7 +919,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Events the caller may see, newest first */
+        /**
+         * Events the caller may see, newest first
+         * @description Only events of teams where the caller holds event.read.
+         */
         get: operations["listEvents"];
         put?: never;
         post?: never;
@@ -888,7 +972,8 @@ export interface components {
                  * @description Stable, snake_case. Known codes: bad_request, unauthorized,
                  *     forbidden, not_found, conflict, defined_in_repo,
                  *     repo_not_readable, hostname_taken, hostname_reserved,
-                 *     last_owner, team_not_empty, production_environment,
+                 *     last_owner, role_locked, role_in_use, team_not_empty,
+                 *     production_environment,
                  *     build_not_cancellable, build_not_awaiting_approval,
                  *     release_not_in_environment, preview_cap_reached,
                  *     rate_limited, internal.
@@ -901,8 +986,64 @@ export interface components {
                 };
             };
         };
-        /** @enum {string} */
-        Role: "owner" | "developer" | "viewer";
+        /**
+         * @description A permission of the catalogue (internal/authz). Never renamed or reused.
+         * @enum {string}
+         */
+        PermissionName: "project.read" | "project.create" | "project.update" | "project.delete" | "build.read" | "build.cancel" | "build.approve" | "deploy" | "rollback" | "promote" | "release.pin" | "env.read" | "env.write" | "secret.reveal" | "environment.wake" | "environment.share" | "domain.manage" | "job.read" | "job.manage" | "job.run" | "member.read" | "member.manage" | "role.manage" | "token.manage" | "event.read";
+        /**
+         * @description An environment scope. A var scoped to branch:<name> is in the preview scope.
+         * @enum {string}
+         */
+        PermissionScope: "production" | "preview";
+        Permission: {
+            name: components["schemas"]["PermissionName"];
+            description: string;
+            /** @description Granted per scope; unscoped permissions ignore scopes. */
+            scoped: boolean;
+        };
+        PermissionList: {
+            items: components["schemas"]["Permission"][];
+        };
+        Grant: {
+            permission: components["schemas"]["PermissionName"];
+            /** @description For a scoped permission, the scopes it is granted in; empty or absent means every scope. Must be absent or empty for an unscoped permission. */
+            scopes?: components["schemas"]["PermissionScope"][];
+        };
+        /**
+         * @description The built-in role a team is seeded with on creation.
+         * @enum {string}
+         */
+        RoleTemplate: "owner" | "developer" | "viewer";
+        Role: {
+            /** @example rol_01jf3v8q2m4n6p8r0s2t4v6x8z */
+            id: string;
+            teamId: string;
+            name: string;
+            description?: string;
+            /** @description Set on the three built-in roles, absent on custom roles. Built-in roles cannot be deleted; the owner role always keeps role.manage and member.manage. */
+            readonly template?: components["schemas"]["RoleTemplate"];
+            grants: components["schemas"]["Grant"][];
+            readonly memberCount: number;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        RoleCreate: {
+            name: string;
+            description?: string;
+            grants: components["schemas"]["Grant"][];
+        };
+        /** @description Every field optional; `grants` replaces the role's grants. */
+        RoleUpdate: {
+            name?: string;
+            description?: string;
+            grants?: components["schemas"]["Grant"][];
+        };
+        RoleList: {
+            items: components["schemas"]["Role"][];
+        };
         User: {
             /** @example usr_01jf3v8k2m4n6p8r0s2t4v6x8z */
             id: string;
@@ -918,7 +1059,10 @@ export interface components {
             platformAdmin: boolean;
             memberships: {
                 team: components["schemas"]["Team"];
-                role: components["schemas"]["Role"];
+                roleId: string;
+                readonly roleName: string;
+                /** @description What the caller's role grants in this team, so clients can hide what it cannot do. The server checks every call regardless. */
+                readonly grants: components["schemas"]["Grant"][];
             }[];
         };
         InstallSettings: {
@@ -985,7 +1129,8 @@ export interface components {
         };
         Member: {
             user: components["schemas"]["User"];
-            role: components["schemas"]["Role"];
+            roleId: string;
+            readonly roleName: string;
         };
         MemberList: {
             items: components["schemas"]["Member"][];
@@ -1416,7 +1561,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Signed in, but the role is not enough. */
+        /** @description Signed in, but the caller's role does not grant the operation's permission in its scope. */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -1456,6 +1601,8 @@ export interface components {
         BuildId: string;
         EnvironmentId: string;
         ReleaseId: string;
+        /** @description Role ID. */
+        RoleId: string;
         JobId: string;
     };
     requestBodies: never;
@@ -1760,7 +1907,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    role: components["schemas"]["Role"];
+                    /** @description A role of this team. */
+                    roleId: string;
                 };
             };
         };
@@ -1800,6 +1948,165 @@ export interface operations {
                 content?: never;
             };
             403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listPermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermissionList"];
+                };
+            };
+        };
+    };
+    listRoles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleList"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Role"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+                /** @description Role ID. */
+                role: components["parameters"]["RoleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Role"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+                /** @description Role ID. */
+                role: components["parameters"]["RoleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+                /** @description Role ID. */
+                role: components["parameters"]["RoleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Role"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
         };
     };

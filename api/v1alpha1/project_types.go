@@ -48,7 +48,7 @@ type ProjectSpec struct {
 	RootDirectory string        `json:"rootDirectory,omitempty"`
 	Preview       PreviewPolicy `json:"preview"`
 	// AutoDeployPaused stops pushes to the production branch deploying.
-	// Set by a production rollback until someone resumes (UNCONFIRMED: UC1).
+	// Set by a production rollback until someone resumes (UC1, decided 2026-12-08).
 	// +optional
 	AutoDeployPaused bool `json:"autoDeployPaused,omitempty"`
 	// RuntimeMemoryMiB is the memory of each server-app pod.

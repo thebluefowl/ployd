@@ -1,0 +1,129 @@
+{
+  "items": [
+    {
+      "name": "project.read",
+      "description": "See the team's projects, their environments, releases and domains.",
+      "scoped": false
+    },
+    {
+      "name": "project.create",
+      "description": "Create a project from a GitHub repository.",
+      "scoped": false
+    },
+    {
+      "name": "project.update",
+      "description": "Change a project's settings.",
+      "scoped": false
+    },
+    {
+      "name": "project.delete",
+      "description": "Delete a project with its environments, releases and jobs.",
+      "scoped": false
+    },
+    {
+      "name": "build.read",
+      "description": "See builds and their logs.",
+      "scoped": false
+    },
+    {
+      "name": "build.cancel",
+      "description": "Cancel a queued or running build.",
+      "scoped": false
+    },
+    {
+      "name": "build.approve",
+      "description": "Approve a build from a fork pull request.",
+      "scoped": false
+    },
+    {
+      "name": "deploy",
+      "description": "Create a release in an environment: build and deploy a branch, redeploy, resume auto-deploy, delete a preview.",
+      "scoped": true
+    },
+    {
+      "name": "rollback",
+      "description": "Point an environment at an earlier release.",
+      "scoped": true
+    },
+    {
+      "name": "promote",
+      "description": "Promote a preview release to production.",
+      "scoped": false
+    },
+    {
+      "name": "release.pin",
+      "description": "Pin or unpin a release so it is never garbage-collected.",
+      "scoped": false
+    },
+    {
+      "name": "env.read",
+      "description": "See env var names, kinds and metadata, and the values of vars that reach the browser.",
+      "scoped": true
+    },
+    {
+      "name": "env.write",
+      "description": "Create, import, change and delete env vars.",
+      "scoped": true
+    },
+    {
+      "name": "secret.reveal",
+      "description": "Read the value of an env var that does not reach the browser.",
+      "scoped": true
+    },
+    {
+      "name": "environment.wake",
+      "description": "Wake a sleeping preview.",
+      "scoped": true
+    },
+    {
+      "name": "environment.share",
+      "description": "Create a share link that opens a protected environment without signing in.",
+      "scoped": true
+    },
+    {
+      "name": "domain.manage",
+      "description": "Add, verify and remove custom domains.",
+      "scoped": false
+    },
+    {
+      "name": "job.read",
+      "description": "See jobs and their runs.",
+      "scoped": false
+    },
+    {
+      "name": "job.manage",
+      "description": "Create, change and delete jobs.",
+      "scoped": false
+    },
+    {
+      "name": "job.run",
+      "description": "Run a job now.",
+      "scoped": false
+    },
+    {
+      "name": "member.read",
+      "description": "See the team and its members and roles.",
+      "scoped": false
+    },
+    {
+      "name": "member.manage",
+      "description": "Rename the team, add and remove members and change their role.",
+      "scoped": false
+    },
+    {
+      "name": "role.manage",
+      "description": "Create, edit and delete the team's roles.",
+      "scoped": false
+    },
+    {
+      "name": "token.manage",
+      "description": "Create and revoke the team's API tokens.",
+      "scoped": false
+    },
+    {
+      "name": "event.read",
+      "description": "See the team's events.",
+      "scoped": false
+    }
+  ]
+}
