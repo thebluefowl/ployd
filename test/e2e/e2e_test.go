@@ -100,3 +100,18 @@ func TestChartInstalls(t *testing.T) {
 		t.Errorf("ployd-builds part-of label = %q", out)
 	}
 }
+
+// Acceptance (WP-01): the chart installs Ployd's six CRDs (charts/ployd/crds)
+// and the API server accepts them. Runs after TestChartInstalls.
+func TestCRDsEstablished(t *testing.T) {
+	crds := []string{"projects", "environments", "releases", "domains", "jobs", "ploydconfigs"}
+	args := []string{"wait", "--for=condition=Established", "--timeout=60s"}
+	for _, c := range crds {
+		args = append(args, "crd/"+c+".ployd.dev")
+	}
+	run(t, 90*time.Second, "kubectl", args...)
+	// Each is served: listing it answers, even if empty.
+	for _, c := range crds {
+		run(t, 30*time.Second, "kubectl", "get", c+".ployd.dev", "-A")
+	}
+}
