@@ -17,7 +17,9 @@ IMAGE_TAG  ?= e2e
 VERSION   ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT    ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 # Go commands that ship as images. Later packages add theirs.
-GO_IMAGES ?= ployd-api ployd-operator
+GO_IMAGES ?= ployd-api ployd-operator ployd-build
+# The build pod image (Node.js + ployd-sync + ployd-build-agent).
+BUILDER_IMAGE ?= ployd-builder
 
 export KIND_CLUSTER
 
@@ -51,6 +53,11 @@ test-db: ## Run the Postgres tests (needs PLOYD_TEST_DATABASE_URL, e.g. postgres
 test-stream: ## Run the SSE and edge control stream tests (needs PLOYD_TEST_DATABASE_URL; PLOYD_TEST_S3_ENDPOINT optional)
 	@test -n "$(PLOYD_TEST_DATABASE_URL)" || { echo "PLOYD_TEST_DATABASE_URL is not set" >&2; exit 1; }
 	$(GO) test -race -count=1 ./internal/apiserver/sse/... ./internal/edgeserver/...
+
+.PHONY: test-build
+test-build: ## Run the builder tests on Postgres (+ SeaweedFS and ployd-sync when PLOYD_TEST_S3_ENDPOINT/PLOYD_TEST_SYNC_BIN are set)
+	@test -n "$(PLOYD_TEST_DATABASE_URL)" || { echo "PLOYD_TEST_DATABASE_URL is not set" >&2; exit 1; }
+	$(GO) test -race -count=1 ./internal/build/...
 
 .PHONY: test-rust
 test-rust:
@@ -118,6 +125,20 @@ images: ## Build the Go images as $(IMAGE_REPO)/<cmd>:$(IMAGE_TAG)
 	    --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) \
 	    -t $(IMAGE_REPO)/$$cmd:$(IMAGE_TAG) . ; \
 	done
+
+.PHONY: image-builder
+image-builder: ## Build the builder pod image as $(IMAGE_REPO)/$(BUILDER_IMAGE):$(IMAGE_TAG)
+	docker build -f build/builder.Dockerfile \
+	  --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) \
+	  -t $(IMAGE_REPO)/$(BUILDER_IMAGE):$(IMAGE_TAG) .
+
+images: image-builder
+
+.PHONY: kind-load-builder
+kind-load-builder: image-builder
+	$(KIND) load docker-image --name $(KIND_CLUSTER) $(IMAGE_REPO)/$(BUILDER_IMAGE):$(IMAGE_TAG)
+
+kind-load: kind-load-builder
 
 .PHONY: kind-up
 kind-up: ## Create the kind cluster with Envoy Gateway, cert-manager and SeaweedFS
