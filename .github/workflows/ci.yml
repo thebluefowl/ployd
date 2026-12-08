@@ -129,3 +129,26 @@ jobs:
         run: |
           kubectl get pods -A -o wide || true
           kubectl get events -A --sort-by=.lastTimestamp | tail -50 || true
+
+  dashboard-e2e:
+    name: Dashboard e2e (Playwright, mock API)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        working-directory: web/dashboard
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Playwright
+        working-directory: web/dashboard
+        run: pnpm exec playwright test --trace off
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: web/dashboard/playwright-report
