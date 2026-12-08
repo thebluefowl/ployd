@@ -18,6 +18,8 @@ VERSION   ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo de
 COMMIT    ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 # Go commands that ship as images. Later packages add theirs.
 GO_IMAGES ?= ployd-api
+# Rust crates that ship as images (build/rust.Dockerfile). Later packages add theirs.
+RUST_IMAGES ?= ployd-edge
 
 export KIND_CLUSTER
 
@@ -100,11 +102,15 @@ generate: ## Regenerate code from contracts/ and api/ (Go, TS; Rust builds its o
 	$(PNPM) --filter @ployd/api-client run generate
 
 .PHONY: images
-images: ## Build the Go images as $(IMAGE_REPO)/<cmd>:$(IMAGE_TAG)
+images: ## Build the Go and Rust images as $(IMAGE_REPO)/<name>:$(IMAGE_TAG)
 	@for cmd in $(GO_IMAGES); do \
 	  docker build -f build/go.Dockerfile --build-arg CMD=$$cmd \
 	    --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) \
 	    -t $(IMAGE_REPO)/$$cmd:$(IMAGE_TAG) . ; \
+	done
+	@for crate in $(RUST_IMAGES); do \
+	  docker build -f build/rust.Dockerfile --build-arg CRATE=$$crate \
+	    -t $(IMAGE_REPO)/$$crate:$(IMAGE_TAG) . ; \
 	done
 
 .PHONY: kind-up
@@ -117,7 +123,7 @@ kind-down: ## Delete the kind cluster
 
 .PHONY: kind-load
 kind-load: images ## Build the images and load them into kind
-	@for cmd in $(GO_IMAGES); do \
+	@for cmd in $(GO_IMAGES) $(RUST_IMAGES); do \
 	  $(KIND) load docker-image --name $(KIND_CLUSTER) $(IMAGE_REPO)/$$cmd:$(IMAGE_TAG) ; \
 	done
 
