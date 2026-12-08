@@ -1,0 +1,79 @@
+{
+  "items": [
+    {
+      "name": "view",
+      "description": "See projects, deployments, logs, metrics and jobs.",
+      "environment": "none"
+    },
+    {
+      "name": "deploy:preview",
+      "description": "Build and deploy previews, approve fork pull requests, create preview share links.",
+      "environment": "preview"
+    },
+    {
+      "name": "deploy:production",
+      "description": "Deploy to production, pause or resume auto-deploy.",
+      "environment": "production"
+    },
+    {
+      "name": "rollback:preview",
+      "description": "Roll back a preview.",
+      "environment": "preview"
+    },
+    {
+      "name": "rollback:production",
+      "description": "Roll back production.",
+      "environment": "production"
+    },
+    {
+      "name": "promote",
+      "description": "Promote a preview to production.",
+      "environment": "none"
+    },
+    {
+      "name": "secrets:preview",
+      "description": "Create and change env vars scoped to previews and branches.",
+      "environment": "preview"
+    },
+    {
+      "name": "secrets:production",
+      "description": "Create and change production env vars.",
+      "environment": "production"
+    },
+    {
+      "name": "jobs:run",
+      "description": "Run a job now.",
+      "environment": "none"
+    },
+    {
+      "name": "jobs:edit",
+      "description": "Change job schedules and commands.",
+      "environment": "none"
+    },
+    {
+      "name": "workflows:edit",
+      "description": "Create and change workflows.",
+      "environment": "none"
+    },
+    {
+      "name": "project:create",
+      "description": "Create projects.",
+      "environment": "none"
+    },
+    {
+      "name": "project:admin",
+      "description": "Change project settings and domains, delete projects.",
+      "environment": "none"
+    },
+    {
+      "name": "members:manage",
+      "description": "Add and remove team members.",
+      "environment": "none"
+    },
+    {
+      "name": "roles:manage",
+      "description": "Edit roles and assign them.",
+      "environment": "none"
+    }
+  ]
+}

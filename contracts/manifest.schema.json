@@ -35,7 +35,7 @@
       "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^/" }]
     },
     "publicEnv": {
-      "description": "UNCONFIRMED (UC3): runtime-public env vars, served at /__ployd/env.js and injected into HTML. Present only when the project turned runtime-public env on. Values are public by definition.",
+      "description": "Runtime-public env vars (UC3, decided 2026-12-08: opt-in per project), served at /__ployd/env.js and injected into HTML. Present only when the project turned runtime-public env on. Values are public by definition.",
       "type": "object",
       "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
       "additionalProperties": { "type": "string" }

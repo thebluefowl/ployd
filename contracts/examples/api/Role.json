@@ -1,0 +1,20 @@
+{
+  "createdAt": "2026-12-08T10:00:00Z",
+  "description": "Builds and deploys previews; production is read-only.",
+  "id": "rol_01jf3v8q2m4n6p8r0s2t4v6x8z",
+  "memberCount": 4,
+  "name": "Developer",
+  "permissions": [
+    "view",
+    "deploy:preview",
+    "rollback:preview",
+    "secrets:preview",
+    "jobs:run",
+    "jobs:edit",
+    "workflows:edit",
+    "project:create"
+  ],
+  "teamId": "team_01jf3v8k2m4n6p8r0s2t4v6x8z",
+  "template": "developer",
+  "updatedAt": "2026-12-08T10:00:00Z"
+}

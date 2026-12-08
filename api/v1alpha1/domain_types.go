@@ -14,6 +14,9 @@ type DomainSpec struct {
 	ProjectRef     ObjectRef `json:"projectRef"`
 	EnvironmentRef ObjectRef `json:"environmentRef"`
 	// Hostname, lowercase. Unique across the install (checked by the API).
+	// An RFC 1123 DNS name of at least two labels, lowercase.
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)+$`
 	Hostname string `json:"hostname"`
 	// OwnershipToken is the value expected in the TXT record
 	// _ployd-challenge.<hostname>.
@@ -42,6 +45,7 @@ type DomainStatus struct {
 //
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
+// +kubebuilder:resource:shortName=pdom,categories=ployd
 // +kubebuilder:printcolumn:name="Hostname",type=string,JSONPath=`.spec.hostname`
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
 type Domain struct {

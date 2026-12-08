@@ -1,0 +1,32 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "jsx": "react-jsx",
+    "noEmit": true,
+    "declaration": false,
+    "allowImportingTsExtensions": true,
+    "types": [
+      "node",
+      "vite/client"
+    ],
+    "paths": {
+      "@ployd/api-client": [
+        "../api-client/src/index.ts"
+      ]
+    }
+  },
+  "include": [
+    "src",
+    "mock",
+    "e2e",
+    "vite.config.ts",
+    "playwright.config.ts"
+  ]
+}
