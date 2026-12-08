@@ -1,0 +1,59 @@
+{{- /* SPDX-License-Identifier: AGPL-3.0-only */ -}}
+{{- /* Creates the object-storage bucket before anything else starts
+       (storage.createBucket, kind: SeaweedFS from hack/kind/seaweedfs.yaml,
+       which accepts anonymous requests). A bucket that already exists is
+       fine. Production buckets are made by whoever runs the store. */ -}}
+{{- if .Values.storage.createBucket }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ployd-create-bucket
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: create-bucket
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        {{- include "ployd.labels" . | nindent 8 }}
+        app.kubernetes.io/component: create-bucket
+    spec:
+      restartPolicy: Never
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: create-bucket
+          image: {{ .Values.storage.bucketJobImage | quote }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: URL
+              value: {{ printf "%s/%s" (trimSuffix "/" .Values.storage.endpoint) .Values.storage.bucket | quote }}
+          command:
+            - sh
+            - -c
+            - |
+              # Wait for the store, then create the bucket (409: it exists).
+              for i in $(seq 60); do
+                code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT "$URL") || code=000
+                case $code in
+                  200|409) echo "bucket $URL ready ($code)"; exit 0 ;;
+                esac
+                echo "attempt $i: $code"; sleep 2
+              done
+              exit 1
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+{{- end }}

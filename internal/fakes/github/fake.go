@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -43,6 +44,18 @@ type Options struct {
 	// HTTPClient sends webhook deliveries. Default http.DefaultClient
 	// with a 10s timeout.
 	HTTPClient *http.Client
+	// PrivateKey is the app's key. Default: a fresh 2048-bit key. A
+	// long-running fake (cmd/fake-github) shares it with the code under
+	// test through a Kubernetes Secret.
+	PrivateKey *rsa.PrivateKey
+	// Listener serves the fake. Default: a loopback port.
+	Listener net.Listener
+	// OAuthClientID and OAuthClientSecret are the OAuth app credentials
+	// /login/oauth/access_token accepts. Empty means any client.
+	OAuthClientID     string
+	OAuthClientSecret string
+	// Control mounts the /__fake/* control endpoints (see control.go).
+	Control bool
 }
 
 // Repo is a repository known to the fake.
@@ -125,6 +138,21 @@ type Server struct {
 	statuses      map[string][]*Status // full name + "@" + sha
 	checkRuns     map[int64]*CheckRun
 	deliveries    []Delivery
+
+	// Repository content (content.go).
+	commits   map[string]*Commit // full name + "@" + sha
+	heads     map[string]string  // full name + "#" + branch -> sha
+	pushed    map[string]string  // full name + "#" + branch -> last pushed sha
+	downloads map[string]download
+
+	// OAuth users (oauth.go).
+	oauthClientID     string
+	oauthClientSecret string
+	users             map[string]*User
+	oauthUser         string
+	codes             map[string]oauthCode
+	userTokens        map[string]string // token -> login
+	control           bool
 }
 
 // New starts a fake GitHub on a loopback port. Call Close when done.
@@ -141,9 +169,13 @@ func New(opts Options) *Server {
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{Timeout: 10 * time.Second}
 	}
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		panic(fmt.Sprintf("fake github: generating app key: %v", err))
+	key := opts.PrivateKey
+	if key == nil {
+		var err error
+		key, err = rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			panic(fmt.Sprintf("fake github: generating app key: %v", err))
+		}
 	}
 	s := &Server{
 		appID:         opts.AppID,
@@ -160,8 +192,24 @@ func New(opts Options) *Server {
 		tokens:        map[string]token{},
 		statuses:      map[string][]*Status{},
 		checkRuns:     map[int64]*CheckRun{},
+
+		commits:           map[string]*Commit{},
+		heads:             map[string]string{},
+		pushed:            map[string]string{},
+		downloads:         map[string]download{},
+		oauthClientID:     opts.OAuthClientID,
+		oauthClientSecret: opts.OAuthClientSecret,
+		users:             map[string]*User{},
+		codes:             map[string]oauthCode{},
+		userTokens:        map[string]string{},
+		control:           opts.Control,
 	}
-	s.srv = httptest.NewServer(s.routes())
+	s.srv = httptest.NewUnstartedServer(s.routes())
+	if opts.Listener != nil {
+		_ = s.srv.Listener.Close()
+		s.srv.Listener = opts.Listener
+	}
+	s.srv.Start()
 	s.URL = s.srv.URL
 	return s
 }

@@ -4,3 +4,16 @@
 !cmd/
 !internal/
 !api/
+# Wave 4 (kind harness): Go images also need the contracts, migrations and
+# the e2e fixtures (cmd/fake-github embeds test/fixtures); the Rust and
+# builder images need the crates.
+!contracts/
+!migrations/
+!test/fixtures/
+!crates/
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+**/node_modules
+**/dist
+**/target

@@ -36,10 +36,41 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("PATCH /repos/{owner}/{repo}/check-runs/{id}", s.repo(s.updateCheckRun))
 	m.HandleFunc("GET /repos/{owner}/{repo}/check-runs/{id}", s.repo(s.getCheckRun))
 	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", s.repo(s.listCheckRuns))
+	// Repository content (content.go).
+	m.HandleFunc("GET /repos/{owner}/{repo}/tarball", s.repo(s.getTarball))
+	m.HandleFunc("GET /repos/{owner}/{repo}/tarball/{ref...}", s.repo(s.getTarball))
+	m.HandleFunc("GET /repos/{owner}/{repo}/branches/{branch...}", s.repo(s.getBranch))
+	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref}", s.repo(s.getCommit))
+	m.HandleFunc("GET /__codeload/{token}", s.codeload)
+	// OAuth web flow and the user API (oauth.go).
+	m.HandleFunc("GET /login/oauth/authorize", s.authorize)
+	m.HandleFunc("POST /login/oauth/access_token", s.accessToken)
+	m.HandleFunc("GET /user", s.asUser(s.getUser))
+	m.HandleFunc("GET /user/emails", s.asUser(s.getUserEmails))
+	m.HandleFunc("GET /user/orgs", s.asUser(s.getUserOrgs))
+	m.HandleFunc("GET /user/memberships/orgs/{org}", s.asUser(s.getUserMembership))
+	m.HandleFunc("GET /orgs/{org}/members/{user}", s.checkOrgMember)
+	m.HandleFunc("GET /user/installations", s.asUser(s.listUserInstallations))
+	m.HandleFunc("GET /user/installations/{id}/repositories", s.asUser(s.listUserInstallationRepos))
+	if s.control {
+		s.controlRoutes(m)
+	}
+	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Not Found (not implemented by the fake)")
 	})
-	return m
+	// go-github's WithEnterpriseURLs puts the REST API under /api/v3/, as
+	// GitHub Enterprise Server does; serve both layouts.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v3/"); ok {
+			r2 := r.Clone(r.Context())
+			r2.URL.Path = "/" + rest
+			r2.URL.RawPath = ""
+			m.ServeHTTP(w, r2)
+			return
+		}
+		m.ServeHTTP(w, r)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -82,7 +113,8 @@ func (s *Server) repo(h func(http.ResponseWriter, *http.Request, *Repo)) http.Ha
 	return func(w http.ResponseWriter, r *http.Request) {
 		full := r.PathValue("owner") + "/" + r.PathValue("repo")
 		s.mu.Lock()
-		in, ok := s.tokenInstallation(bearer(r))
+		tok := bearer(r)
+		in, ok := s.tokenInstallation(tok)
 		repo := s.repos[full]
 		covered := false
 		if ok && repo != nil {
@@ -91,6 +123,21 @@ func (s *Server) repo(h func(http.ResponseWriter, *http.Request, *Repo)) http.Ha
 					covered = true
 				}
 			}
+		}
+		// A user's OAuth token sees what the user can read (oauth.go).
+		if login, isUser := s.userTokens[tok]; !ok && isUser {
+			ok = true
+			perm := PermNone
+			if repo != nil {
+				perm = s.permissionOf(repo, login)
+			}
+			covered = perm != PermNone
+			if covered && r.Method != http.MethodGet && !canWrite(perm) {
+				s.mu.Unlock()
+				writeError(w, http.StatusForbidden, "Resource not accessible by personal access token")
+				return
+			}
+			r = r.WithContext(withLogin(r.Context(), login))
 		}
 		s.mu.Unlock()
 		if !ok {
@@ -275,24 +322,34 @@ func (s *Server) listInstallationRepos(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, &gh.ListRepositories{TotalCount: new(len(repos)), Repositories: repos})
 }
 
-func (s *Server) getRepo(w http.ResponseWriter, _ *http.Request, repo *Repo) {
+func (s *Server) getRepo(w http.ResponseWriter, r *http.Request, repo *Repo) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	writeJSON(w, http.StatusOK, s.repoJSON(repo))
+	out := s.repoJSON(repo)
+	if login, ok := loginFrom(r.Context()); ok {
+		// GitHub adds the caller's permissions when a user asks.
+		out.Permissions = permissionsJSON(s.permissionOf(repo, login))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// permissionOf is login's permission on repo. Public repositories grant
+// read to everyone; private ones nothing. Caller holds mu.
+func (s *Server) permissionOf(repo *Repo, login string) string {
+	if perm, ok := s.perms[repo.FullName()][login]; ok {
+		return perm
+	}
+	if repo.Private {
+		return PermNone
+	}
+	return PermRead
 }
 
 func (s *Server) getPermission(w http.ResponseWriter, r *http.Request, repo *Repo) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	login := r.PathValue("user")
-	perm, ok := s.perms[repo.FullName()][login]
-	if !ok {
-		// Public repositories grant read to everyone; private ones nothing.
-		perm = PermRead
-		if repo.Private {
-			perm = PermNone
-		}
-	}
+	perm := s.permissionOf(repo, login)
 	// GitHub's "permission" field folds maintain into write and triage
 	// into read; "role_name" keeps the exact role.
 	legacy := perm
