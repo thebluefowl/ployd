@@ -102,7 +102,7 @@ test("settings: routing and caching are read-only from ployd.toml", async ({ pag
 });
 
 test("RBAC: actions are hidden without the permission", async ({ page, request }) => {
-  await request.put("/__mock/grants", { data: [{ permission: "project.read" }, { permission: "deploy", scopes: ["preview"] }, { permission: "env.write", scopes: ["preview"] }] });
+  await request.put("/__mock/permissions", { data: ["view", "deploy:preview", "secrets:preview"] });
   await page.goto("/api/v1/auth/github/login?redirect_to=/");
   await expect(page.getByRole("link", { name: "New project" })).toHaveCount(0);
   await page.getByRole("link", { name: "Admin console" }).click();

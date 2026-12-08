@@ -17,14 +17,28 @@ type LogLine = Schemas["LogLine"];
 type Me = Schemas["Me"];
 type GithubRepository = Schemas["GithubRepository"];
 
-/** A permission grant, as the RBAC design names them (deploy, rollback, env.write, ...). */
-export interface Grant {
-  permission: string;
-  scopes?: string[];
-}
+type Permission = Schemas["PermissionName"];
 
-/** The mock's /me may carry grants on a membership; the real contract may add them later. */
-export type MockMe = Me & { memberships: (Me["memberships"][number] & { grants?: Grant[] })[] };
+/** The owner template of contracts/permissions.yaml: every permission. */
+export const OWNER_PERMISSIONS: Permission[] = [
+  "view",
+  "deploy:preview",
+  "deploy:production",
+  "rollback:preview",
+  "rollback:production",
+  "promote",
+  "secrets:preview",
+  "secrets:production",
+  "jobs:run",
+  "jobs:edit",
+  "workflows:edit",
+  "project:create",
+  "project:admin",
+  "members:manage",
+  "roles:manage",
+];
+
+export type MockMe = Me;
 
 export class MockError extends Error {
   status: number;
@@ -133,7 +147,7 @@ export class MockStore {
     this.me = {
       user: { id: "usr_01jf3v8k2m4n6p8r0s2t4v6x8z", name: "Dana Admin", email: "dana@acme.com", githubLogin: "dana" },
       platformAdmin: false,
-      memberships: [{ team, role: "owner" }],
+      memberships: [{ team, roleId: "rol_01jf3v8q2m4n6p8r0s2t4v6x8z", roleName: "Owner", projectIds: [], permissions: [...OWNER_PERMISSIONS] }],
     };
     this.installations = [
       { id: 1001, account: "acme", accountType: "Organization" },
@@ -505,10 +519,11 @@ export class MockStore {
     return this.view(v);
   }
 
-  envVar(id: string, reveal: boolean): EnvVar {
+  /** One var; its value only when it reaches the browser (a secret is read only through break-glass, Phase 2). */
+  envVar(id: string): EnvVar {
     const v = this.envVars.get(id);
     if (!v) throw new MockError(404, "not_found", "No such variable");
-    return this.view(v, reveal);
+    return this.view(v, this.reachesBrowser(v.key, v.kind));
   }
 
   updateEnvVar(id: string, u: Schemas["EnvVarUpdate"]): EnvVar {

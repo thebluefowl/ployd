@@ -93,7 +93,7 @@ spec:
               protected:
                 description: |-
                   Protected requires a team member's session or a share link
-                  (previews default to true; public is a per-project setting).
+                  (previews default to true: UC5, decided 2026-12-08).
                 type: boolean
               ref:
                 description: 'GitRef is what an environment follows: a branch, or

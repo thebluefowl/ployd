@@ -5,6 +5,8 @@ package authz
 
 import (
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -17,256 +19,290 @@ func mustTemplate(t *testing.T, tpl Template) Role {
 	return r
 }
 
+// The spec's permission table, exactly (main tab, Roles and permissions).
 func TestCatalogue(t *testing.T) {
-	want := map[Permission]bool{ // permission -> scoped
-		ProjectRead: false, ProjectCreate: false, ProjectUpdate: false, ProjectDelete: false,
-		BuildRead: false, BuildCancel: false, BuildApprove: false,
-		Deploy: true, Rollback: true, Promote: false, ReleasePin: false,
-		EnvRead: true, EnvWrite: true, SecretReveal: true,
-		EnvironmentWake: true, EnvironmentShare: true,
-		DomainManage: false, JobRead: false, JobManage: false, JobRun: false,
-		MemberRead: false, MemberManage: false, RoleManage: false, TokenManage: false,
-		EventRead: false,
+	want := []struct {
+		p   Permission
+		env Environment
+	}{
+		{View, EnvNone},
+		{DeployPreview, EnvPreview}, {DeployProduction, EnvProduction},
+		{RollbackPreview, EnvPreview}, {RollbackProduction, EnvProduction},
+		{Promote, EnvNone},
+		{SecretsPreview, EnvPreview}, {SecretsProduction, EnvProduction},
+		{JobsRun, EnvNone}, {JobsEdit, EnvNone}, {WorkflowsEdit, EnvNone},
+		{ProjectCreate, EnvNone}, {ProjectAdmin, EnvNone},
+		{MembersManage, EnvNone}, {RolesManage, EnvNone},
 	}
 	cat := Catalogue()
 	if len(cat) != len(want) {
 		t.Fatalf("%d permissions, want %d", len(cat), len(want))
 	}
-	for _, i := range cat {
-		scoped, ok := want[i.Permission]
-		if !ok {
-			t.Errorf("unexpected permission %s", i.Permission)
-			continue
-		}
-		if i.Scoped != scoped || i.Permission.Scoped() != scoped {
-			t.Errorf("%s: scoped=%v, want %v", i.Permission, i.Scoped, scoped)
-		}
-		if i.Description == "" {
-			t.Errorf("%s: no description", i.Permission)
+	for i, w := range want {
+		if cat[i].Permission != w.p || cat[i].Environment != w.env || cat[i].Description == "" {
+			t.Errorf("permission %d = %+v, want %s (%s)", i, cat[i], w.p, w.env)
 		}
 	}
-	if Permission("nope").Scoped() {
-		t.Error("unknown permission is scoped")
+	if got := Families(); !slices.Equal(got, []string{"deploy", "rollback", "secrets"}) {
+		t.Errorf("Families = %v", got)
+	}
+	if _, ok := Lookup("deploy"); ok {
+		t.Error("a family name is not a permission")
 	}
 }
 
 func TestTemplates(t *testing.T) {
-	P, V := ScopeProduction, ScopePreview
-	type c struct {
-		p    Permission
-		s    Scope
-		want bool
+	all := func() []Permission {
+		var ps []Permission
+		for _, i := range Catalogue() {
+			ps = append(ps, i.Permission)
+		}
+		return ps
+	}()
+	want := map[Template][]Permission{
+		TemplateOwner: all,
+		TemplateDeveloper: {View, DeployPreview, RollbackPreview, SecretsPreview, JobsRun, JobsEdit,
+			WorkflowsEdit, ProjectCreate},
+		TemplateViewer: {View},
 	}
-	cases := map[Template][]c{
-		TemplateOwner: {
-			{Deploy, P, true}, {Deploy, V, true}, {Rollback, P, true}, {Promote, "", true},
-			{SecretReveal, P, true}, {EnvWrite, P, true}, {RoleManage, "", true},
-			{MemberManage, "", true}, {TokenManage, "", true}, {ProjectDelete, "", true},
-			{Deploy, "", true}, // all-scopes grant matches an unscoped query
-		},
-		TemplateDeveloper: {
-			{ProjectRead, "", true}, {ProjectCreate, "", true}, {ProjectUpdate, "", true},
-			{ProjectDelete, "", false},
-			{BuildRead, "", true}, {BuildCancel, "", true}, {BuildApprove, "", true},
-			{Deploy, V, true}, {Deploy, P, false}, {Deploy, "", false},
-			{Rollback, V, true}, {Rollback, P, false},
-			{Promote, "", false}, {ReleasePin, "", false},
-			{EnvRead, P, true}, {EnvRead, V, true},
-			{EnvWrite, V, true}, {EnvWrite, P, false},
-			{SecretReveal, V, true}, {SecretReveal, P, false},
-			{EnvironmentWake, V, true}, {EnvironmentWake, P, false},
-			{EnvironmentShare, V, true}, {EnvironmentShare, P, false},
-			{DomainManage, "", false},
-			{JobRead, "", true}, {JobRun, "", true}, {JobManage, "", false},
-			{MemberRead, "", true}, {MemberManage, "", false}, {RoleManage, "", false},
-			{TokenManage, "", false}, {EventRead, "", true},
-		},
-		TemplateViewer: {
-			{ProjectRead, "", true}, {BuildRead, "", true}, {EnvRead, P, true}, {EnvRead, V, true},
-			{JobRead, "", true}, {MemberRead, "", true}, {EventRead, "", true},
-			{SecretReveal, V, false}, {SecretReveal, P, false}, {Deploy, V, false},
-			{ProjectCreate, "", false}, {BuildCancel, "", false}, {JobRun, "", false},
-			{EnvWrite, V, false},
-		},
+	names := map[Template]string{TemplateOwner: "Owner", TemplateDeveloper: "Developer", TemplateViewer: "Viewer"}
+	if !slices.Equal(Templates(), []Template{TemplateOwner, TemplateDeveloper, TemplateViewer}) {
+		t.Errorf("Templates = %v", Templates())
 	}
-	for tpl, cs := range cases {
+	for tpl, ps := range want {
 		r := mustTemplate(t, tpl)
+		if !slices.Equal(r.Permissions, ps) || r.Name != names[tpl] || r.Template != tpl {
+			t.Errorf("%s = %+v, want %v", tpl, r, ps)
+		}
 		if err := ValidateRole(r); err != nil {
 			t.Errorf("%s: %v", tpl, err)
 		}
-		for _, c := range cs {
-			if got := Allow(r, c.p, c.s); got != c.want {
-				t.Errorf("%s: Allow(%s, %q) = %v, want %v", tpl, c.p, c.s, got, c.want)
-			}
-		}
 	}
-	owner := mustTemplate(t, TemplateOwner)
-	if len(owner.Grants) != len(Catalogue()) {
-		t.Errorf("owner has %d grants, want every permission", len(owner.Grants))
+	if _, ok := TemplateRole(TemplateCustom); ok {
+		t.Error("custom is not a default template")
 	}
-	if _, ok := TemplateRole("admin"); ok {
-		t.Error("unknown template accepted")
-	}
-	if !CanAdminister(owner) || CanAdminister(mustTemplate(t, TemplateDeveloper)) {
-		t.Error("CanAdminister")
+	// A copy: editing it does not change the template.
+	r := mustTemplate(t, TemplateViewer)
+	r.Permissions[0] = RolesManage
+	if mustTemplate(t, TemplateViewer).Permissions[0] != View {
+		t.Error("TemplateRole shares its slice")
 	}
 }
 
-func TestAllowScopes(t *testing.T) {
-	r := Role{Name: "x", Grants: []Grant{
-		{Permission: Deploy, Scopes: []Scope{ScopeProduction}},
-		{Permission: Promote, Scopes: []Scope{ScopePreview}}, // ignored: unscoped
-		{Permission: EnvRead},
-	}}
+func TestForEnvironment(t *testing.T) {
 	cases := []struct {
-		p    Permission
-		s    Scope
-		want bool
+		a    Action
+		kind string
+		want Permission
 	}{
-		{Deploy, ScopeProduction, true},
-		{Deploy, ScopePreview, false},
-		{Deploy, "branch:feat", false},
-		{Promote, ScopeProduction, true},
-		{EnvRead, "branch:feat", true},
-		{Rollback, ScopeProduction, false},
+		{ActionDeploy, "production", DeployProduction},
+		{ActionDeploy, "preview", DeployPreview},
+		{ActionRollback, "production", RollbackProduction},
+		{ActionRollback, "preview", RollbackPreview},
+		{ActionSecrets, "production", SecretsProduction},
+		{ActionSecrets, "preview", SecretsPreview},
+		{ActionSecrets, "branch:feat/x", SecretsPreview}, // a preview permission covers branch vars
 	}
 	for _, c := range cases {
-		if got := Allow(r, c.p, c.s); got != c.want {
-			t.Errorf("Allow(%s, %q) = %v, want %v", c.p, c.s, got, c.want)
+		got, err := ForEnvironment(c.a, c.kind)
+		if err != nil || got != c.want {
+			t.Errorf("ForEnvironment(%s, %s) = %s, %v; want %s", c.a, c.kind, got, err, c.want)
 		}
 	}
-	if got := AllowedScopes(r, Deploy); len(got) != 1 || got[0] != ScopeProduction {
-		t.Errorf("AllowedScopes = %v", got)
+	for _, bad := range []string{"", "Production", "staging", "branch:"} {
+		if _, err := ForEnvironment(ActionDeploy, bad); !errors.Is(err, ErrUnknownEnvironment) {
+			t.Errorf("ForEnvironment(deploy, %q) err = %v", bad, err)
+		}
 	}
-	if got := AllowedScopes(r, EnvRead); len(got) != 2 {
-		t.Errorf("AllowedScopes = %v", got)
+	if _, err := ForEnvironment("promote", "production"); err == nil {
+		t.Error("promote is not split by environment")
 	}
 }
 
-func TestScopeOf(t *testing.T) {
-	for in, want := range map[string]Scope{
-		"production": ScopeProduction, "preview": ScopePreview, "branch:main": ScopePreview,
-	} {
-		if got := ScopeOfEnvVar(in); got != want {
-			t.Errorf("ScopeOfEnvVar(%q) = %s", in, got)
+func TestAllow(t *testing.T) {
+	dev := mustTemplate(t, TemplateDeveloper).Permissions
+	owner := mustTemplate(t, TemplateOwner).Permissions
+	cases := []struct {
+		name     string
+		perms    []Permission
+		projects []string
+		p        Permission
+		project  string
+		want     bool
+	}{
+		{"developer deploys a preview", dev, nil, DeployPreview, "prj_a", true},
+		{"developer cannot deploy production", dev, nil, DeployProduction, "prj_a", false},
+		{"developer cannot promote", dev, nil, Promote, "prj_a", false},
+		{"developer cannot write production vars", dev, nil, SecretsProduction, "prj_a", false},
+		{"developer creates projects", dev, nil, ProjectCreate, "", true},
+		{"developer cannot admin a project", dev, nil, ProjectAdmin, "prj_a", false},
+		{"owner manages roles", owner, nil, RolesManage, "", true},
+		{"unknown permission", []Permission{"deploy"}, nil, "deploy", "prj_a", false},
+		{"limited to a project: that project", owner, []string{"prj_a"}, DeployProduction, "prj_a", true},
+		{"limited to a project: another", owner, []string{"prj_a"}, DeployProduction, "prj_b", false},
+		{"limited: team view", owner, []string{"prj_a"}, View, "", true},
+		{"limited: no team-level manage", owner, []string{"prj_a"}, MembersManage, "", false},
+		{"limited: no project create", owner, []string{"prj_a"}, ProjectCreate, "", false},
+	}
+	for _, c := range cases {
+		if got := Allow(c.perms, c.projects, c.p, c.project); got != c.want {
+			t.Errorf("%s: Allow = %v, want %v", c.name, got, c.want)
 		}
 	}
-	if ScopeOfEnvironmentKind("production") != ScopeProduction || ScopeOfEnvironmentKind("preview") != ScopePreview {
-		t.Error("ScopeOfEnvironmentKind")
+}
+
+func TestCanGrant(t *testing.T) {
+	dev := mustTemplate(t, TemplateDeveloper).Permissions
+	owner := mustTemplate(t, TemplateOwner).Permissions
+	if err := CanGrant(owner, dev); err != nil {
+		t.Errorf("owner grants developer: %v", err)
+	}
+	if err := CanGrant(dev, []Permission{View, DeployPreview}); err != nil {
+		t.Errorf("subset: %v", err)
+	}
+	err := CanGrant(dev, []Permission{DeployProduction, View, RolesManage, DeployProduction})
+	if !errors.Is(err, ErrEscalation) || !strings.Contains(err.Error(), "deploy:production, roles:manage") {
+		t.Errorf("escalation err = %v", err)
+	}
+	if CanGrant(nil, nil) != nil {
+		t.Error("granting nothing is fine")
+	}
+}
+
+func roles(t *testing.T) map[string]Role {
+	o, d, v := mustTemplate(t, TemplateOwner), mustTemplate(t, TemplateDeveloper), mustTemplate(t, TemplateViewer)
+	o.ID, d.ID, v.ID = "rol_owner", "rol_dev", "rol_viewer"
+	return map[string]Role{o.ID: o, d.ID: d, v.ID: v}
+}
+
+func TestValidateMembers(t *testing.T) {
+	rs := roles(t)
+	if err := ValidateMembers(rs, []Membership{{RoleID: "rol_dev"}, {RoleID: "rol_owner"}}); err != nil {
+		t.Error(err)
+	}
+	for name, ms := range map[string][]Membership{
+		"last one removed":     {{RoleID: "rol_dev"}, {RoleID: "rol_viewer"}},
+		"no members":           nil,
+		"owner limited to one": {{RoleID: "rol_owner", ProjectIDs: []string{"prj_a"}}},
+		"unknown role":         {{RoleID: "rol_gone"}},
+	} {
+		if err := ValidateMembers(rs, ms); !errors.Is(err, ErrLastRoleManager) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
 func TestValidateRole(t *testing.T) {
+	ok := Role{Name: "Release manager", Template: TemplateCustom,
+		Permissions: []Permission{View, DeployProduction, RollbackProduction}}
+	if err := ValidateRole(ok); err != nil {
+		t.Fatal(err)
+	}
 	bad := map[string]Role{
-		"no name":          {Name: " "},
-		"unknown perm":     {Name: "x", Grants: []Grant{{Permission: "deploy.all"}}},
-		"duplicate":        {Name: "x", Grants: []Grant{{Permission: Deploy}, {Permission: Deploy}}},
-		"scope unscoped":   {Name: "x", Grants: []Grant{{Permission: Promote, Scopes: []Scope{ScopeProduction}}}},
-		"unknown scope":    {Name: "x", Grants: []Grant{{Permission: Deploy, Scopes: []Scope{"staging"}}}},
-		"scope twice":      {Name: "x", Grants: []Grant{{Permission: Deploy, Scopes: []Scope{ScopePreview, ScopePreview}}}},
+		"no name":          {Template: TemplateCustom},
+		"long name":        {Name: strings.Repeat("x", 101), Template: TemplateCustom},
+		"no template":      {Name: "x"},
 		"unknown template": {Name: "x", Template: "admin"},
+		"unknown perm":     {Name: "x", Template: TemplateCustom, Permissions: []Permission{"deploy"}},
+		"twice":            {Name: "x", Template: TemplateCustom, Permissions: []Permission{View, View}},
+		"reveal is no permission": {Name: "x", Template: TemplateCustom,
+			Permissions: []Permission{"secrets:reveal"}},
 	}
 	for name, r := range bad {
 		if err := ValidateRole(r); !errors.Is(err, ErrInvalidRole) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if err := ValidateRoleCreate(Role{Name: "Release manager", Grants: []Grant{{Permission: Promote}}}); err != nil {
-		t.Error(err)
-	}
-	if err := ValidateRoleCreate(Role{Name: "x", Template: TemplateOwner}); !errors.Is(err, ErrInvalidRole) {
-		t.Errorf("custom role with template: %v", err)
-	}
 }
 
-func without(r Role, p Permission) Role {
-	out := r
-	out.Grants = nil
-	for _, g := range r.Grants {
-		if g.Permission != p {
-			out.Grants = append(out.Grants, g)
-		}
+func TestValidateRoleCreate(t *testing.T) {
+	dev := mustTemplate(t, TemplateDeveloper).Permissions
+	owner := mustTemplate(t, TemplateOwner).Permissions
+	rm := Role{Name: "Release manager", Template: TemplateCustom,
+		Permissions: []Permission{View, DeployProduction, RollbackProduction}}
+	if err := ValidateRoleCreate(owner, rm); err != nil {
+		t.Error(err)
 	}
-	return out
+	if err := ValidateRoleCreate(dev, rm); !errors.Is(err, ErrEscalation) {
+		t.Errorf("developer creating a production role: %v", err)
+	}
+	rm.Template = TemplateOwner
+	if err := ValidateRoleCreate(owner, rm); !errors.Is(err, ErrInvalidRole) {
+		t.Errorf("new role claiming a template: %v", err)
+	}
 }
 
 func TestValidateRoleEdit(t *testing.T) {
-	owner := mustTemplate(t, TemplateOwner)
-	dev := mustTemplate(t, TemplateDeveloper)
+	rs := roles(t)
+	owner := rs["rol_owner"].Permissions
+	members := []Membership{{RoleID: "rol_owner"}, {RoleID: "rol_dev"}}
 
-	// Owners may take deploy away from the owner role, and give developers
-	// production deploy.
-	if err := ValidateRoleEdit(owner, without(owner, Deploy)); err != nil {
-		t.Error(err)
+	// An owner adds production deploy to Developer.
+	dev := rs["rol_dev"]
+	after := dev
+	after.Permissions = append(slices.Clone(dev.Permissions), DeployProduction)
+	if err := ValidateRoleEdit(owner, dev, after, rs, members); err != nil {
+		t.Errorf("owner edits developer: %v", err)
 	}
-	devProd := dev
-	devProd.Grants = append(without(dev, Deploy).Grants, Grant{Permission: Deploy})
-	if err := ValidateRoleEdit(dev, devProd); err != nil {
-		t.Error(err)
+	// Someone holding only roles:manage and view cannot add what they lack,
+	// but can remove it.
+	limited := []Permission{View, RolesManage}
+	if err := ValidateRoleEdit(limited, dev, after, rs, members); !errors.Is(err, ErrEscalation) {
+		t.Errorf("escalation: %v", err)
 	}
-	// Developer may lose anything, even become empty.
-	if err := ValidateRoleEdit(dev, Role{Name: "Developer", Template: TemplateDeveloper}); err != nil {
-		t.Error(err)
+	removed := dev
+	removed.Permissions = []Permission{View}
+	if err := ValidateRoleEdit(limited, dev, removed, rs, members); err != nil {
+		t.Errorf("removing: %v", err)
 	}
-
-	for _, p := range LockoutPermissions {
-		if err := ValidateRoleEdit(owner, without(owner, p)); !errors.Is(err, ErrOwnerRoleLocked) {
-			t.Errorf("owner without %s: %v", p, err)
-		}
+	// The default templates can be edited, owner included, as long as
+	// someone keeps roles:manage.
+	o := rs["rol_owner"]
+	noManage := o
+	noManage.Permissions = slices.DeleteFunc(slices.Clone(o.Permissions), func(p Permission) bool { return p == RolesManage })
+	if err := ValidateRoleEdit(owner, o, noManage, rs, members); !errors.Is(err, ErrLastRoleManager) {
+		t.Errorf("last roles:manage: %v", err)
 	}
-	renamed := owner
-	renamed.Template = ""
-	if err := ValidateRoleEdit(owner, renamed); !errors.Is(err, ErrInvalidRole) {
-		t.Errorf("template dropped: %v", err)
+	rs2 := roles(t)
+	custom := Role{ID: "rol_admin", Name: "Admins", Template: TemplateCustom, Permissions: []Permission{View, RolesManage}}
+	rs2[custom.ID] = custom
+	if err := ValidateRoleEdit(owner, o, noManage, rs2, append(members, Membership{RoleID: custom.ID})); err != nil {
+		t.Errorf("another member keeps roles:manage: %v", err)
 	}
-	bad := owner
-	bad.Name = ""
-	if err := ValidateRoleEdit(owner, bad); !errors.Is(err, ErrInvalidRole) {
-		t.Errorf("invalid after: %v", err)
+	renamed := o
+	renamed.Template = TemplateCustom
+	if err := ValidateRoleEdit(owner, o, renamed, rs, members); !errors.Is(err, ErrInvalidRole) {
+		t.Errorf("template change: %v", err)
 	}
 }
 
 func TestValidateRoleDelete(t *testing.T) {
-	custom := Role{ID: "rol_x", Name: "Release manager"}
-	cases := []struct {
-		name    string
-		r       Role
-		holders int
-		want    error
-	}{
-		{"owner", mustTemplate(t, TemplateOwner), 0, ErrOwnerRoleLocked},
-		{"developer", mustTemplate(t, TemplateDeveloper), 0, ErrBuiltInRole},
-		{"viewer", mustTemplate(t, TemplateViewer), 0, ErrBuiltInRole},
-		{"custom in use", custom, 2, ErrRoleInUse},
-		{"custom unused", custom, 0, nil},
+	if err := ValidateRoleDelete(0); err != nil {
+		t.Error(err)
 	}
-	for _, c := range cases {
-		if err := ValidateRoleDelete(c.r, c.holders); !errors.Is(err, c.want) {
-			t.Errorf("%s: %v, want %v", c.name, err, c.want)
-		}
+	if err := ValidateRoleDelete(2); !errors.Is(err, ErrRoleInUse) {
+		t.Error(err)
 	}
 }
 
-func TestValidateMembers(t *testing.T) {
-	owner := mustTemplate(t, TemplateOwner)
-	dev := mustTemplate(t, TemplateDeveloper)
-	admin := Role{Name: "Admin", Grants: []Grant{{Permission: RoleManage}, {Permission: MemberManage}}}
-	half := Role{Name: "Half", Grants: []Grant{{Permission: RoleManage}}}
-	roles := map[string]Role{"o": owner, "d": dev, "a": admin, "h": half}
-	cases := []struct {
-		members []string
-		ok      bool
-	}{
-		{[]string{"o", "d"}, true},
-		{[]string{"d", "a"}, true},
-		{[]string{"d", "h"}, false},
-		{[]string{"d", "missing"}, false},
-		{nil, false},
+func TestParseRejects(t *testing.T) {
+	head := "version: 1\ntemplates:\n  - {name: owner, displayName: O, permissions: []}\n  - {name: developer, displayName: D, permissions: []}\n  - {name: viewer, displayName: V, permissions: []}\npermissions:\n"
+	bad := map[string]string{
+		"half a family":   head + "  - {name: deploy:preview, description: x, environment: preview}\n",
+		"bad env name":    head + "  - {name: deploy, description: x, environment: preview}\n",
+		"repeated":        head + "  - {name: view, description: x, environment: none}\n  - {name: view, description: x, environment: none}\n",
+		"unknown env":     head + "  - {name: view, description: x, environment: staging}\n",
+		"unknown field":   head + "  - {name: view, description: x, environment: none, scoped: true}\n",
+		"template perm":   "version: 1\npermissions: []\ntemplates:\n  - {name: owner, displayName: O, permissions: [view]}\n",
+		"missing tpl":     "version: 1\npermissions: []\ntemplates: []\n",
+		"unknown version": "version: 2\npermissions: []\ntemplates: []\n",
 	}
-	for _, c := range cases {
-		err := ValidateMembers(roles, c.members)
-		if (err == nil) != c.ok || (err != nil && !errors.Is(err, ErrLastAdmin)) {
-			t.Errorf("%v: %v", c.members, err)
+	for name, doc := range bad {
+		if _, err := parse([]byte(doc)); err == nil {
+			t.Errorf("%s: accepted", name)
 		}
+	}
+	if _, err := parse([]byte(head + "  - {name: view, description: x, environment: none}\n")); err != nil {
+		t.Errorf("minimal file: %v", err)
 	}
 }

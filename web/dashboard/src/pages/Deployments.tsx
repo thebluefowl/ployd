@@ -44,7 +44,7 @@ export function Deployments() {
   });
 
   const current = releases.data?.items.find((r) => r.current);
-  const canDeploy = can("deploy", "production");
+  const canDeploy = can("deploy:production");
 
   return (
     <div className="stack">
@@ -142,7 +142,7 @@ export function Deployments() {
                         Visit
                       </a>
                     )}
-                    {!r.current && can("rollback", "production") && (
+                    {!r.current && can("rollback:production") && (
                       <button className="btn btn-small" onClick={() => setRollbackTo(r)}>
                         Roll back to this
                       </button>

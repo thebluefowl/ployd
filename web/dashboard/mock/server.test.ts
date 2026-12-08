@@ -179,7 +179,7 @@ describe("mock API", () => {
     expect((await api<{ autoDeployPaused: boolean }>("PUT", `/projects/${p.id}/auto-deploy`, { paused: false })).data.autoDeployPaused).toBe(false);
   });
 
-  it("keeps env var values out of lists and reveals on request", async () => {
+  it("keeps env var values out of lists and shows only browser values", async () => {
     const p = [...store.projects.values()][0];
     const { status, data: v } = await api<{ id: string; reachesBrowser: boolean; value?: string }>("POST", `/projects/${p.id}/env-vars`, {
       key: "VITE_X",
@@ -194,7 +194,9 @@ describe("mock API", () => {
     expect(list.items.map((i) => i.key)).toEqual(["PUBLIC_FEATURE_FLAGS", "VITE_X"]);
     expect(list.items.every((i) => i.value === undefined)).toBe(true);
     expect(list.missing).toEqual(["STRIPE_PUBLISHABLE_KEY"]);
-    expect((await api<{ value: string }>("GET", `/env-vars/${v.id}?reveal=true`)).data.value).toBe("secret");
+    expect((await api<{ value: string }>("GET", `/env-vars/${v.id}`)).data.value).toBe("secret");
+    const { data: runtime } = await api<{ id: string }>("POST", `/projects/${p.id}/env-vars`, { key: "DB_PASSWORD", value: "hunter2", kind: "runtime", scope: "production" });
+    expect((await api<{ value?: string }>("GET", `/env-vars/${runtime.id}?reveal=true`)).data.value).toBeUndefined();
     const dup = await api("POST", `/projects/${p.id}/env-vars`, { key: "VITE_X", value: "x", kind: "build", scope: "preview" });
     expect(dup.status).toBe(409);
     const imp = await api<{ created: string[]; skipped: string[] }>("POST", `/projects/${p.id}/env-vars/import`, { dotenv: "# c\nVITE_X=1\nNEW=\"two\"\n", scope: "preview", kind: "runtime", overwrite: false });

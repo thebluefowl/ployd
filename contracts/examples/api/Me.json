@@ -1,0 +1,35 @@
+{
+  "user": {
+    "id": "usr_01jf3v8k2m4n6p8r0s2t4v6x8z",
+    "name": "Ada Lovelace",
+    "email": "ada@example.com",
+    "githubLogin": "ada"
+  },
+  "platformAdmin": false,
+  "memberships": [
+    {
+      "team": {
+        "id": "team_01jf3v8k2m4n6p8r0s2t4v6x8z",
+        "slug": "acme",
+        "name": "Acme",
+        "namespace": "ployd-t-acme"
+      },
+      "roleId": "rol_01jf3v8q2m4n6p8r0s2t4v6x8z",
+      "roleName": "Developer",
+      "projectIds": [],
+      "permissions": ["view", "deploy:preview", "rollback:preview", "secrets:preview", "jobs:run", "jobs:edit", "workflows:edit", "project:create"]
+    },
+    {
+      "team": {
+        "id": "team_01jf3v9k2m4n6p8r0s2t4v6x8z",
+        "slug": "client",
+        "name": "Client work",
+        "namespace": "ployd-t-client"
+      },
+      "roleId": "rol_01jf3v9q2m4n6p8r0s2t4v6x8z",
+      "roleName": "Release manager",
+      "projectIds": ["prj_01jf3v9z2m4n6p8r0s2t4v6x8z"],
+      "permissions": ["view", "deploy:production", "rollback:production"]
+    }
+  ]
+}

@@ -121,51 +121,66 @@ func TestRepositories(t *testing.T) {
 	same(t, "team list", must(teams, err), []db.Team{team})
 	other := must(s.Teams.Create(ctx, db.Team{Slug: "other", Name: "Other"}))
 
-	grants := []db.Grant{{Permission: "deploy", Scopes: []string{"preview"}}, {Permission: "project.read", Scopes: []string{}}}
-	owner := must(s.Roles.Create(ctx, db.Role{TeamID: team.ID, Name: "Owner", BuiltinKey: ptr("owner"),
-		Grants: []db.Grant{{Permission: "role.manage"}, {Permission: "member.manage"}}}))
-	dev := must(s.Roles.Create(ctx, db.Role{TeamID: team.ID, Name: "Developer", BuiltinKey: ptr("developer"), Grants: grants}))
-	custom := must(s.Roles.Create(ctx, db.Role{TeamID: team.ID, Name: "Releaser", Grants: grants}))
-	otherRole := must(s.Roles.Create(ctx, db.Role{TeamID: other.ID, Name: "Owner", BuiltinKey: ptr("owner")}))
+	devPerms := []string{"view", "deploy:preview", "rollback:preview"}
+	owner := must(s.Roles.Create(ctx, db.Role{TeamID: team.ID, Name: "Owner", Template: "owner",
+		Permissions: []string{"view", "roles:manage", "members:manage"}}))
+	dev := must(s.Roles.Create(ctx, db.Role{TeamID: team.ID, Name: "Developer", Template: "developer", Permissions: devPerms}))
+	custom := must(s.Roles.Create(ctx, db.Role{TeamID: team.ID, Name: "Releaser", Permissions: devPerms}))
+	otherRole := must(s.Roles.Create(ctx, db.Role{TeamID: other.ID, Name: "Owner", Template: "owner"}))
 	same(t, "role", must(s.Roles.Get(ctx, dev.ID)), dev)
-	same(t, "role grants", dev.Grants, grants)
-	same(t, "builtin role", must(s.Roles.GetBuiltin(ctx, team.ID, "owner")), owner)
-	if owner.Grants[0].Scopes == nil {
-		t.Fatal("nil scopes not normalised to empty")
+	same(t, "role permissions", dev.Permissions, devPerms)
+	same(t, "custom by default", custom.Template, db.TemplateCustom)
+	same(t, "role by template", must(s.Roles.GetByTemplate(ctx, team.ID, "owner")), owner)
+	if otherRole.Permissions == nil {
+		t.Fatal("nil permissions not normalised to empty")
 	}
-	custom.Grants = append(custom.Grants, db.Grant{Permission: "deploy", Scopes: []string{"production"}})
+	if _, err := s.Roles.GetByTemplate(ctx, team.ID, db.TemplateCustom); !errors.Is(err, db.ErrNotFound) {
+		t.Fatalf("custom is not a template: %v", err)
+	}
+	custom.Permissions = append(custom.Permissions, "deploy:production")
 	custom = must(s.Roles.Update(ctx, custom))
 	same(t, "role updated", must(s.Roles.Get(ctx, custom.ID)), custom)
-	same(t, "roles of team", must(s.Roles.ListByTeam(ctx, team.ID)), []db.Role{dev, owner, custom})
+	same(t, "roles of team", must(s.Roles.ListByTeam(ctx, team.ID)), []db.Role{owner, dev, custom})
 	if _, err := s.Roles.Create(ctx, db.Role{TeamID: team.ID, Name: "Developer"}); !errors.Is(err, db.ErrConflict) {
 		t.Fatalf("duplicate role name: %v", err)
 	}
+	if _, err := s.Roles.Create(ctx, db.Role{TeamID: team.ID, Name: "Owner 2", Template: "owner"}); !errors.Is(err, db.ErrConflict) {
+		t.Fatalf("second owner template role: %v", err)
+	}
+	if _, err := s.Roles.Create(ctx, db.Role{TeamID: team.ID, Name: "Admin", Template: "admin"}); err == nil {
+		t.Fatal("unknown template accepted")
+	}
 
-	m := must(s.Memberships.Add(ctx, user.ID, team.ID, owner.ID))
+	m := must(s.Memberships.Add(ctx, user.ID, team.ID, owner.ID, nil))
 	same(t, "membership", must(s.Memberships.Get(ctx, user.ID, team.ID)), m)
-	if _, err := s.Memberships.Add(ctx, user.ID, team.ID, dev.ID); !errors.Is(err, db.ErrConflict) {
+	same(t, "all projects", m.ProjectIDs, []string{})
+	if _, err := s.Memberships.Add(ctx, user.ID, team.ID, dev.ID, nil); !errors.Is(err, db.ErrConflict) {
 		t.Fatalf("second role in one team: %v", err)
 	}
-	if _, err := s.Memberships.Add(ctx, user.ID, other.ID, owner.ID); !errors.Is(err, db.ErrReferenced) {
+	if _, err := s.Memberships.Add(ctx, user.ID, other.ID, owner.ID, nil); !errors.Is(err, db.ErrReferenced) {
 		t.Fatalf("role of another team: %v", err)
 	}
-	must(s.Memberships.Add(ctx, user.ID, other.ID, otherRole.ID))
+	must(s.Memberships.Add(ctx, user.ID, other.ID, otherRole.ID, []string{"prj_01jf3v8k2m4n6p8r0s2t4v6x8z"}))
 	member := must(s.Memberships.GetMember(ctx, user.ID, team.ID))
 	same(t, "member user", member.User, user)
 	same(t, "member role", member.Role, owner)
+	same(t, "member projects", member.ProjectIDs, []string{})
+	same(t, "limited member", must(s.Memberships.GetMember(ctx, user.ID, other.ID)).ProjectIDs, []string{"prj_01jf3v8k2m4n6p8r0s2t4v6x8z"})
 	same(t, "members", len(must(s.Memberships.ListByTeam(ctx, team.ID))), 1)
 	same(t, "memberships of user", len(must(s.Memberships.ListByUser(ctx, user.ID))), 2)
 	same(t, "teams of user", len(must(s.Teams.ListForUser(ctx, user.ID))), 2)
-	m = must(s.Memberships.SetRole(ctx, user.ID, team.ID, custom.ID))
+	m = must(s.Memberships.SetRole(ctx, user.ID, team.ID, custom.ID, []string{"prj_a"}))
 	same(t, "role changed", m.RoleID, custom.ID)
+	same(t, "projects changed", m.ProjectIDs, []string{"prj_a"})
 	same(t, "count by role", must(s.Memberships.CountByRole(ctx, custom.ID)), 1)
 	if err := s.Roles.Delete(ctx, custom.ID); !errors.Is(err, db.ErrReferenced) {
 		t.Fatalf("delete role in use: %v", err)
 	}
-	if err := s.Roles.Delete(ctx, owner.ID); !errors.Is(err, db.ErrNotFound) {
-		t.Fatalf("delete builtin role: %v", err)
-	}
-	must(s.Memberships.SetRole(ctx, user.ID, team.ID, owner.ID))
+	must(s.Memberships.SetRole(ctx, user.ID, team.ID, owner.ID, nil))
+	// A default-template role nobody holds may be deleted (only the
+	// roles:manage guard and no-escalation are rules, in internal/authz).
+	spare := must(s.Roles.Create(ctx, db.Role{TeamID: team.ID, Name: "Viewer", Template: "viewer", Permissions: []string{"view"}}))
+	check(t, s.Roles.Delete(ctx, spare.ID))
 
 	hash := sha256.Sum256([]byte("pld_secret"))
 	tok := must(s.Tokens.Create(ctx, db.APIToken{TeamID: team.ID, Name: "ci", Prefix: "pld_se", Hash: hash[:],
@@ -501,7 +516,7 @@ func TestAuditIsAppendOnly(t *testing.T) {
 	teamID := db.NewID("team")
 	a := must(s.Audit.Append(ctx, db.AuditEvent{ActorType: "user", ActorID: ptr("usr_x"), TeamID: &teamID,
 		Action: "deploy", TargetType: "environment", TargetID: "env_x", Details: map[string]any{"scope": "production"}}))
-	b := must(s.Audit.Append(ctx, db.AuditEvent{ActorType: "platform_admin", ActorID: ptr("root"), TeamID: &teamID, Action: "secret.reveal"}))
+	b := must(s.Audit.Append(ctx, db.AuditEvent{ActorType: "platform_admin", ActorID: ptr("root"), TeamID: &teamID, Action: "env_var.break_glass"}))
 	same(t, "audit list", must(s.Audit.ListByTeam(ctx, teamID, 0, 10)), []db.AuditEvent{b, a})
 	same(t, "audit before", must(s.Audit.ListByTeam(ctx, teamID, b.ID, 10)), []db.AuditEvent{a})
 	for _, q := range []string{`UPDATE audit_events SET action = 'x'`, `DELETE FROM audit_events`, `TRUNCATE audit_events`} {

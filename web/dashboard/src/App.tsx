@@ -14,7 +14,7 @@ import { NewProject } from "./pages/NewProject.tsx";
 import { ProjectLayout } from "./pages/ProjectLayout.tsx";
 import { Projects } from "./pages/Projects.tsx";
 import { Settings } from "./pages/Settings.tsx";
-import { grantsFor, PermissionsProvider } from "./permissions.tsx";
+import { PermissionsProvider, permissionsFor } from "./permissions.tsx";
 
 export function App() {
   return (
@@ -76,7 +76,7 @@ function Shell() {
   };
   return (
     <TeamContext.Provider value={{ me: data, teamId, setTeamId }}>
-      <PermissionsProvider grants={grantsFor(data, teamId)}>
+      <PermissionsProvider permissions={permissionsFor(data, teamId)}>
         <header className="topbar">
           <Link to="/" className="brand">
             Ployd

@@ -8,7 +8,7 @@ import { api, call, type EnvKind, type EnvVar, type Project } from "../api.ts";
 import { RadioGroup } from "../components/RadioGroup.tsx";
 import { Dialog, ErrorNote, Loading } from "../components/ui.tsx";
 import { ago, KIND_LABEL, scopeLabel } from "../format.ts";
-import { useCan } from "../permissions.tsx";
+import { envPermission, useCan } from "../permissions.tsx";
 import { useProjectContext } from "./ProjectLayout.tsx";
 
 const SCOPES = ["production", "preview"] as const;
@@ -47,7 +47,7 @@ export function EnvVars() {
     mutationFn: (v: EnvVar) => call<unknown>(api.DELETE("/env-vars/{envVar}", { params: { path: { envVar: v.id } } })),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["env-vars", p.id] }),
   });
-  const writable = can("env.write", scope);
+  const writable = can(envPermission("secrets", scope));
   const saved = (v: EnvVar) => {
     void qc.invalidateQueries({ queryKey: ["env-vars", p.id] });
     setNotice(v.kind === "build" ? `${v.key} saved. Build variables apply from the next build: redeploy to use it.` : `${v.key} saved. It applies from the next deploy.`);
@@ -117,11 +117,9 @@ export function EnvVars() {
 
 function EnvRow({ v, onEdit, onDelete }: { v: EnvVar; onEdit: () => void; onDelete: () => void }) {
   const can = useCan();
-  const [value, setValue] = useState<string | undefined>();
-  const reveal = useMutation({
-    mutationFn: () => call<EnvVar>(api.GET("/env-vars/{envVar}", { params: { path: { envVar: v.id }, query: { reveal: true } } })),
-    onSuccess: (r) => setValue(r.value ?? ""),
-  });
+  // Secret values are never shown: reading one is a break-glass action
+  // with a reason (Phase 2). Values that reach the browser are public.
+  const value = v.value;
   return (
     <tr data-key={v.key}>
       <td className="mono strong">{v.key}</td>
@@ -136,12 +134,7 @@ function EnvRow({ v, onEdit, onDelete }: { v: EnvVar; onEdit: () => void; onDele
       <td className="mono">{value !== undefined ? value : <span className="muted">••••••••</span>}</td>
       <td className="muted">{ago(v.updatedAt)}</td>
       <td className="actions">
-        {can("secret.reveal", v.scope) && value === undefined && (
-          <button className="btn btn-small" onClick={() => reveal.mutate()}>
-            Reveal
-          </button>
-        )}
-        {can("env.write", v.scope) && (
+        {can(envPermission("secrets", v.scope)) && (
           <>
             <button className="btn btn-small" onClick={onEdit}>
               Edit

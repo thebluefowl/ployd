@@ -8,10 +8,10 @@ package contracts
 
 import "embed"
 
-// FS holds the contract files: openapi.yaml, edge.proto and the JSON
-// schemas.
+// FS holds the contract files: openapi.yaml, edge.proto, permissions.yaml
+// and the JSON schemas.
 //
-//go:embed openapi.yaml edge.proto *.schema.json
+//go:embed openapi.yaml edge.proto permissions.yaml *.schema.json
 var FS embed.FS
 
 // Schema file names in FS.
@@ -21,4 +21,8 @@ const (
 	EventsSchema   = "events.schema.json"
 	PloydSchema    = "ployd.schema.json"
 	OpenAPI        = "openapi.yaml"
+	// Permissions is the RBAC permission list and default role templates,
+	// validated by PermissionsSchema; internal/authz loads it.
+	Permissions       = "permissions.yaml"
+	PermissionsSchema = "permissions.schema.json"
 )

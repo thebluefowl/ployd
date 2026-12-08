@@ -5,18 +5,21 @@
 # meaning of what is here. See contracts/README.md for conventions and for
 # the x-ployd-* extensions:
 #   x-ployd-phase        roadmap phase the operation ships in (1 or 2)
-#   x-ployd-permission   the team permission the caller needs, from the
-#                        catalogue in internal/authz (GET /permissions), or
-#                        one of: public (no session; authenticated another
-#                        way), authenticated (any signed-in user, no team
-#                        permission), platform-admin (PloydConfig
-#                        spec.platformAdmins)
-#   x-ployd-scope        only on scoped permissions: where the scope comes
-#                        from. environment: the kind of the environment the
+#   x-ployd-permission   the team permission the caller needs, from
+#                        contracts/permissions.yaml (GET /permissions); or
+#                        "<family>:{env}" for an action split by environment
+#                        (deploy, rollback, secrets), resolved to
+#                        <family>:production or <family>:preview as
+#                        x-ployd-scope says; or one of: public (no session;
+#                        authenticated another way), authenticated (any
+#                        signed-in user, no team permission), platform-admin
+#                        (PloydConfig spec.platformAdmins), break-glass (an
+#                        audited action with a reason, never a permission)
+#   x-ployd-scope        only with "<family>:{env}": where {env} comes from.
+#                        environment: the kind of the environment the
 #                        operation targets or deploys to; env-var: the env
 #                        var's scope (production stays production, preview
-#                        and branch:<name> are preview); production: always
-#                        the production scope
+#                        and branch:<name> are preview)
 openapi: 3.0.3
 info:
   title: Ployd API
@@ -29,13 +32,17 @@ info:
     token.
 
     Access is role-based (decided 2026-12-08: RBAC controls who can
-    deploy). Each team has editable roles; a role grants permissions
-    from the catalogue (GET /permissions), the scoped ones per
-    environment scope (production, preview). Every operation names the
-    permission it needs in `x-ployd-permission`. Platform admins are
-    outside team roles: they call the install-level operations and have
-    implicit full access to every team for support, which is recorded in
-    the audit log.
+    deploy). A role is a named set of permissions on a team
+    (contracts/permissions.yaml, GET /permissions); the deploy-related
+    ones are split by environment (deploy:production, deploy:preview,
+    ...). A membership points at one role and may be limited to some of
+    the team's projects. Every operation names the one permission it
+    checks in `x-ployd-permission`. Nobody can grant a permission they do
+    not hold, and a team always keeps a member with roles:manage. Reading
+    a secret value is never a permission: it is a break-glass action with
+    a reason, audited. Platform admins are outside team roles: they call
+    the install-level operations and have implicit full access to every
+    team for support, which is recorded in the audit log.
   license:
     name: AGPL-3.0-only
     url: https://www.gnu.org/licenses/agpl-3.0.html
@@ -197,7 +204,7 @@ paths:
       tags: [teams]
       operationId: getTeam
       x-ployd-phase: 1
-      x-ployd-permission: member.read
+      x-ployd-permission: view
       responses:
         "200":
           description: OK
@@ -209,7 +216,7 @@ paths:
       tags: [teams]
       operationId: updateTeam
       x-ployd-phase: 2
-      x-ployd-permission: member.manage
+      x-ployd-permission: members:manage
       requestBody:
         required: true
         content:
@@ -240,7 +247,7 @@ paths:
       tags: [teams]
       operationId: listMembers
       x-ployd-phase: 1
-      x-ployd-permission: member.read
+      x-ployd-permission: view
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -261,14 +268,19 @@ paths:
     put:
       tags: [teams]
       operationId: setMember
-      summary: Add a user to the team or change their role
+      summary: Add a user to the team, or change their role or project list
       description: |
-        A user holds exactly one role in a team. The team must always keep
-        at least one member whose role grants both role.manage and
-        member.manage; a change that would leave none fails with
-        `last_owner`.
+        A user holds exactly one role in a team, optionally limited to
+        `projectIds` (absent or empty: every project of the team). Adding a
+        member needs members:manage; changing an existing member's role or
+        project list is assigning a role and needs roles:manage as well.
+        Nobody can grant a permission they do not hold: the role's
+        permissions must all be the caller's (else `forbidden`). The team
+        must always keep at least one member with roles:manage on the whole
+        team; a change that would leave none fails with `last_owner`.
+        Every change is written to the audit log.
       x-ployd-phase: 2
-      x-ployd-permission: member.manage
+      x-ployd-permission: members:manage
       requestBody:
         required: true
         content:
@@ -278,6 +290,10 @@ paths:
               required: [roleId]
               properties:
                 roleId: { type: string, description: "A role of this team." }
+                projectIds:
+                  type: array
+                  description: Limit the role to these projects of the team; absent or empty means every project.
+                  items: { type: string }
       responses:
         "200":
           description: OK
@@ -289,9 +305,9 @@ paths:
     delete:
       tags: [teams]
       operationId: removeMember
-      description: Fails with `last_owner` when no remaining member could manage roles and members.
+      description: Fails with `last_owner` when no remaining member holds roles:manage. Audited.
       x-ployd-phase: 2
-      x-ployd-permission: member.manage
+      x-ployd-permission: members:manage
       responses:
         "204": { description: "Removed" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -303,7 +319,7 @@ paths:
       tags: [roles]
       operationId: listPermissions
       summary: The permission catalogue
-      description: Every permission a role can grant, in a stable order (internal/authz is the source).
+      description: Every permission a role can grant, in the order of contracts/permissions.yaml (the source).
       x-ployd-phase: 1
       x-ployd-permission: authenticated
       responses:
@@ -318,9 +334,9 @@ paths:
     get:
       tags: [roles]
       operationId: listRoles
-      summary: The team's roles, built-in first
+      summary: The team's roles, the default templates first
       x-ployd-phase: 1
-      x-ployd-permission: member.read
+      x-ployd-permission: view
       responses:
         "200":
           description: OK
@@ -332,8 +348,11 @@ paths:
       tags: [roles]
       operationId: createRole
       summary: Create a custom role
-      x-ployd-phase: 1
-      x-ployd-permission: role.manage
+      description: |
+        Phase 2 (WP-18). The role's permissions must all be the caller's
+        (no escalation, else `forbidden`). Audited.
+      x-ployd-phase: 2
+      x-ployd-permission: roles:manage
       requestBody:
         required: true
         content:
@@ -356,7 +375,7 @@ paths:
       tags: [roles]
       operationId: getRole
       x-ployd-phase: 1
-      x-ployd-permission: member.read
+      x-ployd-permission: view
       responses:
         "200":
           description: OK
@@ -367,14 +386,14 @@ paths:
     patch:
       tags: [roles]
       operationId: updateRole
-      summary: Rename a role or replace its grants
+      summary: Rename a role or replace its permissions
       description: |
-        Any role can be edited, built-in ones included. The built-in owner
-        role must keep role.manage and member.manage (refused with
-        `role_locked`), and a change that would leave no member able to
-        manage roles and members fails with `last_owner`.
-      x-ployd-phase: 1
-      x-ployd-permission: role.manage
+        Phase 2 (WP-18). Any role can be edited, the default templates
+        included. Permissions it adds must be the caller's (no escalation,
+        else `forbidden`), and a change that would leave no member with
+        roles:manage fails with `last_owner`. Audited.
+      x-ployd-phase: 2
+      x-ployd-permission: roles:manage
       requestBody:
         required: true
         content:
@@ -394,11 +413,10 @@ paths:
       tags: [roles]
       operationId: deleteRole
       description: |
-        Custom roles only (built-in ones are refused with `role_locked`),
-        and only while no member or API token holds the role
-        (`role_in_use`).
-      x-ployd-phase: 1
-      x-ployd-permission: role.manage
+        Phase 2 (WP-18). Only while no member or API token holds the role
+        (`role_in_use`). Audited.
+      x-ployd-phase: 2
+      x-ployd-permission: roles:manage
       responses:
         "204": { description: "Deleted" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -439,7 +457,7 @@ paths:
       operationId: listGithubInstallations
       summary: GitHub App installations the caller can see
       x-ployd-phase: 1
-      x-ployd-permission: project.create
+      x-ployd-permission: project:create
       responses:
         "200":
           description: OK
@@ -463,7 +481,7 @@ paths:
       summary: Repositories of an installation that the caller can read on GitHub
       description: Filtered with the caller's own GitHub token, so a user only sees repos they can read.
       x-ployd-phase: 1
-      x-ployd-permission: project.create
+      x-ployd-permission: project:create
       parameters:
         - name: installation
           in: path
@@ -497,7 +515,7 @@ paths:
       tags: [projects]
       operationId: listProjects
       x-ployd-phase: 1
-      x-ployd-permission: project.read
+      x-ployd-permission: view
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -517,7 +535,7 @@ paths:
         covers it. Creates the production environment and starts the first
         build of the production branch.
       x-ployd-phase: 1
-      x-ployd-permission: project.create
+      x-ployd-permission: project:create
       requestBody:
         required: true
         content:
@@ -539,7 +557,7 @@ paths:
       tags: [projects]
       operationId: getProject
       x-ployd-phase: 1
-      x-ployd-permission: project.read
+      x-ployd-permission: view
       responses:
         "200":
           description: OK
@@ -555,7 +573,7 @@ paths:
         read-only here (listed in `Project.definedInRepo`); changing one is
         refused with `defined_in_repo`.
       x-ployd-phase: 1
-      x-ployd-permission: project.update
+      x-ployd-permission: project:admin
       requestBody:
         required: true
         content:
@@ -574,7 +592,7 @@ paths:
       tags: [projects]
       operationId: deleteProject
       x-ployd-phase: 1
-      x-ployd-permission: project.delete
+      x-ployd-permission: project:admin
       responses:
         "204": { description: "Deleted; its environments, releases and jobs go with it." }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -588,8 +606,7 @@ paths:
       summary: Pause or resume auto-deploy of the production branch
       description: Resuming does not deploy by itself; the next push to the production branch does.
       x-ployd-phase: 1
-      x-ployd-permission: deploy
-      x-ployd-scope: production
+      x-ployd-permission: deploy:production
       requestBody:
         required: true
         content:
@@ -617,10 +634,8 @@ paths:
       description: |
         Values are never returned by this list. `missing` names keys that
         `.env.example` at the production commit expects and no scope sets.
-        Only vars in scopes where the caller holds env.read are listed.
       x-ployd-phase: 1
-      x-ployd-permission: env.read
-      x-ployd-scope: env-var
+      x-ployd-permission: view
       parameters:
         - name: scope
           in: query
@@ -645,7 +660,7 @@ paths:
       operationId: createEnvVar
       description: Phase 1 accepts the production scope only; preview and branch scopes arrive in Phase 2.
       x-ployd-phase: 1
-      x-ployd-permission: env.write
+      x-ployd-permission: "secrets:{env}"
       x-ployd-scope: env-var
       requestBody:
         required: true
@@ -670,7 +685,7 @@ paths:
       summary: Bulk import from a .env file
       description: Existing keys in the scope are left alone unless `overwrite` is true. Returns the keys created and updated.
       x-ployd-phase: 1
-      x-ployd-permission: env.write
+      x-ployd-permission: "secrets:{env}"
       x-ployd-scope: env-var
       requestBody:
         required: true
@@ -708,17 +723,11 @@ paths:
       tags: [env-vars]
       operationId: getEnvVar
       description: |
-        With `reveal=true` the value is included and the read is written
-        to the audit log. Revealing a var whose value reaches the browser
-        (`reachesBrowser`) needs only env.read; any other var needs
-        secret.reveal in the var's scope as well.
+        The value is included only when the var reaches the browser
+        (`reachesBrowser`), since it is public anyway. Any other value is
+        read only through the break-glass `POST /env-vars/{envVar}/reveal`.
       x-ployd-phase: 1
-      x-ployd-permission: env.read
-      x-ployd-scope: env-var
-      parameters:
-        - name: reveal
-          in: query
-          schema: { type: boolean, default: false }
+      x-ployd-permission: view
       responses:
         "200":
           description: OK
@@ -731,7 +740,7 @@ paths:
       tags: [env-vars]
       operationId: updateEnvVar
       x-ployd-phase: 1
-      x-ployd-permission: env.write
+      x-ployd-permission: "secrets:{env}"
       x-ployd-scope: env-var
       requestBody:
         required: true
@@ -750,10 +759,45 @@ paths:
       tags: [env-vars]
       operationId: deleteEnvVar
       x-ployd-phase: 1
-      x-ployd-permission: env.write
+      x-ployd-permission: "secrets:{env}"
       x-ployd-scope: env-var
       responses:
         "204": { description: "Deleted" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /env-vars/{envVar}/reveal:
+    parameters:
+      - name: envVar
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [env-vars]
+      operationId: revealEnvVar
+      summary: Break-glass read of a secret value
+      description: |
+        Reading a secret value is not a permission (WP-18e). This action
+        needs a reason; it is written to the audit log and the members of
+        the team with roles:manage are notified. Platform admins may use
+        it; who else may is decided in WP-18.
+      x-ployd-phase: 2
+      x-ployd-permission: break-glass
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 10, maxLength: 1000 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvVar" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
@@ -766,7 +810,7 @@ paths:
       operationId: listBuilds
       summary: Builds of a project, newest first
       x-ployd-phase: 1
-      x-ployd-permission: build.read
+      x-ployd-permission: view
       parameters:
         - name: status
           in: query
@@ -789,10 +833,10 @@ paths:
       description: |
         Builds the head of `branch`, or `commitSha` on it. A build of the
         production branch deploys to production when it succeeds even while
-        auto-deploy is paused, because a person asked for it. The scope of
-        `deploy` is production for the production branch, else preview.
+        auto-deploy is paused, because a person asked for it. It needs
+        deploy:production for the production branch, else deploy:preview.
       x-ployd-phase: 1
-      x-ployd-permission: deploy
+      x-ployd-permission: "deploy:{env}"
       x-ployd-scope: environment
       requestBody:
         required: true
@@ -819,7 +863,7 @@ paths:
       tags: [builds]
       operationId: getBuild
       x-ployd-phase: 1
-      x-ployd-permission: build.read
+      x-ployd-permission: view
       responses:
         "200":
           description: OK
@@ -834,7 +878,8 @@ paths:
       tags: [builds]
       operationId: cancelBuild
       x-ployd-phase: 1
-      x-ployd-permission: build.cancel
+      x-ployd-permission: "deploy:{env}"
+      x-ployd-scope: environment
       responses:
         "200":
           description: OK
@@ -851,7 +896,7 @@ paths:
       summary: Approve and run a build from a fork PR
       description: Only builds in `awaiting_approval`. The build still gets no project secrets.
       x-ployd-phase: 2
-      x-ployd-permission: build.approve
+      x-ployd-permission: deploy:preview
       responses:
         "200":
           description: OK
@@ -872,7 +917,7 @@ paths:
         running build the stream stays open until the build ends. Send
         `Last-Event-ID` to resume after a disconnect.
       x-ployd-phase: 1
-      x-ployd-permission: build.read
+      x-ployd-permission: view
       parameters:
         - $ref: "#/components/parameters/LastEventId"
       responses:
@@ -891,7 +936,7 @@ paths:
       tags: [environments]
       operationId: listEnvironments
       x-ployd-phase: 1
-      x-ployd-permission: project.read
+      x-ployd-permission: view
       parameters:
         - name: kind
           in: query
@@ -911,7 +956,7 @@ paths:
       tags: [environments]
       operationId: getEnvironment
       x-ployd-phase: 1
-      x-ployd-permission: project.read
+      x-ployd-permission: view
       responses:
         "200":
           description: OK
@@ -924,8 +969,7 @@ paths:
       operationId: deleteEnvironment
       description: Previews only; deleting production is refused with `production_environment`.
       x-ployd-phase: 2
-      x-ployd-permission: deploy
-      x-ployd-scope: environment
+      x-ployd-permission: deploy:preview
       responses:
         "204": { description: "Deleted" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -938,8 +982,7 @@ paths:
       summary: Wake a sleeping server-app preview
       description: Subject to the preview cap; answers with the state it reached (running, waking or queued).
       x-ployd-phase: 2
-      x-ployd-permission: environment.wake
-      x-ployd-scope: environment
+      x-ployd-permission: view
       responses:
         "202":
           description: Accepted
@@ -954,7 +997,7 @@ paths:
       operationId: createShareLink
       summary: A signed, expiring link that opens a protected preview without signing in
       x-ployd-phase: 2
-      x-ployd-permission: environment.share
+      x-ployd-permission: "deploy:{env}"
       x-ployd-scope: environment
       requestBody:
         required: true
@@ -988,7 +1031,7 @@ paths:
       operationId: listReleases
       summary: Deployments of an environment, newest first
       x-ployd-phase: 1
-      x-ployd-permission: project.read
+      x-ployd-permission: view
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -1012,7 +1055,7 @@ paths:
         says whether they differ from the earlier release's snapshot. For
         production, auto-deploy is paused until someone resumes it.
       x-ployd-phase: 1
-      x-ployd-permission: rollback
+      x-ployd-permission: "rollback:{env}"
       x-ployd-scope: environment
       requestBody:
         required: true
@@ -1040,7 +1083,7 @@ paths:
       tags: [releases]
       operationId: getRelease
       x-ployd-phase: 1
-      x-ployd-permission: project.read
+      x-ployd-permission: view
       responses:
         "200":
           description: OK
@@ -1053,7 +1096,8 @@ paths:
       operationId: updateRelease
       summary: Pin or unpin a release (pinned releases are never garbage-collected)
       x-ployd-phase: 1
-      x-ployd-permission: release.pin
+      x-ployd-permission: "deploy:{env}"
+      x-ployd-scope: environment
       requestBody:
         required: true
         content:
@@ -1105,7 +1149,7 @@ paths:
       tags: [domains]
       operationId: listDomains
       x-ployd-phase: 2
-      x-ployd-permission: project.read
+      x-ployd-permission: view
       responses:
         "200":
           description: OK
@@ -1126,7 +1170,7 @@ paths:
         name, and with `hostname_reserved` for names under the main or
         preview domain or reserved labels.
       x-ployd-phase: 2
-      x-ployd-permission: domain.manage
+      x-ployd-permission: project:admin
       requestBody:
         required: true
         content:
@@ -1156,7 +1200,7 @@ paths:
       tags: [domains]
       operationId: getDomain
       x-ployd-phase: 2
-      x-ployd-permission: project.read
+      x-ployd-permission: view
       responses:
         "200":
           description: OK
@@ -1167,7 +1211,7 @@ paths:
       tags: [domains]
       operationId: deleteDomain
       x-ployd-phase: 2
-      x-ployd-permission: domain.manage
+      x-ployd-permission: project:admin
       responses:
         "204": { description: "Deleted" }
   /domains/{domain}/verify:
@@ -1181,7 +1225,7 @@ paths:
       operationId: verifyDomain
       summary: Check DNS now instead of waiting for the next poll
       x-ployd-phase: 2
-      x-ployd-permission: domain.manage
+      x-ployd-permission: project:admin
       responses:
         "200":
           description: OK
@@ -1197,7 +1241,7 @@ paths:
       tags: [jobs]
       operationId: listJobs
       x-ployd-phase: 1
-      x-ployd-permission: job.read
+      x-ployd-permission: view
       responses:
         "200":
           description: OK
@@ -1215,7 +1259,7 @@ paths:
       operationId: createJob
       description: Jobs defined in ployd.toml are created by deploys and cannot be created or edited here (`defined_in_repo`).
       x-ployd-phase: 1
-      x-ployd-permission: job.manage
+      x-ployd-permission: jobs:edit
       requestBody:
         required: true
         content:
@@ -1235,7 +1279,7 @@ paths:
       tags: [jobs]
       operationId: getJob
       x-ployd-phase: 1
-      x-ployd-permission: job.read
+      x-ployd-permission: view
       responses:
         "200":
           description: OK
@@ -1246,7 +1290,7 @@ paths:
       tags: [jobs]
       operationId: updateJob
       x-ployd-phase: 1
-      x-ployd-permission: job.manage
+      x-ployd-permission: jobs:edit
       requestBody:
         required: true
         content:
@@ -1263,7 +1307,7 @@ paths:
       tags: [jobs]
       operationId: deleteJob
       x-ployd-phase: 1
-      x-ployd-permission: job.manage
+      x-ployd-permission: jobs:edit
       responses:
         "204": { description: "Deleted" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -1274,7 +1318,7 @@ paths:
       tags: [jobs]
       operationId: listJobRuns
       x-ployd-phase: 1
-      x-ployd-permission: job.read
+      x-ployd-permission: view
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -1289,7 +1333,7 @@ paths:
       operationId: runJob
       summary: Run a job now
       x-ployd-phase: 1
-      x-ployd-permission: job.run
+      x-ployd-permission: jobs:run
       responses:
         "202":
           description: Started (or skipped if a run is in progress; see `status`).
@@ -1306,7 +1350,7 @@ paths:
       tags: [jobs]
       operationId: getJobRun
       x-ployd-phase: 1
-      x-ployd-permission: job.read
+      x-ployd-permission: view
       responses:
         "200":
           description: OK
@@ -1380,9 +1424,9 @@ paths:
       tags: [events]
       operationId: listEvents
       summary: Events the caller may see, newest first
-      description: Only events of teams where the caller holds event.read.
+      description: Only events of teams (and projects) the caller can view.
       x-ployd-phase: 1
-      x-ployd-permission: event.read
+      x-ployd-permission: view
       parameters:
         - { name: team, in: query, schema: { type: string } }
         - { name: project, in: query, schema: { type: string } }
@@ -1415,7 +1459,7 @@ paths:
         data is an Event (contracts/events.schema.json), `id` is the event
         ID. Same filters as GET /events. `Last-Event-ID` resumes.
       x-ployd-phase: 1
-      x-ployd-permission: event.read
+      x-ployd-permission: view
       parameters:
         - { name: team, in: query, schema: { type: string } }
         - { name: project, in: query, schema: { type: string } }
@@ -1504,7 +1548,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Forbidden:
-      description: Signed in, but the caller's role does not grant the operation's permission in its scope.
+      description: Signed in, but the caller's role does not grant the operation's permission (for this environment and project), or the request would grant a permission the caller does not hold.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -1534,7 +1578,7 @@ components:
                 Stable, snake_case. Known codes: bad_request, unauthorized,
                 forbidden, not_found, conflict, defined_in_repo,
                 repo_not_readable, hostname_taken, hostname_reserved,
-                last_owner, role_locked, role_in_use, team_not_empty,
+                last_owner, role_in_use, team_not_empty,
                 production_environment,
                 build_not_cancellable, build_not_awaiting_approval,
                 release_not_in_environment, preview_cap_reached,
@@ -1550,40 +1594,30 @@ components:
 
     PermissionName:
       type: string
-      description: A permission of the catalogue (internal/authz). Never renamed or reused.
-      enum: [project.read, project.create, project.update, project.delete, build.read, build.cancel, build.approve, deploy, rollback, promote, release.pin, env.read, env.write, secret.reveal, environment.wake, environment.share, domain.manage, job.read, job.manage, job.run, member.read, member.manage, role.manage, token.manage, event.read]
-    PermissionScope:
-      type: string
-      description: An environment scope. A var scoped to branch:<name> is in the preview scope.
-      enum: [production, preview]
+      description: A permission of contracts/permissions.yaml. Never renamed or reused.
+      enum: [view, "deploy:preview", "deploy:production", "rollback:preview", "rollback:production", promote, "secrets:preview", "secrets:production", "jobs:run", "jobs:edit", "workflows:edit", "project:create", "project:admin", "members:manage", "roles:manage"]
     Permission:
       type: object
-      required: [name, description, scoped]
+      required: [name, description, environment]
       properties:
         name: { $ref: "#/components/schemas/PermissionName" }
         description: { type: string }
-        scoped: { type: boolean, description: "Granted per scope; unscoped permissions ignore scopes." }
+        environment:
+          type: string
+          enum: [production, preview, none]
+          description: The environment kind the permission is for; a preview permission also covers env vars scoped to a branch.
     PermissionList:
       type: object
       required: [items]
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/Permission" } }
-    Grant:
-      type: object
-      required: [permission]
-      properties:
-        permission: { $ref: "#/components/schemas/PermissionName" }
-        scopes:
-          type: array
-          description: For a scoped permission, the scopes it is granted in; empty or absent means every scope. Must be absent or empty for an unscoped permission.
-          items: { $ref: "#/components/schemas/PermissionScope" }
     RoleTemplate:
       type: string
-      description: The built-in role a team is seeded with on creation.
-      enum: [owner, developer, viewer]
+      description: The default template a role was seeded from, or custom for a role a team made.
+      enum: [owner, developer, viewer, custom]
     Role:
       type: object
-      required: [id, teamId, name, grants, memberCount]
+      required: [id, teamId, name, template, permissions, memberCount]
       properties:
         id: { type: string, example: rol_01jf3v8q2m4n6p8r0s2t4v6x8z }
         teamId: { type: string }
@@ -1592,25 +1626,24 @@ components:
         template:
           allOf: [{ $ref: "#/components/schemas/RoleTemplate" }]
           readOnly: true
-          description: Set on the three built-in roles, absent on custom roles. Built-in roles cannot be deleted; the owner role always keeps role.manage and member.manage.
-        grants: { type: array, items: { $ref: "#/components/schemas/Grant" } }
+        permissions: { type: array, uniqueItems: true, items: { $ref: "#/components/schemas/PermissionName" } }
         memberCount: { type: integer, minimum: 0, readOnly: true }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     RoleCreate:
       type: object
-      required: [name, grants]
+      required: [name, permissions]
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
         description: { type: string, maxLength: 500 }
-        grants: { type: array, items: { $ref: "#/components/schemas/Grant" } }
+        permissions: { type: array, uniqueItems: true, items: { $ref: "#/components/schemas/PermissionName" } }
     RoleUpdate:
       type: object
-      description: Every field optional; `grants` replaces the role's grants.
+      description: Every field optional; `permissions` replaces the role's permissions.
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
         description: { type: string, maxLength: 500 }
-        grants: { type: array, items: { $ref: "#/components/schemas/Grant" } }
+        permissions: { type: array, uniqueItems: true, items: { $ref: "#/components/schemas/PermissionName" } }
     RoleList:
       type: object
       required: [items]
@@ -1637,16 +1670,21 @@ components:
           type: array
           items:
             type: object
-            required: [team, roleId, roleName, grants]
+            required: [team, roleId, roleName, projectIds, permissions]
             properties:
               team: { $ref: "#/components/schemas/Team" }
               roleId: { type: string }
               roleName: { type: string, readOnly: true }
-              grants:
+              projectIds:
+                type: array
+                readOnly: true
+                description: The projects the role is limited to; empty means every project of the team.
+                items: { type: string }
+              permissions:
                 type: array
                 readOnly: true
                 description: What the caller's role grants in this team, so clients can hide what it cannot do. The server checks every call regardless.
-                items: { $ref: "#/components/schemas/Grant" }
+                items: { $ref: "#/components/schemas/PermissionName" }
 
     InstallSettings:
       type: object
@@ -1722,11 +1760,15 @@ components:
         nextCursor: { type: string }
     Member:
       type: object
-      required: [user, roleId, roleName]
+      required: [user, roleId, roleName, projectIds]
       properties:
         user: { $ref: "#/components/schemas/User" }
         roleId: { type: string }
         roleName: { type: string, readOnly: true }
+        projectIds:
+          type: array
+          description: The projects the role is limited to; empty means every project of the team.
+          items: { type: string }
     MemberList:
       type: object
       required: [items]
@@ -1872,7 +1914,7 @@ components:
         key: { type: string, pattern: "^[A-Za-z_][A-Za-z0-9_]*$" }
         kind: { $ref: "#/components/schemas/EnvKind" }
         scope: { $ref: "#/components/schemas/EnvScope" }
-        value: { type: string, description: "Only with reveal=true." }
+        value: { type: string, description: "Only for a var that reaches the browser, or from the break-glass reveal." }
         reachesBrowser:
           type: boolean
           readOnly: true

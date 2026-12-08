@@ -448,105 +448,78 @@ func (e LogLineStream) Valid() bool {
 	}
 }
 
-// Defines values for PermissionName.
+// Defines values for PermissionEnvironment.
 const (
-	PermissionNameBuildApprove     PermissionName = "build.approve"
-	PermissionNameBuildCancel      PermissionName = "build.cancel"
-	PermissionNameBuildRead        PermissionName = "build.read"
-	PermissionNameDeploy           PermissionName = "deploy"
-	PermissionNameDomainManage     PermissionName = "domain.manage"
-	PermissionNameEnvRead          PermissionName = "env.read"
-	PermissionNameEnvWrite         PermissionName = "env.write"
-	PermissionNameEnvironmentShare PermissionName = "environment.share"
-	PermissionNameEnvironmentWake  PermissionName = "environment.wake"
-	PermissionNameEventRead        PermissionName = "event.read"
-	PermissionNameJobManage        PermissionName = "job.manage"
-	PermissionNameJobRead          PermissionName = "job.read"
-	PermissionNameJobRun           PermissionName = "job.run"
-	PermissionNameMemberManage     PermissionName = "member.manage"
-	PermissionNameMemberRead       PermissionName = "member.read"
-	PermissionNameProjectCreate    PermissionName = "project.create"
-	PermissionNameProjectDelete    PermissionName = "project.delete"
-	PermissionNameProjectRead      PermissionName = "project.read"
-	PermissionNameProjectUpdate    PermissionName = "project.update"
-	PermissionNamePromote          PermissionName = "promote"
-	PermissionNameReleasePin       PermissionName = "release.pin"
-	PermissionNameRoleManage       PermissionName = "role.manage"
-	PermissionNameRollback         PermissionName = "rollback"
-	PermissionNameSecretReveal     PermissionName = "secret.reveal"
-	PermissionNameTokenManage      PermissionName = "token.manage"
+	PermissionEnvironmentNone       PermissionEnvironment = "none"
+	PermissionEnvironmentPreview    PermissionEnvironment = "preview"
+	PermissionEnvironmentProduction PermissionEnvironment = "production"
 )
 
-// Valid indicates whether the value is a known member of the PermissionName enum.
-func (e PermissionName) Valid() bool {
+// Valid indicates whether the value is a known member of the PermissionEnvironment enum.
+func (e PermissionEnvironment) Valid() bool {
 	switch e {
-	case PermissionNameBuildApprove:
+	case PermissionEnvironmentNone:
 		return true
-	case PermissionNameBuildCancel:
+	case PermissionEnvironmentPreview:
 		return true
-	case PermissionNameBuildRead:
-		return true
-	case PermissionNameDeploy:
-		return true
-	case PermissionNameDomainManage:
-		return true
-	case PermissionNameEnvRead:
-		return true
-	case PermissionNameEnvWrite:
-		return true
-	case PermissionNameEnvironmentShare:
-		return true
-	case PermissionNameEnvironmentWake:
-		return true
-	case PermissionNameEventRead:
-		return true
-	case PermissionNameJobManage:
-		return true
-	case PermissionNameJobRead:
-		return true
-	case PermissionNameJobRun:
-		return true
-	case PermissionNameMemberManage:
-		return true
-	case PermissionNameMemberRead:
-		return true
-	case PermissionNameProjectCreate:
-		return true
-	case PermissionNameProjectDelete:
-		return true
-	case PermissionNameProjectRead:
-		return true
-	case PermissionNameProjectUpdate:
-		return true
-	case PermissionNamePromote:
-		return true
-	case PermissionNameReleasePin:
-		return true
-	case PermissionNameRoleManage:
-		return true
-	case PermissionNameRollback:
-		return true
-	case PermissionNameSecretReveal:
-		return true
-	case PermissionNameTokenManage:
+	case PermissionEnvironmentProduction:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for PermissionScope.
+// Defines values for PermissionName.
 const (
-	PermissionScopePreview    PermissionScope = "preview"
-	PermissionScopeProduction PermissionScope = "production"
+	PermissionNameDeployPreview      PermissionName = "deploy:preview"
+	PermissionNameDeployProduction   PermissionName = "deploy:production"
+	PermissionNameJobsEdit           PermissionName = "jobs:edit"
+	PermissionNameJobsRun            PermissionName = "jobs:run"
+	PermissionNameMembersManage      PermissionName = "members:manage"
+	PermissionNameProjectAdmin       PermissionName = "project:admin"
+	PermissionNameProjectCreate      PermissionName = "project:create"
+	PermissionNamePromote            PermissionName = "promote"
+	PermissionNameRolesManage        PermissionName = "roles:manage"
+	PermissionNameRollbackPreview    PermissionName = "rollback:preview"
+	PermissionNameRollbackProduction PermissionName = "rollback:production"
+	PermissionNameSecretsPreview     PermissionName = "secrets:preview"
+	PermissionNameSecretsProduction  PermissionName = "secrets:production"
+	PermissionNameView               PermissionName = "view"
+	PermissionNameWorkflowsEdit      PermissionName = "workflows:edit"
 )
 
-// Valid indicates whether the value is a known member of the PermissionScope enum.
-func (e PermissionScope) Valid() bool {
+// Valid indicates whether the value is a known member of the PermissionName enum.
+func (e PermissionName) Valid() bool {
 	switch e {
-	case PermissionScopePreview:
+	case PermissionNameDeployPreview:
 		return true
-	case PermissionScopeProduction:
+	case PermissionNameDeployProduction:
+		return true
+	case PermissionNameJobsEdit:
+		return true
+	case PermissionNameJobsRun:
+		return true
+	case PermissionNameMembersManage:
+		return true
+	case PermissionNameProjectAdmin:
+		return true
+	case PermissionNameProjectCreate:
+		return true
+	case PermissionNamePromote:
+		return true
+	case PermissionNameRolesManage:
+		return true
+	case PermissionNameRollbackPreview:
+		return true
+	case PermissionNameRollbackProduction:
+		return true
+	case PermissionNameSecretsPreview:
+		return true
+	case PermissionNameSecretsProduction:
+		return true
+	case PermissionNameView:
+		return true
+	case PermissionNameWorkflowsEdit:
 		return true
 	default:
 		return false
@@ -555,19 +528,19 @@ func (e PermissionScope) Valid() bool {
 
 // Defines values for PreviewMode.
 const (
-	Branch PreviewMode = "branch"
-	None   PreviewMode = "none"
-	Pr     PreviewMode = "pr"
+	PreviewModeBranch PreviewMode = "branch"
+	PreviewModeNone   PreviewMode = "none"
+	PreviewModePr     PreviewMode = "pr"
 )
 
 // Valid indicates whether the value is a known member of the PreviewMode enum.
 func (e PreviewMode) Valid() bool {
 	switch e {
-	case Branch:
+	case PreviewModeBranch:
 		return true
-	case None:
+	case PreviewModeNone:
 		return true
-	case Pr:
+	case PreviewModePr:
 		return true
 	default:
 		return false
@@ -597,6 +570,7 @@ func (e ReleaseSource) Valid() bool {
 
 // Defines values for RoleTemplate.
 const (
+	Custom    RoleTemplate = "custom"
 	Developer RoleTemplate = "developer"
 	Owner     RoleTemplate = "owner"
 	Viewer    RoleTemplate = "viewer"
@@ -605,6 +579,8 @@ const (
 // Valid indicates whether the value is a known member of the RoleTemplate enum.
 func (e RoleTemplate) Valid() bool {
 	switch e {
+	case Custom:
+		return true
 	case Developer:
 		return true
 	case Owner:
@@ -747,7 +723,7 @@ type EnvVar struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 	UpdatedBy *string   `json:"updatedBy,omitempty"`
 
-	// Value Only with reveal=true.
+	// Value Only for a var that reaches the browser, or from the break-glass reveal.
 	Value *string `json:"value,omitempty"`
 }
 
@@ -817,7 +793,7 @@ type Error struct {
 		// Code Stable, snake_case. Known codes: bad_request, unauthorized,
 		// forbidden, not_found, conflict, defined_in_repo,
 		// repo_not_readable, hostname_taken, hostname_reserved,
-		// last_owner, role_locked, role_in_use, team_not_empty,
+		// last_owner, role_in_use, team_not_empty,
 		// production_environment,
 		// build_not_cancellable, build_not_awaiting_approval,
 		// release_not_in_environment, preview_cap_reached,
@@ -871,15 +847,6 @@ type GithubRepository struct {
 	Name          string `json:"name"`
 	Owner         string `json:"owner"`
 	Private       bool   `json:"private"`
-}
-
-// Grant defines model for Grant.
-type Grant struct {
-	// Permission A permission of the catalogue (internal/authz). Never renamed or reused.
-	Permission PermissionName `json:"permission"`
-
-	// Scopes For a scoped permission, the scopes it is granted in; empty or absent means every scope. Must be absent or empty for an unscoped permission.
-	Scopes *[]PermissionScope `json:"scopes,omitempty"`
 }
 
 // Hostname defines model for Hostname.
@@ -1067,11 +1034,14 @@ type LogStreamEvent1 struct {
 // Me defines model for Me.
 type Me struct {
 	Memberships []struct {
-		// Grants What the caller's role grants in this team, so clients can hide what it cannot do. The server checks every call regardless.
-		Grants   *[]Grant `json:"grants,omitempty"`
-		RoleId   string   `json:"roleId"`
-		RoleName *string  `json:"roleName,omitempty"`
-		Team     Team     `json:"team"`
+		// Permissions What the caller's role grants in this team, so clients can hide what it cannot do. The server checks every call regardless.
+		Permissions *[]PermissionName `json:"permissions,omitempty"`
+
+		// ProjectIds The projects the role is limited to; empty means every project of the team.
+		ProjectIds *[]string `json:"projectIds,omitempty"`
+		RoleId     string    `json:"roleId"`
+		RoleName   *string   `json:"roleName,omitempty"`
+		Team       Team      `json:"team"`
 	} `json:"memberships"`
 	PlatformAdmin bool `json:"platformAdmin"`
 	User          User `json:"user"`
@@ -1079,9 +1049,11 @@ type Me struct {
 
 // Member defines model for Member.
 type Member struct {
-	RoleId   string  `json:"roleId"`
-	RoleName *string `json:"roleName,omitempty"`
-	User     User    `json:"user"`
+	// ProjectIds The projects the role is limited to; empty means every project of the team.
+	ProjectIds []string `json:"projectIds"`
+	RoleId     string   `json:"roleId"`
+	RoleName   *string  `json:"roleName,omitempty"`
+	User       User     `json:"user"`
 }
 
 // MemberList defines model for MemberList.
@@ -1094,23 +1066,23 @@ type MemberList struct {
 type Permission struct {
 	Description string `json:"description"`
 
-	// Name A permission of the catalogue (internal/authz). Never renamed or reused.
-	Name PermissionName `json:"name"`
+	// Environment The environment kind the permission is for; a preview permission also covers env vars scoped to a branch.
+	Environment PermissionEnvironment `json:"environment"`
 
-	// Scoped Granted per scope; unscoped permissions ignore scopes.
-	Scoped bool `json:"scoped"`
+	// Name A permission of contracts/permissions.yaml. Never renamed or reused.
+	Name PermissionName `json:"name"`
 }
+
+// PermissionEnvironment The environment kind the permission is for; a preview permission also covers env vars scoped to a branch.
+type PermissionEnvironment string
 
 // PermissionList defines model for PermissionList.
 type PermissionList struct {
 	Items []Permission `json:"items"`
 }
 
-// PermissionName A permission of the catalogue (internal/authz). Never renamed or reused.
+// PermissionName A permission of contracts/permissions.yaml. Never renamed or reused.
 type PermissionName string
-
-// PermissionScope An environment scope. A var scoped to branch:<name> is in the preview scope.
-type PermissionScope string
 
 // PreviewMode defines model for PreviewMode.
 type PreviewMode string
@@ -1250,24 +1222,22 @@ type Repo struct {
 type Role struct {
 	CreatedAt   *time.Time `json:"createdAt,omitempty"`
 	Description *string    `json:"description,omitempty"`
-	Grants      []Grant    `json:"grants"`
 
 	// Id Example: rol_01jf3v8q2m4n6p8r0s2t4v6x8z
-	Id          string `json:"id"`
-	MemberCount *int   `json:"memberCount,omitempty"`
-	Name        string `json:"name"`
-	TeamId      string `json:"teamId"`
-
-	// Template Set on the three built-in roles, absent on custom roles. Built-in roles cannot be deleted; the owner role always keeps role.manage and member.manage.
-	Template  *RoleTemplate `json:"template,omitempty"`
-	UpdatedAt *time.Time    `json:"updatedAt,omitempty"`
+	Id          string           `json:"id"`
+	MemberCount *int             `json:"memberCount,omitempty"`
+	Name        string           `json:"name"`
+	Permissions []PermissionName `json:"permissions"`
+	TeamId      string           `json:"teamId"`
+	Template    *RoleTemplate    `json:"template,omitempty"`
+	UpdatedAt   *time.Time       `json:"updatedAt,omitempty"`
 }
 
 // RoleCreate defines model for RoleCreate.
 type RoleCreate struct {
-	Description *string `json:"description,omitempty"`
-	Grants      []Grant `json:"grants"`
-	Name        string  `json:"name"`
+	Description *string          `json:"description,omitempty"`
+	Name        string           `json:"name"`
+	Permissions []PermissionName `json:"permissions"`
 }
 
 // RoleList defines model for RoleList.
@@ -1275,14 +1245,14 @@ type RoleList struct {
 	Items []Role `json:"items"`
 }
 
-// RoleTemplate The built-in role a team is seeded with on creation.
+// RoleTemplate The default template a role was seeded from, or custom for a role a team made.
 type RoleTemplate string
 
-// RoleUpdate Every field optional; `grants` replaces the role's grants.
+// RoleUpdate Every field optional; `permissions` replaces the role's permissions.
 type RoleUpdate struct {
-	Description *string  `json:"description,omitempty"`
-	Grants      *[]Grant `json:"grants,omitempty"`
-	Name        *string  `json:"name,omitempty"`
+	Description *string           `json:"description,omitempty"`
+	Name        *string           `json:"name,omitempty"`
+	Permissions *[]PermissionName `json:"permissions,omitempty"`
 }
 
 // SignInRules Who may sign in. An account matching none is refused.
@@ -1396,9 +1366,9 @@ type StreamBuildLogsParams struct {
 	LastEventID *LastEventId `json:"Last-Event-ID,omitempty"`
 }
 
-// GetEnvVarParams defines parameters for GetEnvVar.
-type GetEnvVarParams struct {
-	Reveal *bool `form:"reveal,omitempty" json:"reveal,omitempty"`
+// RevealEnvVarJSONBody defines body for RevealEnvVar for application/json ContentType.
+type RevealEnvVarJSONBody struct {
+	Reason string `json:"reason"`
 }
 
 // ListReleasesParams defines parameters for ListReleases.
@@ -1547,6 +1517,9 @@ type ListMembersParams struct {
 
 // SetMemberJSONBody defines body for SetMember for application/json ContentType.
 type SetMemberJSONBody struct {
+	// ProjectIds Limit the role to these projects of the team; absent or empty means every project.
+	ProjectIds *[]string `json:"projectIds,omitempty"`
+
 	// RoleId A role of this team.
 	RoleId string `json:"roleId"`
 }
@@ -1567,6 +1540,9 @@ type CreateTokenJSONBody struct {
 
 // UpdateEnvVarJSONRequestBody defines body for UpdateEnvVar for application/json ContentType.
 type UpdateEnvVarJSONRequestBody = EnvVarUpdate
+
+// RevealEnvVarJSONRequestBody defines body for RevealEnvVar for application/json ContentType.
+type RevealEnvVarJSONRequestBody RevealEnvVarJSONBody
 
 // RollbackJSONRequestBody defines body for Rollback for application/json ContentType.
 type RollbackJSONRequestBody RollbackJSONBody
@@ -1821,11 +1797,10 @@ type ClientInterface interface {
 
 	// GetEnvVar performs a GET /env-vars/{envVar} (the `GetEnvVar` operationId) request.
 	//
-	// With `reveal=true` the value is included and the read is written
-	// to the audit log. Revealing a var whose value reaches the browser
-	// (`reachesBrowser`) needs only env.read; any other var needs
-	// secret.reveal in the var's scope as well.
-	GetEnvVar(ctx context.Context, envVar string, params *GetEnvVarParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// The value is included only when the var reaches the browser
+	// (`reachesBrowser`), since it is public anyway. Any other value is
+	// read only through the break-glass `POST /env-vars/{envVar}/reveal`.
+	GetEnvVar(ctx context.Context, envVar string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// UpdateEnvVarWithBody performs a PATCH /env-vars/{envVar} (the `UpdateEnvVar` operationId) request,
 	// with any type of body and a specified content type.
@@ -1834,6 +1809,30 @@ type ClientInterface interface {
 	// UpdateEnvVar performs a PATCH /env-vars/{envVar} (the `UpdateEnvVar` operationId) request.
 	// Takes a body of the `application/json` content type.
 	UpdateEnvVar(ctx context.Context, envVar string, body UpdateEnvVarJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevealEnvVarWithBody Break-glass read of a secret value
+	//
+	// Reading a secret value is not a permission (WP-18e). This action
+	// needs a reason; it is written to the audit log and the members of
+	// the team with roles:manage are notified. Platform admins may use
+	// it; who else may is decided in WP-18.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /env-vars/{envVar}/reveal (the `RevealEnvVar` operationId).
+	RevealEnvVarWithBody(ctx context.Context, envVar string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevealEnvVar Break-glass read of a secret value
+	//
+	// Reading a secret value is not a permission (WP-18e). This action
+	// needs a reason; it is written to the audit log and the members of
+	// the team with roles:manage are notified. Platform admins may use
+	// it; who else may is decided in WP-18.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /env-vars/{envVar}/reveal (the `RevealEnvVar` operationId).
+	RevealEnvVar(ctx context.Context, envVar string, body RevealEnvVarJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteEnvironment performs a DELETE /environments/{environment} (the `DeleteEnvironment` operationId) request.
 	//
@@ -1897,7 +1896,7 @@ type ClientInterface interface {
 
 	// ListEvents Events the caller may see, newest first
 	//
-	// Only events of teams where the caller holds event.read.
+	// Only events of teams (and projects) the caller can view.
 	//
 	// Corresponds with GET /events (the `ListEvents` operationId).
 	ListEvents(ctx context.Context, params *ListEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1998,7 +1997,7 @@ type ClientInterface interface {
 
 	// ListPermissions The permission catalogue
 	//
-	// Every permission a role can grant, in a stable order (internal/authz is the source).
+	// Every permission a role can grant, in the order of contracts/permissions.yaml (the source).
 	//
 	// Corresponds with GET /permissions (the `ListPermissions` operationId).
 	ListPermissions(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2052,8 +2051,8 @@ type ClientInterface interface {
 	//
 	// Builds the head of `branch`, or `commitSha` on it. A build of the
 	// production branch deploys to production when it succeeds even while
-	// auto-deploy is paused, because a person asked for it. The scope of
-	// `deploy` is production for the production branch, else preview.
+	// auto-deploy is paused, because a person asked for it. It needs
+	// deploy:production for the production branch, else deploy:preview.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2064,8 +2063,8 @@ type ClientInterface interface {
 	//
 	// Builds the head of `branch`, or `commitSha` on it. A build of the
 	// production branch deploys to production when it succeeds even while
-	// auto-deploy is paused, because a person asked for it. The scope of
-	// `deploy` is production for the production branch, else preview.
+	// auto-deploy is paused, because a person asked for it. It needs
+	// deploy:production for the production branch, else deploy:preview.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2095,7 +2094,6 @@ type ClientInterface interface {
 	//
 	// Values are never returned by this list. `missing` names keys that
 	// `.env.example` at the production commit expects and no scope sets.
-	// Only vars in scopes where the caller holds env.read are listed.
 	ListEnvVars(ctx context.Context, project ProjectId, params *ListEnvVarsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateEnvVarWithBody performs a POST /projects/{project}/env-vars (the `CreateEnvVar` operationId) request,
@@ -2208,27 +2206,37 @@ type ClientInterface interface {
 
 	// RemoveMember performs a DELETE /teams/{team}/members/{user} (the `RemoveMember` operationId) request.
 	//
-	// Fails with `last_owner` when no remaining member could manage roles and members.
+	// Fails with `last_owner` when no remaining member holds roles:manage. Audited.
 	RemoveMember(ctx context.Context, team TeamId, user string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// SetMemberWithBody Add a user to the team or change their role
+	// SetMemberWithBody Add a user to the team, or change their role or project list
 	//
-	// A user holds exactly one role in a team. The team must always keep
-	// at least one member whose role grants both role.manage and
-	// member.manage; a change that would leave none fails with
-	// `last_owner`.
+	// A user holds exactly one role in a team, optionally limited to
+	// `projectIds` (absent or empty: every project of the team). Adding a
+	// member needs members:manage; changing an existing member's role or
+	// project list is assigning a role and needs roles:manage as well.
+	// Nobody can grant a permission they do not hold: the role's
+	// permissions must all be the caller's (else `forbidden`). The team
+	// must always keep at least one member with roles:manage on the whole
+	// team; a change that would leave none fails with `last_owner`.
+	// Every change is written to the audit log.
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with PUT /teams/{team}/members/{user} (the `SetMember` operationId).
 	SetMemberWithBody(ctx context.Context, team TeamId, user string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// SetMember Add a user to the team or change their role
+	// SetMember Add a user to the team, or change their role or project list
 	//
-	// A user holds exactly one role in a team. The team must always keep
-	// at least one member whose role grants both role.manage and
-	// member.manage; a change that would leave none fails with
-	// `last_owner`.
+	// A user holds exactly one role in a team, optionally limited to
+	// `projectIds` (absent or empty: every project of the team). Adding a
+	// member needs members:manage; changing an existing member's role or
+	// project list is assigning a role and needs roles:manage as well.
+	// Nobody can grant a permission they do not hold: the role's
+	// permissions must all be the caller's (else `forbidden`). The team
+	// must always keep at least one member with roles:manage on the whole
+	// team; a change that would leave none fails with `last_owner`.
+	// Every change is written to the audit log.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2262,12 +2270,15 @@ type ClientInterface interface {
 	// Corresponds with POST /teams/{team}/projects (the `CreateProject` operationId).
 	CreateProject(ctx context.Context, team TeamId, body CreateProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ListRoles The team's roles, built-in first
+	// ListRoles The team's roles, the default templates first
 	//
 	// Corresponds with GET /teams/{team}/roles (the `ListRoles` operationId).
 	ListRoles(ctx context.Context, team TeamId, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateRoleWithBody Create a custom role
+	//
+	// Phase 2 (WP-18). The role's permissions must all be the caller's
+	// (no escalation, else `forbidden`). Audited.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2276,6 +2287,9 @@ type ClientInterface interface {
 
 	// CreateRole Create a custom role
 	//
+	// Phase 2 (WP-18). The role's permissions must all be the caller's
+	// (no escalation, else `forbidden`). Audited.
+	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with POST /teams/{team}/roles (the `CreateRole` operationId).
@@ -2283,32 +2297,31 @@ type ClientInterface interface {
 
 	// DeleteRole performs a DELETE /teams/{team}/roles/{role} (the `DeleteRole` operationId) request.
 	//
-	// Custom roles only (built-in ones are refused with `role_locked`),
-	// and only while no member or API token holds the role
-	// (`role_in_use`).
+	// Phase 2 (WP-18). Only while no member or API token holds the role
+	// (`role_in_use`). Audited.
 	DeleteRole(ctx context.Context, team TeamId, role RoleId, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetRole performs a GET /teams/{team}/roles/{role} (the `GetRole` operationId) request.
 	GetRole(ctx context.Context, team TeamId, role RoleId, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// UpdateRoleWithBody Rename a role or replace its grants
+	// UpdateRoleWithBody Rename a role or replace its permissions
 	//
-	// Any role can be edited, built-in ones included. The built-in owner
-	// role must keep role.manage and member.manage (refused with
-	// `role_locked`), and a change that would leave no member able to
-	// manage roles and members fails with `last_owner`.
+	// Phase 2 (WP-18). Any role can be edited, the default templates
+	// included. Permissions it adds must be the caller's (no escalation,
+	// else `forbidden`), and a change that would leave no member with
+	// roles:manage fails with `last_owner`. Audited.
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with PATCH /teams/{team}/roles/{role} (the `UpdateRole` operationId).
 	UpdateRoleWithBody(ctx context.Context, team TeamId, role RoleId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// UpdateRole Rename a role or replace its grants
+	// UpdateRole Rename a role or replace its permissions
 	//
-	// Any role can be edited, built-in ones included. The built-in owner
-	// role must keep role.manage and member.manage (refused with
-	// `role_locked`), and a change that would leave no member able to
-	// manage roles and members fails with `last_owner`.
+	// Phase 2 (WP-18). Any role can be edited, the default templates
+	// included. Permissions it adds must be the caller's (no escalation,
+	// else `forbidden`), and a change that would leave no member with
+	// roles:manage fails with `last_owner`. Audited.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2503,12 +2516,11 @@ func (c *Client) DeleteEnvVar(ctx context.Context, envVar string, reqEditors ...
 
 // GetEnvVar performs a GET /env-vars/{envVar} (the `GetEnvVar` operationId) request.
 //
-// With `reveal=true` the value is included and the read is written
-// to the audit log. Revealing a var whose value reaches the browser
-// (`reachesBrowser`) needs only env.read; any other var needs
-// secret.reveal in the var's scope as well.
-func (c *Client) GetEnvVar(ctx context.Context, envVar string, params *GetEnvVarParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetEnvVarRequest(c.Server, envVar, params)
+// The value is included only when the var reaches the browser
+// (`reachesBrowser`), since it is public anyway. Any other value is
+// read only through the break-glass `POST /env-vars/{envVar}/reveal`.
+func (c *Client) GetEnvVar(ctx context.Context, envVar string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetEnvVarRequest(c.Server, envVar)
 	if err != nil {
 		return nil, err
 	}
@@ -2537,6 +2549,50 @@ func (c *Client) UpdateEnvVarWithBody(ctx context.Context, envVar string, conten
 // Takes a body of the `application/json` content type.
 func (c *Client) UpdateEnvVar(ctx context.Context, envVar string, body UpdateEnvVarJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateEnvVarRequest(c.Server, envVar, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevealEnvVarWithBody Break-glass read of a secret value
+//
+// Reading a secret value is not a permission (WP-18e). This action
+// needs a reason; it is written to the audit log and the members of
+// the team with roles:manage are notified. Platform admins may use
+// it; who else may is decided in WP-18.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /env-vars/{envVar}/reveal (the `RevealEnvVar` operationId).
+func (c *Client) RevealEnvVarWithBody(ctx context.Context, envVar string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevealEnvVarRequestWithBody(c.Server, envVar, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevealEnvVar Break-glass read of a secret value
+//
+// Reading a secret value is not a permission (WP-18e). This action
+// needs a reason; it is written to the audit log and the members of
+// the team with roles:manage are notified. Platform admins may use
+// it; who else may is decided in WP-18.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /env-vars/{envVar}/reveal (the `RevealEnvVar` operationId).
+func (c *Client) RevealEnvVar(ctx context.Context, envVar string, body RevealEnvVarJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevealEnvVarRequest(c.Server, envVar, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2689,7 +2745,7 @@ func (c *Client) WakeEnvironment(ctx context.Context, environment EnvironmentId,
 
 // ListEvents Events the caller may see, newest first
 //
-// Only events of teams where the caller holds event.read.
+// Only events of teams (and projects) the caller can view.
 //
 // Corresponds with GET /events (the `ListEvents` operationId).
 func (c *Client) ListEvents(ctx context.Context, params *ListEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -2960,7 +3016,7 @@ func (c *Client) GetMe(ctx context.Context, reqEditors ...RequestEditorFn) (*htt
 
 // ListPermissions The permission catalogue
 //
-// Every permission a role can grant, in a stable order (internal/authz is the source).
+// Every permission a role can grant, in the order of contracts/permissions.yaml (the source).
 //
 // Corresponds with GET /permissions (the `ListPermissions` operationId).
 func (c *Client) ListPermissions(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -3094,8 +3150,8 @@ func (c *Client) ListBuilds(ctx context.Context, project ProjectId, params *List
 //
 // Builds the head of `branch`, or `commitSha` on it. A build of the
 // production branch deploys to production when it succeeds even while
-// auto-deploy is paused, because a person asked for it. The scope of
-// `deploy` is production for the production branch, else preview.
+// auto-deploy is paused, because a person asked for it. It needs
+// deploy:production for the production branch, else deploy:preview.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3116,8 +3172,8 @@ func (c *Client) CreateBuildWithBody(ctx context.Context, project ProjectId, con
 //
 // Builds the head of `branch`, or `commitSha` on it. A build of the
 // production branch deploys to production when it succeeds even while
-// auto-deploy is paused, because a person asked for it. The scope of
-// `deploy` is production for the production branch, else preview.
+// auto-deploy is paused, because a person asked for it. It needs
+// deploy:production for the production branch, else deploy:preview.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -3187,7 +3243,6 @@ func (c *Client) CreateDomain(ctx context.Context, project ProjectId, body Creat
 //
 // Values are never returned by this list. `missing` names keys that
 // `.env.example` at the production commit expects and no scope sets.
-// Only vars in scopes where the caller holds env.read are listed.
 func (c *Client) ListEnvVars(ctx context.Context, project ProjectId, params *ListEnvVarsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListEnvVarsRequest(c.Server, project, params)
 	if err != nil {
@@ -3510,7 +3565,7 @@ func (c *Client) ListMembers(ctx context.Context, team TeamId, params *ListMembe
 
 // RemoveMember performs a DELETE /teams/{team}/members/{user} (the `RemoveMember` operationId) request.
 //
-// Fails with `last_owner` when no remaining member could manage roles and members.
+// Fails with `last_owner` when no remaining member holds roles:manage. Audited.
 func (c *Client) RemoveMember(ctx context.Context, team TeamId, user string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRemoveMemberRequest(c.Server, team, user)
 	if err != nil {
@@ -3523,12 +3578,17 @@ func (c *Client) RemoveMember(ctx context.Context, team TeamId, user string, req
 	return c.Client.Do(req)
 }
 
-// SetMemberWithBody Add a user to the team or change their role
+// SetMemberWithBody Add a user to the team, or change their role or project list
 //
-// A user holds exactly one role in a team. The team must always keep
-// at least one member whose role grants both role.manage and
-// member.manage; a change that would leave none fails with
-// `last_owner`.
+// A user holds exactly one role in a team, optionally limited to
+// `projectIds` (absent or empty: every project of the team). Adding a
+// member needs members:manage; changing an existing member's role or
+// project list is assigning a role and needs roles:manage as well.
+// Nobody can grant a permission they do not hold: the role's
+// permissions must all be the caller's (else `forbidden`). The team
+// must always keep at least one member with roles:manage on the whole
+// team; a change that would leave none fails with `last_owner`.
+// Every change is written to the audit log.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3545,12 +3605,17 @@ func (c *Client) SetMemberWithBody(ctx context.Context, team TeamId, user string
 	return c.Client.Do(req)
 }
 
-// SetMember Add a user to the team or change their role
+// SetMember Add a user to the team, or change their role or project list
 //
-// A user holds exactly one role in a team. The team must always keep
-// at least one member whose role grants both role.manage and
-// member.manage; a change that would leave none fails with
-// `last_owner`.
+// A user holds exactly one role in a team, optionally limited to
+// `projectIds` (absent or empty: every project of the team). Adding a
+// member needs members:manage; changing an existing member's role or
+// project list is assigning a role and needs roles:manage as well.
+// Nobody can grant a permission they do not hold: the role's
+// permissions must all be the caller's (else `forbidden`). The team
+// must always keep at least one member with roles:manage on the whole
+// team; a change that would leave none fails with `last_owner`.
+// Every change is written to the audit log.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -3624,7 +3689,7 @@ func (c *Client) CreateProject(ctx context.Context, team TeamId, body CreateProj
 	return c.Client.Do(req)
 }
 
-// ListRoles The team's roles, built-in first
+// ListRoles The team's roles, the default templates first
 //
 // Corresponds with GET /teams/{team}/roles (the `ListRoles` operationId).
 func (c *Client) ListRoles(ctx context.Context, team TeamId, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -3640,6 +3705,9 @@ func (c *Client) ListRoles(ctx context.Context, team TeamId, reqEditors ...Reque
 }
 
 // CreateRoleWithBody Create a custom role
+//
+// Phase 2 (WP-18). The role's permissions must all be the caller's
+// (no escalation, else `forbidden`). Audited.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3658,6 +3726,9 @@ func (c *Client) CreateRoleWithBody(ctx context.Context, team TeamId, contentTyp
 
 // CreateRole Create a custom role
 //
+// Phase 2 (WP-18). The role's permissions must all be the caller's
+// (no escalation, else `forbidden`). Audited.
+//
 // Takes a body of the `application/json` content type.
 //
 // Corresponds with POST /teams/{team}/roles (the `CreateRole` operationId).
@@ -3675,9 +3746,8 @@ func (c *Client) CreateRole(ctx context.Context, team TeamId, body CreateRoleJSO
 
 // DeleteRole performs a DELETE /teams/{team}/roles/{role} (the `DeleteRole` operationId) request.
 //
-// Custom roles only (built-in ones are refused with `role_locked`),
-// and only while no member or API token holds the role
-// (`role_in_use`).
+// Phase 2 (WP-18). Only while no member or API token holds the role
+// (`role_in_use`). Audited.
 func (c *Client) DeleteRole(ctx context.Context, team TeamId, role RoleId, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteRoleRequest(c.Server, team, role)
 	if err != nil {
@@ -3703,12 +3773,12 @@ func (c *Client) GetRole(ctx context.Context, team TeamId, role RoleId, reqEdito
 	return c.Client.Do(req)
 }
 
-// UpdateRoleWithBody Rename a role or replace its grants
+// UpdateRoleWithBody Rename a role or replace its permissions
 //
-// Any role can be edited, built-in ones included. The built-in owner
-// role must keep role.manage and member.manage (refused with
-// `role_locked`), and a change that would leave no member able to
-// manage roles and members fails with `last_owner`.
+// Phase 2 (WP-18). Any role can be edited, the default templates
+// included. Permissions it adds must be the caller's (no escalation,
+// else `forbidden`), and a change that would leave no member with
+// roles:manage fails with `last_owner`. Audited.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3725,12 +3795,12 @@ func (c *Client) UpdateRoleWithBody(ctx context.Context, team TeamId, role RoleI
 	return c.Client.Do(req)
 }
 
-// UpdateRole Rename a role or replace its grants
+// UpdateRole Rename a role or replace its permissions
 //
-// Any role can be edited, built-in ones included. The built-in owner
-// role must keep role.manage and member.manage (refused with
-// `role_locked`), and a change that would leave no member able to
-// manage roles and members fails with `last_owner`.
+// Phase 2 (WP-18). Any role can be edited, the default templates
+// included. Permissions it adds must be the caller's (no escalation,
+// else `forbidden`), and a change that would leave no member with
+// roles:manage fails with `last_owner`. Audited.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -4234,7 +4304,7 @@ func NewDeleteEnvVarRequest(server string, envVar string) (*http.Request, error)
 }
 
 // NewGetEnvVarRequest constructs an http.Request for the GetEnvVar method
-func NewGetEnvVarRequest(server string, envVar string, params *GetEnvVarParams) (*http.Request, error) {
+func NewGetEnvVarRequest(server string, envVar string) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -4257,33 +4327,6 @@ func NewGetEnvVarRequest(server string, envVar string, params *GetEnvVarParams) 
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Reveal != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "reveal", *params.Reveal, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -4332,6 +4375,53 @@ func NewUpdateEnvVarRequestWithBody(server string, envVar string, contentType st
 	}
 
 	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRevealEnvVarRequest calls the generic RevealEnvVar builder with application/json body
+func NewRevealEnvVarRequest(server string, envVar string, body RevealEnvVarJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRevealEnvVarRequestWithBody(server, envVar, "application/json", bodyReader)
+}
+
+// NewRevealEnvVarRequestWithBody constructs an http.Request for the RevealEnvVar method, with any body, and a specified content type
+func NewRevealEnvVarRequestWithBody(server string, envVar string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "envVar", envVar, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/env-vars/" + pathParam0 + "/reveal"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -7138,13 +7228,12 @@ type ClientWithResponsesInterface interface {
 
 	// GetEnvVarWithResponse performs a GET /env-vars/{envVar} (the `GetEnvVar` operationId) request.
 	//
-	// With `reveal=true` the value is included and the read is written
-	// to the audit log. Revealing a var whose value reaches the browser
-	// (`reachesBrowser`) needs only env.read; any other var needs
-	// secret.reveal in the var's scope as well.
+	// The value is included only when the var reaches the browser
+	// (`reachesBrowser`), since it is public anyway. Any other value is
+	// read only through the break-glass `POST /env-vars/{envVar}/reveal`.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	GetEnvVarWithResponse(ctx context.Context, envVar string, params *GetEnvVarParams, reqEditors ...RequestEditorFn) (*GetEnvVarResponse, error)
+	GetEnvVarWithResponse(ctx context.Context, envVar string, reqEditors ...RequestEditorFn) (*GetEnvVarResponse, error)
 
 	// UpdateEnvVarWithBodyWithResponse performs a PATCH /env-vars/{envVar} (the `UpdateEnvVar` operationId) request,
 	// with any type of body and a specified content type.
@@ -7155,6 +7244,30 @@ type ClientWithResponsesInterface interface {
 	// UpdateEnvVarWithResponse performs a PATCH /env-vars/{envVar} (the `UpdateEnvVar` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	UpdateEnvVarWithResponse(ctx context.Context, envVar string, body UpdateEnvVarJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateEnvVarResponse, error)
+
+	// RevealEnvVarWithBodyWithResponse Break-glass read of a secret value
+	//
+	// Reading a secret value is not a permission (WP-18e). This action
+	// needs a reason; it is written to the audit log and the members of
+	// the team with roles:manage are notified. Platform admins may use
+	// it; who else may is decided in WP-18.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /env-vars/{envVar}/reveal (the `RevealEnvVar` operationId).
+	RevealEnvVarWithBodyWithResponse(ctx context.Context, envVar string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevealEnvVarResponse, error)
+
+	// RevealEnvVarWithResponse Break-glass read of a secret value
+	//
+	// Reading a secret value is not a permission (WP-18e). This action
+	// needs a reason; it is written to the audit log and the members of
+	// the team with roles:manage are notified. Platform admins may use
+	// it; who else may is decided in WP-18.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /env-vars/{envVar}/reveal (the `RevealEnvVar` operationId).
+	RevealEnvVarWithResponse(ctx context.Context, envVar string, body RevealEnvVarJSONRequestBody, reqEditors ...RequestEditorFn) (*RevealEnvVarResponse, error)
 
 	// DeleteEnvironmentWithResponse performs a DELETE /environments/{environment} (the `DeleteEnvironment` operationId) request.
 	//
@@ -7226,7 +7339,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListEventsWithResponse Events the caller may see, newest first
 	//
-	// Only events of teams where the caller holds event.read.
+	// Only events of teams (and projects) the caller can view.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -7353,7 +7466,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListPermissionsWithResponse The permission catalogue
 	//
-	// Every permission a role can grant, in a stable order (internal/authz is the source).
+	// Every permission a role can grant, in the order of contracts/permissions.yaml (the source).
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -7417,8 +7530,8 @@ type ClientWithResponsesInterface interface {
 	//
 	// Builds the head of `branch`, or `commitSha` on it. A build of the
 	// production branch deploys to production when it succeeds even while
-	// auto-deploy is paused, because a person asked for it. The scope of
-	// `deploy` is production for the production branch, else preview.
+	// auto-deploy is paused, because a person asked for it. It needs
+	// deploy:production for the production branch, else deploy:preview.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -7429,8 +7542,8 @@ type ClientWithResponsesInterface interface {
 	//
 	// Builds the head of `branch`, or `commitSha` on it. A build of the
 	// production branch deploys to production when it succeeds even while
-	// auto-deploy is paused, because a person asked for it. The scope of
-	// `deploy` is production for the production branch, else preview.
+	// auto-deploy is paused, because a person asked for it. It needs
+	// deploy:production for the production branch, else deploy:preview.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -7464,7 +7577,6 @@ type ClientWithResponsesInterface interface {
 	//
 	// Values are never returned by this list. `missing` names keys that
 	// `.env.example` at the production commit expects and no scope sets.
-	// Only vars in scopes where the caller holds env.read are listed.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListEnvVarsWithResponse(ctx context.Context, project ProjectId, params *ListEnvVarsParams, reqEditors ...RequestEditorFn) (*ListEnvVarsResponse, error)
@@ -7603,29 +7715,39 @@ type ClientWithResponsesInterface interface {
 
 	// RemoveMemberWithResponse performs a DELETE /teams/{team}/members/{user} (the `RemoveMember` operationId) request.
 	//
-	// Fails with `last_owner` when no remaining member could manage roles and members.
+	// Fails with `last_owner` when no remaining member holds roles:manage. Audited.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	RemoveMemberWithResponse(ctx context.Context, team TeamId, user string, reqEditors ...RequestEditorFn) (*RemoveMemberResponse, error)
 
-	// SetMemberWithBodyWithResponse Add a user to the team or change their role
+	// SetMemberWithBodyWithResponse Add a user to the team, or change their role or project list
 	//
-	// A user holds exactly one role in a team. The team must always keep
-	// at least one member whose role grants both role.manage and
-	// member.manage; a change that would leave none fails with
-	// `last_owner`.
+	// A user holds exactly one role in a team, optionally limited to
+	// `projectIds` (absent or empty: every project of the team). Adding a
+	// member needs members:manage; changing an existing member's role or
+	// project list is assigning a role and needs roles:manage as well.
+	// Nobody can grant a permission they do not hold: the role's
+	// permissions must all be the caller's (else `forbidden`). The team
+	// must always keep at least one member with roles:manage on the whole
+	// team; a change that would leave none fails with `last_owner`.
+	// Every change is written to the audit log.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with PUT /teams/{team}/members/{user} (the `SetMember` operationId).
 	SetMemberWithBodyWithResponse(ctx context.Context, team TeamId, user string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetMemberResponse, error)
 
-	// SetMemberWithResponse Add a user to the team or change their role
+	// SetMemberWithResponse Add a user to the team, or change their role or project list
 	//
-	// A user holds exactly one role in a team. The team must always keep
-	// at least one member whose role grants both role.manage and
-	// member.manage; a change that would leave none fails with
-	// `last_owner`.
+	// A user holds exactly one role in a team, optionally limited to
+	// `projectIds` (absent or empty: every project of the team). Adding a
+	// member needs members:manage; changing an existing member's role or
+	// project list is assigning a role and needs roles:manage as well.
+	// Nobody can grant a permission they do not hold: the role's
+	// permissions must all be the caller's (else `forbidden`). The team
+	// must always keep at least one member with roles:manage on the whole
+	// team; a change that would leave none fails with `last_owner`.
+	// Every change is written to the audit log.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -7661,7 +7783,7 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /teams/{team}/projects (the `CreateProject` operationId).
 	CreateProjectWithResponse(ctx context.Context, team TeamId, body CreateProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateProjectResponse, error)
 
-	// ListRolesWithResponse The team's roles, built-in first
+	// ListRolesWithResponse The team's roles, the default templates first
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -7670,12 +7792,18 @@ type ClientWithResponsesInterface interface {
 
 	// CreateRoleWithBodyWithResponse Create a custom role
 	//
+	// Phase 2 (WP-18). The role's permissions must all be the caller's
+	// (no escalation, else `forbidden`). Audited.
+	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /teams/{team}/roles (the `CreateRole` operationId).
 	CreateRoleWithBodyWithResponse(ctx context.Context, team TeamId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateRoleResponse, error)
 
 	// CreateRoleWithResponse Create a custom role
+	//
+	// Phase 2 (WP-18). The role's permissions must all be the caller's
+	// (no escalation, else `forbidden`). Audited.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -7684,9 +7812,8 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteRoleWithResponse performs a DELETE /teams/{team}/roles/{role} (the `DeleteRole` operationId) request.
 	//
-	// Custom roles only (built-in ones are refused with `role_locked`),
-	// and only while no member or API token holds the role
-	// (`role_in_use`).
+	// Phase 2 (WP-18). Only while no member or API token holds the role
+	// (`role_in_use`). Audited.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	DeleteRoleWithResponse(ctx context.Context, team TeamId, role RoleId, reqEditors ...RequestEditorFn) (*DeleteRoleResponse, error)
@@ -7696,24 +7823,24 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetRoleWithResponse(ctx context.Context, team TeamId, role RoleId, reqEditors ...RequestEditorFn) (*GetRoleResponse, error)
 
-	// UpdateRoleWithBodyWithResponse Rename a role or replace its grants
+	// UpdateRoleWithBodyWithResponse Rename a role or replace its permissions
 	//
-	// Any role can be edited, built-in ones included. The built-in owner
-	// role must keep role.manage and member.manage (refused with
-	// `role_locked`), and a change that would leave no member able to
-	// manage roles and members fails with `last_owner`.
+	// Phase 2 (WP-18). Any role can be edited, the default templates
+	// included. Permissions it adds must be the caller's (no escalation,
+	// else `forbidden`), and a change that would leave no member with
+	// roles:manage fails with `last_owner`. Audited.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with PATCH /teams/{team}/roles/{role} (the `UpdateRole` operationId).
 	UpdateRoleWithBodyWithResponse(ctx context.Context, team TeamId, role RoleId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateRoleResponse, error)
 
-	// UpdateRoleWithResponse Rename a role or replace its grants
+	// UpdateRoleWithResponse Rename a role or replace its permissions
 	//
-	// Any role can be edited, built-in ones included. The built-in owner
-	// role must keep role.manage and member.manage (refused with
-	// `role_locked`), and a change that would leave no member able to
-	// manage roles and members fails with `last_owner`.
+	// Phase 2 (WP-18). Any role can be edited, the default templates
+	// included. Permissions it adds must be the caller's (no escalation,
+	// else `forbidden`), and a change that would leave no member with
+	// roles:manage fails with `last_owner`. Audited.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8302,6 +8429,68 @@ func (r UpdateEnvVarResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r UpdateEnvVarResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RevealEnvVarResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *EnvVar
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RevealEnvVarResponse) GetJSON200() *EnvVar {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r RevealEnvVarResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r RevealEnvVarResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r RevealEnvVarResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r RevealEnvVarResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RevealEnvVarResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevealEnvVarResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RevealEnvVarResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -11151,14 +11340,13 @@ func (c *ClientWithResponses) DeleteEnvVarWithResponse(ctx context.Context, envV
 
 // GetEnvVarWithResponse performs a GET /env-vars/{envVar} (the `GetEnvVar` operationId) request.
 //
-// With `reveal=true` the value is included and the read is written
-// to the audit log. Revealing a var whose value reaches the browser
-// (`reachesBrowser`) needs only env.read; any other var needs
-// secret.reveal in the var's scope as well.
+// The value is included only when the var reaches the browser
+// (`reachesBrowser`), since it is public anyway. Any other value is
+// read only through the break-glass `POST /env-vars/{envVar}/reveal`.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GetEnvVarWithResponse(ctx context.Context, envVar string, params *GetEnvVarParams, reqEditors ...RequestEditorFn) (*GetEnvVarResponse, error) {
-	rsp, err := c.GetEnvVar(ctx, envVar, params, reqEditors...)
+func (c *ClientWithResponses) GetEnvVarWithResponse(ctx context.Context, envVar string, reqEditors ...RequestEditorFn) (*GetEnvVarResponse, error) {
+	rsp, err := c.GetEnvVar(ctx, envVar, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -11185,6 +11373,42 @@ func (c *ClientWithResponses) UpdateEnvVarWithResponse(ctx context.Context, envV
 		return nil, err
 	}
 	return ParseUpdateEnvVarResponse(rsp)
+}
+
+// RevealEnvVarWithBodyWithResponse Break-glass read of a secret value
+//
+// Reading a secret value is not a permission (WP-18e). This action
+// needs a reason; it is written to the audit log and the members of
+// the team with roles:manage are notified. Platform admins may use
+// it; who else may is decided in WP-18.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /env-vars/{envVar}/reveal (the `RevealEnvVar` operationId).
+func (c *ClientWithResponses) RevealEnvVarWithBodyWithResponse(ctx context.Context, envVar string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevealEnvVarResponse, error) {
+	rsp, err := c.RevealEnvVarWithBody(ctx, envVar, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevealEnvVarResponse(rsp)
+}
+
+// RevealEnvVarWithResponse Break-glass read of a secret value
+//
+// Reading a secret value is not a permission (WP-18e). This action
+// needs a reason; it is written to the audit log and the members of
+// the team with roles:manage are notified. Platform admins may use
+// it; who else may is decided in WP-18.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /env-vars/{envVar}/reveal (the `RevealEnvVar` operationId).
+func (c *ClientWithResponses) RevealEnvVarWithResponse(ctx context.Context, envVar string, body RevealEnvVarJSONRequestBody, reqEditors ...RequestEditorFn) (*RevealEnvVarResponse, error) {
+	rsp, err := c.RevealEnvVar(ctx, envVar, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevealEnvVarResponse(rsp)
 }
 
 // DeleteEnvironmentWithResponse performs a DELETE /environments/{environment} (the `DeleteEnvironment` operationId) request.
@@ -11305,7 +11529,7 @@ func (c *ClientWithResponses) WakeEnvironmentWithResponse(ctx context.Context, e
 
 // ListEventsWithResponse Events the caller may see, newest first
 //
-// Only events of teams where the caller holds event.read.
+// Only events of teams (and projects) the caller can view.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -11534,7 +11758,7 @@ func (c *ClientWithResponses) GetMeWithResponse(ctx context.Context, reqEditors 
 
 // ListPermissionsWithResponse The permission catalogue
 //
-// Every permission a role can grant, in a stable order (internal/authz is the source).
+// Every permission a role can grant, in the order of contracts/permissions.yaml (the source).
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -11646,8 +11870,8 @@ func (c *ClientWithResponses) ListBuildsWithResponse(ctx context.Context, projec
 //
 // Builds the head of `branch`, or `commitSha` on it. A build of the
 // production branch deploys to production when it succeeds even while
-// auto-deploy is paused, because a person asked for it. The scope of
-// `deploy` is production for the production branch, else preview.
+// auto-deploy is paused, because a person asked for it. It needs
+// deploy:production for the production branch, else deploy:preview.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -11664,8 +11888,8 @@ func (c *ClientWithResponses) CreateBuildWithBodyWithResponse(ctx context.Contex
 //
 // Builds the head of `branch`, or `commitSha` on it. A build of the
 // production branch deploys to production when it succeeds even while
-// auto-deploy is paused, because a person asked for it. The scope of
-// `deploy` is production for the production branch, else preview.
+// auto-deploy is paused, because a person asked for it. It needs
+// deploy:production for the production branch, else deploy:preview.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -11723,7 +11947,6 @@ func (c *ClientWithResponses) CreateDomainWithResponse(ctx context.Context, proj
 //
 // Values are never returned by this list. `missing` names keys that
 // `.env.example` at the production commit expects and no scope sets.
-// Only vars in scopes where the caller holds env.read are listed.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ListEnvVarsWithResponse(ctx context.Context, project ProjectId, params *ListEnvVarsParams, reqEditors ...RequestEditorFn) (*ListEnvVarsResponse, error) {
@@ -11988,7 +12211,7 @@ func (c *ClientWithResponses) ListMembersWithResponse(ctx context.Context, team 
 
 // RemoveMemberWithResponse performs a DELETE /teams/{team}/members/{user} (the `RemoveMember` operationId) request.
 //
-// Fails with `last_owner` when no remaining member could manage roles and members.
+// Fails with `last_owner` when no remaining member holds roles:manage. Audited.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) RemoveMemberWithResponse(ctx context.Context, team TeamId, user string, reqEditors ...RequestEditorFn) (*RemoveMemberResponse, error) {
@@ -11999,12 +12222,17 @@ func (c *ClientWithResponses) RemoveMemberWithResponse(ctx context.Context, team
 	return ParseRemoveMemberResponse(rsp)
 }
 
-// SetMemberWithBodyWithResponse Add a user to the team or change their role
+// SetMemberWithBodyWithResponse Add a user to the team, or change their role or project list
 //
-// A user holds exactly one role in a team. The team must always keep
-// at least one member whose role grants both role.manage and
-// member.manage; a change that would leave none fails with
-// `last_owner`.
+// A user holds exactly one role in a team, optionally limited to
+// `projectIds` (absent or empty: every project of the team). Adding a
+// member needs members:manage; changing an existing member's role or
+// project list is assigning a role and needs roles:manage as well.
+// Nobody can grant a permission they do not hold: the role's
+// permissions must all be the caller's (else `forbidden`). The team
+// must always keep at least one member with roles:manage on the whole
+// team; a change that would leave none fails with `last_owner`.
+// Every change is written to the audit log.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -12017,12 +12245,17 @@ func (c *ClientWithResponses) SetMemberWithBodyWithResponse(ctx context.Context,
 	return ParseSetMemberResponse(rsp)
 }
 
-// SetMemberWithResponse Add a user to the team or change their role
+// SetMemberWithResponse Add a user to the team, or change their role or project list
 //
-// A user holds exactly one role in a team. The team must always keep
-// at least one member whose role grants both role.manage and
-// member.manage; a change that would leave none fails with
-// `last_owner`.
+// A user holds exactly one role in a team, optionally limited to
+// `projectIds` (absent or empty: every project of the team). Adding a
+// member needs members:manage; changing an existing member's role or
+// project list is assigning a role and needs roles:manage as well.
+// Nobody can grant a permission they do not hold: the role's
+// permissions must all be the caller's (else `forbidden`). The team
+// must always keep at least one member with roles:manage on the whole
+// team; a change that would leave none fails with `last_owner`.
+// Every change is written to the audit log.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -12082,7 +12315,7 @@ func (c *ClientWithResponses) CreateProjectWithResponse(ctx context.Context, tea
 	return ParseCreateProjectResponse(rsp)
 }
 
-// ListRolesWithResponse The team's roles, built-in first
+// ListRolesWithResponse The team's roles, the default templates first
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -12097,6 +12330,9 @@ func (c *ClientWithResponses) ListRolesWithResponse(ctx context.Context, team Te
 
 // CreateRoleWithBodyWithResponse Create a custom role
 //
+// Phase 2 (WP-18). The role's permissions must all be the caller's
+// (no escalation, else `forbidden`). Audited.
+//
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /teams/{team}/roles (the `CreateRole` operationId).
@@ -12109,6 +12345,9 @@ func (c *ClientWithResponses) CreateRoleWithBodyWithResponse(ctx context.Context
 }
 
 // CreateRoleWithResponse Create a custom role
+//
+// Phase 2 (WP-18). The role's permissions must all be the caller's
+// (no escalation, else `forbidden`). Audited.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -12123,9 +12362,8 @@ func (c *ClientWithResponses) CreateRoleWithResponse(ctx context.Context, team T
 
 // DeleteRoleWithResponse performs a DELETE /teams/{team}/roles/{role} (the `DeleteRole` operationId) request.
 //
-// Custom roles only (built-in ones are refused with `role_locked`),
-// and only while no member or API token holds the role
-// (`role_in_use`).
+// Phase 2 (WP-18). Only while no member or API token holds the role
+// (`role_in_use`). Audited.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) DeleteRoleWithResponse(ctx context.Context, team TeamId, role RoleId, reqEditors ...RequestEditorFn) (*DeleteRoleResponse, error) {
@@ -12147,12 +12385,12 @@ func (c *ClientWithResponses) GetRoleWithResponse(ctx context.Context, team Team
 	return ParseGetRoleResponse(rsp)
 }
 
-// UpdateRoleWithBodyWithResponse Rename a role or replace its grants
+// UpdateRoleWithBodyWithResponse Rename a role or replace its permissions
 //
-// Any role can be edited, built-in ones included. The built-in owner
-// role must keep role.manage and member.manage (refused with
-// `role_locked`), and a change that would leave no member able to
-// manage roles and members fails with `last_owner`.
+// Phase 2 (WP-18). Any role can be edited, the default templates
+// included. Permissions it adds must be the caller's (no escalation,
+// else `forbidden`), and a change that would leave no member with
+// roles:manage fails with `last_owner`. Audited.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -12165,12 +12403,12 @@ func (c *ClientWithResponses) UpdateRoleWithBodyWithResponse(ctx context.Context
 	return ParseUpdateRoleResponse(rsp)
 }
 
-// UpdateRoleWithResponse Rename a role or replace its grants
+// UpdateRoleWithResponse Rename a role or replace its permissions
 //
-// Any role can be edited, built-in ones included. The built-in owner
-// role must keep role.manage and member.manage (refused with
-// `role_locked`), and a change that would leave no member able to
-// manage roles and members fails with `last_owner`.
+// Phase 2 (WP-18). Any role can be edited, the default templates
+// included. Permissions it adds must be the caller's (no escalation,
+// else `forbidden`), and a change that would leave no member with
+// roles:manage fails with `last_owner`. Audited.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -12570,6 +12808,53 @@ func ParseUpdateEnvVarResponse(rsp *http.Response) (*UpdateEnvVarResponse, error
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRevealEnvVarResponse parses an HTTP response from a RevealEnvVarWithResponse call
+func ParseRevealEnvVarResponse(rsp *http.Response) (*RevealEnvVarResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevealEnvVarResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EnvVar
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest Forbidden
@@ -14460,10 +14745,13 @@ type ServerInterface interface {
 	DeleteEnvVar(w http.ResponseWriter, r *http.Request, envVar string)
 
 	// (GET /env-vars/{envVar})
-	GetEnvVar(w http.ResponseWriter, r *http.Request, envVar string, params GetEnvVarParams)
+	GetEnvVar(w http.ResponseWriter, r *http.Request, envVar string)
 
 	// (PATCH /env-vars/{envVar})
 	UpdateEnvVar(w http.ResponseWriter, r *http.Request, envVar string)
+	// RevealEnvVar Break-glass read of a secret value
+	// (POST /env-vars/{envVar}/reveal)
+	RevealEnvVar(w http.ResponseWriter, r *http.Request, envVar string)
 
 	// (DELETE /environments/{environment})
 	DeleteEnvironment(w http.ResponseWriter, r *http.Request, environment EnvironmentId)
@@ -14599,7 +14887,7 @@ type ServerInterface interface {
 
 	// (DELETE /teams/{team}/members/{user})
 	RemoveMember(w http.ResponseWriter, r *http.Request, team TeamId, user string)
-	// SetMember Add a user to the team or change their role
+	// SetMember Add a user to the team, or change their role or project list
 	// (PUT /teams/{team}/members/{user})
 	SetMember(w http.ResponseWriter, r *http.Request, team TeamId, user string)
 
@@ -14608,7 +14896,7 @@ type ServerInterface interface {
 	// CreateProject Create a project from a GitHub repository
 	// (POST /teams/{team}/projects)
 	CreateProject(w http.ResponseWriter, r *http.Request, team TeamId)
-	// ListRoles The team's roles, built-in first
+	// ListRoles The team's roles, the default templates first
 	// (GET /teams/{team}/roles)
 	ListRoles(w http.ResponseWriter, r *http.Request, team TeamId)
 	// CreateRole Create a custom role
@@ -14620,7 +14908,7 @@ type ServerInterface interface {
 
 	// (GET /teams/{team}/roles/{role})
 	GetRole(w http.ResponseWriter, r *http.Request, team TeamId, role RoleId)
-	// UpdateRole Rename a role or replace its grants
+	// UpdateRole Rename a role or replace its permissions
 	// (PATCH /teams/{team}/roles/{role})
 	UpdateRole(w http.ResponseWriter, r *http.Request, team TeamId, role RoleId)
 	// ListTokens The caller's API tokens (never their secret)
@@ -14983,24 +15271,8 @@ func (siw *ServerInterfaceWrapper) GetEnvVar(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Parameter object where we will unmarshal all parameters from the context
-	var params GetEnvVarParams
-
-	// ------------- Optional query parameter "reveal" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "reveal", r.URL.Query(), &params.Reveal, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "reveal"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "reveal", Err: err})
-		}
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetEnvVar(w, r, envVar, params)
+		siw.Handler.GetEnvVar(w, r, envVar)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15027,6 +15299,32 @@ func (siw *ServerInterfaceWrapper) UpdateEnvVar(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateEnvVar(w, r, envVar)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevealEnvVar operation middleware
+func (siw *ServerInterfaceWrapper) RevealEnvVar(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "envVar" -------------
+	var envVar string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "envVar", r.PathValue("envVar"), &envVar, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "envVar", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevealEnvVar(w, r, envVar)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17065,6 +17363,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/env-vars/{envVar}", wrapper.DeleteEnvVar)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/env-vars/{envVar}", wrapper.GetEnvVar)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/env-vars/{envVar}", wrapper.UpdateEnvVar)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/env-vars/{envVar}/reveal", wrapper.RevealEnvVar)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project}/builds", wrapper.ListBuilds)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/projects/{project}/builds", wrapper.CreateBuild)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/builds/{build}", wrapper.GetBuild)
@@ -17108,206 +17407,210 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

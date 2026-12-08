@@ -21,7 +21,7 @@ export function Projects() {
     <>
       <div className="page-head">
         <h1>Projects</h1>
-        {can("project.create") && (
+        {can("project:create") && (
           <Link className="btn btn-primary" to="/new">
             New project
           </Link>
