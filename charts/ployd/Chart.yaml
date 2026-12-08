@@ -1,0 +1,13 @@
+apiVersion: v2
+name: ployd
+description: Ployd, a self-hosted, Kubernetes-native platform for deploying JavaScript apps from GitHub.
+type: application
+# Chart skeleton from WP-00. WP-10 adds the install profiles; each control
+# plane package adds its own workload here.
+version: 0.0.0-dev
+appVersion: "dev"
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/thebluefowl/ployd
+sources:
+  - https://github.com/thebluefowl/ployd
+license: AGPL-3.0-only
