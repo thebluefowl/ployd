@@ -36,6 +36,12 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("PATCH /repos/{owner}/{repo}/check-runs/{id}", s.repo(s.updateCheckRun))
 	m.HandleFunc("GET /repos/{owner}/{repo}/check-runs/{id}", s.repo(s.getCheckRun))
 	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", s.repo(s.listCheckRuns))
+	// OAuth web flow and the signed-in user's endpoints (oauth.go).
+	m.HandleFunc("GET /login/oauth/authorize", s.oauthAuthorize)
+	m.HandleFunc("POST /login/oauth/access_token", s.oauthAccessToken)
+	m.HandleFunc("GET /user", s.getUser)
+	m.HandleFunc("GET /user/emails", s.listUserEmails)
+	m.HandleFunc("GET /user/orgs", s.listUserOrgs)
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Not Found (not implemented by the fake)")
 	})

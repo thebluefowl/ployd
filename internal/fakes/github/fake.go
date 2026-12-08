@@ -125,6 +125,7 @@ type Server struct {
 	statuses      map[string][]*Status // full name + "@" + sha
 	checkRuns     map[int64]*CheckRun
 	deliveries    []Delivery
+	oauth         oauthState
 }
 
 // New starts a fake GitHub on a loopback port. Call Close when done.
@@ -160,6 +161,8 @@ func New(opts Options) *Server {
 		tokens:        map[string]token{},
 		statuses:      map[string][]*Status{},
 		checkRuns:     map[int64]*CheckRun{},
+		oauth: oauthState{users: map[string]*User{}, codes: map[string]string{},
+			userTokens: map[string]string{}},
 	}
 	s.srv = httptest.NewServer(s.routes())
 	s.URL = s.srv.URL

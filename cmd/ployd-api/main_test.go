@@ -4,13 +4,15 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 )
 
 func TestHealthEndpoints(t *testing.T) {
-	srv := httptest.NewServer(handler())
+	srv := httptest.NewServer(handler(nil, nil))
 	defer srv.Close()
 	for _, path := range []string{"/healthz", "/readyz", "/version"} {
 		resp, err := http.Get(srv.URL + path)
@@ -29,5 +31,34 @@ func TestHealthEndpoints(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("POST /healthz: %d", resp.StatusCode)
+	}
+}
+
+func TestReadyzFailsWithoutDatabase(t *testing.T) {
+	srv := httptest.NewServer(handler(nil, func(context.Context) error { return errors.New("down") }))
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/readyz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("/readyz with the database down: %d", resp.StatusCode)
+	}
+}
+
+func TestConfigFromEnv(t *testing.T) {
+	env := map[string]string{"PLOYD_DATABASE_URL": "postgres://x", "PLOYD_GITHUB_APP_ID": "42",
+		"PLOYD_PLATFORM_ADMINS": " a@x.io , octocat ", "PLOYD_MAIN_DOMAIN": "Apps.Example.COM"}
+	c, err := configFromEnv(func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.GitHub.AppID != 42 || len(c.PlatformAdmins) != 2 || c.MainDomain != "apps.example.com" ||
+		c.GRPCAddr != ":9090" || c.S3.Bucket != "ployd" || c.GitHub.WebURL != "https://github.com" {
+		t.Fatalf("config: %+v", c)
+	}
+	if _, err := configFromEnv(func(string) string { return "" }); err == nil {
+		t.Fatal("missing PLOYD_DATABASE_URL accepted")
 	}
 }

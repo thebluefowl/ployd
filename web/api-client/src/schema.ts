@@ -1007,7 +1007,7 @@ export interface components {
                  *     production_environment,
                  *     build_not_cancellable, build_not_awaiting_approval,
                  *     release_not_in_environment, preview_cap_reached,
-                 *     rate_limited, internal.
+                 *     rate_limited, not_implemented (501: an operation of a later phase), internal.
                  */
                 code: string;
                 /** @description For people; may change. */

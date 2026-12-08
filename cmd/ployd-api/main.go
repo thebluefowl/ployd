@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 The Ployd Authors
 
-// Command ployd-api is the Ployd control-plane API server.
+// Command ployd-api is the Ployd control-plane API server: the REST API
+// (contracts/openapi.yaml) on --addr, and the edge control stream
+// (contracts/edge.proto, WP-03 d) on PLOYD_GRPC_ADDR.
 //
-// This is the WP-00 placeholder: it only answers health checks so the Helm
-// chart skeleton has something real to install. WP-03 replaces it.
+// It runs the Postgres migrations at start (only ployd-api migrates).
+// Configuration is read from the environment; see config.go.
 package main
 
 import (
@@ -19,7 +21,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/thebluefowl/ployd/internal/apiserver"
+	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/version"
+	"github.com/thebluefowl/ployd/migrations"
 )
 
 func main() {
@@ -39,34 +44,137 @@ func main() {
 func run(addr string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	srv := &http.Server{Addr: addr, Handler: handler(), ReadHeaderTimeout: 5 * time.Second}
-	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
-	slog.Info("ployd-api listening", "addr", addr, "version", version.String())
-	select {
-	case err := <-errc:
+	log := slog.Default()
+	cfg, err := configFromEnv(os.Getenv)
+	if err != nil {
 		return err
+	}
+	if err := migrateWithRetry(ctx, cfg.DatabaseURL, log); err != nil {
+		return err
+	}
+	env, err := cfg.envelope()
+	if err != nil {
+		return err
+	}
+	if env == nil {
+		log.Warn("no install key: env var values cannot be stored", "dir", cfg.InstallKeyDir)
+	}
+	store, err := db.Open(ctx, cfg.DatabaseURL, env)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	gh, err := apiserver.NewGitHub(cfg.GitHub)
+	if err != nil {
+		return err
+	}
+	install, err := cfg.install(log)
+	if err != nil {
+		return err
+	}
+	deps := streamDeps{Store: store, Install: install, Logger: log, GRPCAddr: cfg.GRPCAddr,
+		EdgeToken: cfg.EdgeToken, BuilderURL: cfg.BuilderURL, S3: cfg.S3}
+	api, err := apiserver.New(apiserver.Config{Store: store, GitHub: gh, Install: install, Streams: newStreams(deps),
+		WebhookSecret: cfg.WebhookSecret, PublicURL: cfg.PublicURL, InsecureCookies: cfg.InsecureCookies, Logger: log})
+	if err != nil {
+		return err
+	}
+	if cfg.BootstrapToken != "" {
+		if err := api.Bootstrap(ctx, cfg.BootstrapToken, cfg.BootstrapLogin); err != nil {
+			return fmt.Errorf("dev bootstrap: %w", err)
+		}
+		log.Warn("PLOYD_DEV_BOOTSTRAP_TOKEN is set: a platform-admin token exists (development only)",
+			"login", cfg.BootstrapLogin)
+	}
+
+	srv := &http.Server{Addr: addr, Handler: handler(api.Handler(), store.Pool.Ping), ReadHeaderTimeout: 5 * time.Second}
+	errc := make(chan error, 3)
+	go func() {
+		log.Info("ployd-api listening", "addr", addr, "version", version.String())
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errc <- err
+		}
+	}()
+	go func() {
+		if err := startEdge(ctx, deps); err != nil {
+			errc <- fmt.Errorf("edge control server: %w", err)
+		}
+	}()
+	go func() { _ = sweepSessions(ctx, store, log) }()
+	var runErr error
+	select {
+	case runErr = <-errc:
 	case <-ctx.Done():
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := srv.Shutdown(shutdown); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
+	if err := srv.Shutdown(shutdown); err != nil && runErr == nil {
+		runErr = err
 	}
-	return nil
+	return runErr
 }
 
-func handler() http.Handler {
+// migrateWithRetry runs the migrations, waiting for Postgres to come up.
+func migrateWithRetry(ctx context.Context, url string, log *slog.Logger) error {
+	for attempt := 1; ; attempt++ {
+		err := migrations.Up(ctx, url)
+		if err == nil {
+			return nil
+		}
+		if attempt >= 30 {
+			return err
+		}
+		log.Warn("migrations failed; retrying", "attempt", attempt, "err", err)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+// sweepSessions deletes expired sessions hourly.
+func sweepSessions(ctx context.Context, store *db.Store, log *slog.Logger) error {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+			if _, err := store.Sessions().DeleteExpired(ctx, time.Now()); err != nil {
+				log.Warn("session sweep failed", "err", err)
+			}
+		}
+	}
+}
+
+// handler serves the API under /api/v1 plus health endpoints; ready asks
+// Postgres.
+func handler(api http.Handler, ready func(context.Context) error) http.Handler {
 	m := http.NewServeMux()
 	ok := func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("ok\n"))
 	}
 	m.HandleFunc("GET /healthz", ok)
-	m.HandleFunc("GET /readyz", ok)
+	m.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if ready != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			if err := ready(ctx); err != nil {
+				http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+				return
+			}
+		}
+		ok(w, r)
+	})
 	m.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprintf(w, "{\"version\":%q,\"commit\":%q}\n", version.Version, version.Commit)
 	})
+	if api != nil {
+		m.Handle(apiserver.BasePath+"/", api)
+	}
 	return m
 }
