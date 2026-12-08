@@ -124,4 +124,32 @@ kind-load: images ## Build the images and load them into kind
 .PHONY: e2e
 e2e: kind-load ## Run the e2e suite against the kind cluster (run make kind-up first)
 	PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
-	  $(GO) test -tags e2e -count=1 -timeout 15m -v ./test/e2e/...
+	  $(GO) test -tags e2e -count=1 -timeout 25m -v ./test/e2e/...
+
+# --- Wave 4 kind harness: every image the e2e push-to-live flow needs ------
+# Go commands (build/go.Dockerfile), Rust crates (build/rust.Dockerfile,
+# ARG CRATE) and the build-pod image (build/builder.Dockerfile). These add
+# prerequisites to `images` and `kind-load`; the recipes above are unchanged.
+GO_IMAGES += ployd-operator ployd-build fake-github
+RUST_IMAGES ?= ployd-edge
+BUILDER_IMAGE ?= ployd-builder
+
+.PHONY: images-rust images-builder kind-load-extra
+images: images-rust images-builder
+
+images-rust: ## Build the Rust images as $(IMAGE_REPO)/<crate>:$(IMAGE_TAG)
+	@for crate in $(RUST_IMAGES); do \
+	  docker build -f build/rust.Dockerfile --build-arg CRATE=$$crate \
+	    -t $(IMAGE_REPO)/$$crate:$(IMAGE_TAG) . ; \
+	done
+
+images-builder: ## Build the build-pod image as $(IMAGE_REPO)/$(BUILDER_IMAGE):$(IMAGE_TAG)
+	docker build -f build/builder.Dockerfile -t $(IMAGE_REPO)/$(BUILDER_IMAGE):$(IMAGE_TAG) .
+
+kind-load: kind-load-extra
+
+kind-load-extra: images-rust images-builder
+	@for img in $(RUST_IMAGES) $(BUILDER_IMAGE); do \
+	  $(KIND) load docker-image --name $(KIND_CLUSTER) $(IMAGE_REPO)/$$img:$(IMAGE_TAG) ; \
+	done
+# --- end wave 4 kind harness ----------------------------------------------

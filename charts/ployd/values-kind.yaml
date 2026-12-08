@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Values for the local kind cluster and the e2e suite (make kind-up, make
+# e2e): images loaded with `make kind-load`, the dev Postgres, kind's
+# SeaweedFS, the fake GitHub and the dev CA from hack/kind/issuers.yaml.
+#
+#   helm upgrade --install ployd charts/ployd -n ployd-system \
+#     --create-namespace -f charts/ployd/values-kind.yaml
+
+image:
+  repository: ployd.local
+  tag: e2e
+  pullPolicy: Never
+
+# PloydConfig (operator): the main domain every production hostname is
+# under (<project-slug>.ployd.test).
+ployd:
+  mainDomain: ployd.test
+
+# Shared Gateway "ployd" with a wildcard HTTPS listener for *.ployd.test.
+gateway:
+  enabled: true
+  issuer: ployd-dev-ca
+
+postgres:
+  dev:
+    enabled: true
+
+storage:
+  # hack/kind/seaweedfs.yaml
+  endpoint: http://seaweedfs.seaweedfs.svc:8333
+  bucket: ployd
+  region: us-east-1
+  accessKeyId: ployd
+  secretAccessKey: ployd
+  createBucket: true
+
+github:
+  apiURL: http://ployd-fake-github.ployd-system.svc
+  webURL: http://ployd-fake-github.ployd-system.svc
+  appId: 1001
+  appSlug: ployd-test
+  clientId: ployd-dev-client
+  clientSecret: ployd-dev-client-secret
+  webhookSecret: ployd-dev-webhook-secret
+  allowedOrgs: [acme]
+
+secrets:
+  edgeToken: ployd-dev-edge-token-0123456789abcdef
+
+dev:
+  # The e2e suite authenticates with this (PLOYD_E2E_BOOTSTRAP_TOKEN).
+  bootstrapToken: ployd-dev-bootstrap-token-e2e
+
+fakeGithub:
+  enabled: true
+  user: e2e-admin
+  userOrgs: [acme]
