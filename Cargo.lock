@@ -1621,6 +1621,20 @@ name = "ployd-edge"
 version = "0.0.0"
 
 [[package]]
+name = "ployd-egress"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde_json",
+ "tokio",
+ "tower-service",
+]
+
+[[package]]
 name = "ployd-proto"
 version = "0.0.0"
 dependencies = [
