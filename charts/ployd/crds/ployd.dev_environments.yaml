@@ -188,6 +188,11 @@ spec:
               lastRequestTime:
                 format: date-time
                 type: string
+              manifestKey:
+                description: |-
+                  ManifestKey is the SPA manifest of CurrentRelease
+                  (manifests/<release-id>.json); empty for server apps. Added by WP-04.
+                type: string
               observedGeneration:
                 format: int64
                 type: integer

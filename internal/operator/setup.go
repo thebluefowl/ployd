@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 The Ployd Authors
+
+// Package operator is ployd-operator (WP-04, WP-08): it projects Postgres
+// (the source of truth) into Ployd's CRs and turns them into a running SPA.
+//
+//   - The outbox reconciler (Outbox) claims rows the API and the builder
+//     write in the same transaction as each change and applies them to
+//     Project, Environment and Release CRs in the team namespace
+//     ployd-t-<team-slug>, which it creates. A full resync runs at start and
+//     every 10 minutes.
+//   - The Project, Environment and Release controllers re-project their CR
+//     on every event, so a CR edited (or deleted) by hand is put back to
+//     match Postgres, unless it carries ployd.dev/paused.
+//   - The Environment controller makes an SPA environment serve its release:
+//     status (current release, manifest key, Ready), an HTTPRoute per
+//     environment to the ployd-edge Service, the environment's state and
+//     deployed release mirrored to Postgres and, once per pointer swap, a
+//     deploy.succeeded event (which ployd-api's edge server turns into a
+//     RouteUpdate). It also garbage-collects releases beyond the newest 20
+//     per environment, keeping pinned ones and the one serving: the CR goes,
+//     the Postgres row stays with pruned_at set.
+//   - The PloydConfig controller owns the shared Gateway "ployd", its
+//     HTTP-to-HTTPS redirect and the wildcard Certificate "ployd-wildcard".
+package operator
+
+import (
+	"time"
+
+	"k8s.io/apimachinery/pkg/runtime"
+	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	ctrl "sigs.k8s.io/controller-runtime"
+
+	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
+)
+
+// Scheme is the client-go kinds plus Ployd's. Gateway API and cert-manager
+// objects are handled as unstructured.
+func Scheme() *runtime.Scheme {
+	s := runtime.NewScheme()
+	utilruntime.Must(clientgoscheme.AddToScheme(s))
+	utilruntime.Must(v1alpha1.AddToScheme(s))
+	return s
+}
+
+// Config configures the operator.
+type Config struct {
+	Gateway GatewayConfig
+	// KeepReleases per environment (default 20).
+	KeepReleases int
+	// OutboxPoll and Resync: see Outbox.
+	OutboxPoll time.Duration
+	Resync     time.Duration
+}
+
+// Setup adds the controllers and the outbox reconciler to mgr.
+func Setup(mgr ctrl.Manager, store *Store, cfg Config) error {
+	p := &Projector{Client: mgr.GetClient(), Store: store}
+	if err := setupControllers(mgr, store, p, cfg); err != nil {
+		return err
+	}
+	return mgr.Add(&Outbox{Store: store, Projector: p, Log: mgr.GetLogger().WithName("outbox"),
+		Poll: cfg.OutboxPoll, Resync: cfg.Resync})
+}
