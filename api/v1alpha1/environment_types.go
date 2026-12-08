@@ -47,7 +47,10 @@ type EnvironmentSpec struct {
 	Ref GitRef `json:"ref,omitempty"`
 	// Hostnames this environment answers on: its generated hostname first,
 	// then active custom domains.
+	// Each is an RFC 1123 DNS name, lowercase.
 	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:items:MaxLength=253
+	// +kubebuilder:validation:items:Pattern=`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$`
 	Hostnames []string `json:"hostnames"`
 	// ReleaseRef is the Release to run. Changing it is a deploy or rollback.
 	// +optional
@@ -57,7 +60,7 @@ type EnvironmentSpec struct {
 	// +optional
 	Asleep bool `json:"asleep,omitempty"`
 	// Protected requires a team member's session or a share link
-	// (UNCONFIRMED: UC5, previews default to true).
+	// (previews default to true; public is a per-project setting).
 	// +optional
 	Protected bool `json:"protected,omitempty"`
 }
@@ -86,6 +89,7 @@ type EnvironmentStatus struct {
 //
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
+// +kubebuilder:resource:shortName=penv,categories=ployd
 // +kubebuilder:printcolumn:name="Kind",type=string,JSONPath=`.spec.kind`
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="Release",type=string,JSONPath=`.status.currentRelease`

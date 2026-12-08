@@ -3,5 +3,6 @@
 
 package v1alpha1
 
-// Deep-copy functions. WP-01 adds CRD YAML generation alongside.
-//go:generate go tool -modfile=../../tools/go.mod controller-gen object paths=./...
+// Deep-copy functions, and the CRD manifests into the chart's crds/
+// directory so `helm install` installs them before any template.
+//go:generate go tool -modfile=../../tools/go.mod controller-gen object crd paths=./... output:crd:artifacts:config=../../charts/ployd/crds
