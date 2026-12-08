@@ -1,0 +1,15 @@
+{
+  "id": "job_01jf3vj12b4c6d8e0f2g4h6j8k",
+  "projectId": "prj_01jf3v9a2b4c6d8e0f2g4h6j8k",
+  "name": "sync-data",
+  "type": "http",
+  "schedule": "*/5 * * * *",
+  "timeZone": "UTC",
+  "path": "/api/cron/sync-data",
+  "method": "GET",
+  "timeoutSeconds": 60,
+  "retries": 0,
+  "enabled": true,
+  "definedInRepo": true,
+  "nextRunAt": "2026-12-08T11:05:00Z"
+}

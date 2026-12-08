@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ployd.dev/contracts/manifest.schema.json",
+  "title": "Ployd SPA release manifest",
+  "description": "Written by ployd-sync to manifests/<release-id>.json after every file it lists is in blobs/<hash>; read by ployd-edge. Shared contract (WP-0C): add optional fields only. Paths are URL paths starting with '/'. Rules are applied in this order: redirects, routes (rewrites), files, fallback; headers apply to whatever is served.",
+  "type": "object",
+  "required": ["version", "releaseId", "files", "routes", "headers", "redirects", "fallback"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "releaseId": { "type": "string", "pattern": "^rel_[0-9a-z]{26}$" },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "files": {
+      "description": "Every servable file, keyed by URL path (e.g. /index.html, /assets/app-3f2a.js).",
+      "type": "object",
+      "propertyNames": { "pattern": "^/" },
+      "additionalProperties": { "$ref": "#/$defs/file" }
+    },
+    "routes": {
+      "description": "Rewrites: serve another path or proxy to a URL without changing the address bar. Proxy targets outside the cluster go through the outbound guard.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/rewrite" }
+    },
+    "headers": {
+      "description": "Response headers by path pattern. Later entries win for the same header. The edge's defaults (immutable caching for /assets/*, no-cache for HTML) apply where no entry sets Cache-Control.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/headerRule" }
+    },
+    "redirects": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/redirect" }
+    },
+    "fallback": {
+      "description": "History fallback: a path with no file and no extension is answered with this file and status 200. null disables it (static sites, Next.js static mounts).",
+      "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^/" }]
+    },
+    "publicEnv": {
+      "description": "UNCONFIRMED (UC3): runtime-public env vars, served at /__ployd/env.js and injected into HTML. Present only when the project turned runtime-public env on. Values are public by definition.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+      "additionalProperties": { "type": "string" }
+    }
+  },
+  "$defs": {
+    "hash": {
+      "description": "Lowercase hex BLAKE3-256 of the stored bytes; the blob is at blobs/<hash>.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "file": {
+      "type": "object",
+      "required": ["hash", "size", "contentType"],
+      "additionalProperties": false,
+      "properties": {
+        "hash": { "$ref": "#/$defs/hash" },
+        "size": { "type": "integer", "minimum": 0 },
+        "contentType": { "type": "string", "examples": ["text/html; charset=utf-8"] },
+        "encodings": {
+          "description": "Precompressed variants, each its own blob. The edge picks one by Accept-Encoding; the ETag is the identity hash.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["encoding", "hash", "size"],
+            "additionalProperties": false,
+            "properties": {
+              "encoding": { "enum": ["br", "gzip", "zstd"] },
+              "hash": { "$ref": "#/$defs/hash" },
+              "size": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "pattern": {
+      "description": "Path pattern: literal segments, ':name' for one segment, '*' at the end for the rest (captured as :splat).",
+      "type": "string",
+      "pattern": "^/"
+    },
+    "rewrite": {
+      "type": "object",
+      "required": ["source", "destination"],
+      "additionalProperties": false,
+      "properties": {
+        "source": { "$ref": "#/$defs/pattern" },
+        "destination": {
+          "description": "A path in this release, or an http(s) URL to proxy to. May use :name and :splat.",
+          "type": "string",
+          "pattern": "^(/|https?://)"
+        }
+      }
+    },
+    "redirect": {
+      "type": "object",
+      "required": ["source", "destination", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "source": { "$ref": "#/$defs/pattern" },
+        "destination": { "type": "string", "minLength": 1 },
+        "status": { "enum": [301, 302, 303, 307, 308] }
+      }
+    },
+    "headerRule": {
+      "type": "object",
+      "required": ["source", "headers"],
+      "additionalProperties": false,
+      "properties": {
+        "source": { "$ref": "#/$defs/pattern" },
+        "headers": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[A-Za-z0-9-]+$" },
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    }
+  }
+}

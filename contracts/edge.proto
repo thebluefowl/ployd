@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// Control stream between ployd-api and each ployd-edge replica. Shared
+// contract (WP-0C): add fields and messages with new numbers; never reuse or
+// renumber a field, or change what one means.
+//
+// Each edge replica opens ONE bidirectional stream to ployd-api and keeps it
+// for its lifetime, reconnecting with backoff. The first message on the
+// stream is the edge's Hello; ployd-api answers with a full RouteSnapshot,
+// then sends RouteUpdate and Invalidate as things change. Up the stream the
+// edge sends Wake (a request arrived for a sleeping preview), Traffic
+// (periodic request and connection counts that drive the idle timer) and
+// Ack (the route revision it has applied).
+//
+// The same route map is written by ployd-api to `routes/current.json` in
+// object storage (contracts/routes.schema.json, which is the protojson form
+// of RouteSnapshot) on every change, and each replica keeps a last-known-good
+// copy on local disk, so the edge serves with the control plane down.
+
+syntax = "proto3";
+
+package ployd.edge.v1;
+
+option go_package = "github.com/thebluefowl/ployd/internal/edge/v1;edgev1";
+
+import "google/protobuf/timestamp.proto";
+
+service EdgeControlService {
+  rpc Session(stream SessionRequest) returns (stream SessionResponse);
+}
+
+// ---------------------------------------------------------------- edge -> api
+
+message SessionRequest {
+  oneof msg {
+    Hello hello = 1;
+    Wake wake = 2;
+    Traffic traffic = 3;
+    Ack ack = 4;
+  }
+}
+
+message Hello {
+  // Stable for the pod's lifetime (its pod name).
+  string replica_id = 1;
+  // ployd-edge version, for logs and compatibility checks.
+  string version = 2;
+  // Revision of the route map the replica already holds (from disk), or 0.
+  // ployd-api always answers with a full snapshot; this is informational.
+  uint64 have_revision = 3;
+}
+
+// A request arrived for a server-app preview that is not running. The edge
+// holds the request (up to its wake timeout) and waits for a RouteUpdate
+// with state RUNNING for that hostname, or a WakeResult saying otherwise.
+message Wake {
+  string environment_id = 1;
+  string hostname = 2;
+  // Correlates the WakeResult; unique per replica.
+  string request_id = 3;
+}
+
+// Sent every report interval (default 10 s) and whenever a running preview
+// goes from busy to idle. Counts are since the previous report.
+message Traffic {
+  repeated EnvironmentTraffic environments = 1;
+  // Length of the window these counts cover.
+  uint32 window_seconds = 2;
+}
+
+message EnvironmentTraffic {
+  string environment_id = 1;
+  uint64 requests = 2;
+  // Open WebSocket and SSE connections at the end of the window. A preview
+  // with open connections is never put to sleep.
+  uint32 open_connections = 3;
+}
+
+// The replica has applied every change up to `revision`. Lets ployd-api
+// measure propagation (a pointer swap must reach every replica in 1 s).
+message Ack {
+  uint64 revision = 1;
+}
+
+// ---------------------------------------------------------------- api -> edge
+
+message SessionResponse {
+  oneof msg {
+    RouteSnapshot snapshot = 1;
+    RouteUpdate update = 2;
+    Invalidate invalidate = 3;
+    WakeResult wake_result = 4;
+  }
+}
+
+// The whole route map. Replaces whatever the replica held.
+message RouteSnapshot {
+  // Increases with every change install-wide; RouteUpdate and Invalidate
+  // carry the revision they produce.
+  uint64 revision = 1;
+  repeated Route routes = 2;
+  google.protobuf.Timestamp generated_at = 3;
+  // PROPOSED (WP-14): keys that sign preview access cookies and share links.
+  repeated AccessKey access_keys = 4;
+  // Install-wide settings the edge needs.
+  EdgeSettings settings = 5;
+}
+
+// One hostname added, changed or removed.
+message RouteUpdate {
+  uint64 revision = 1;
+  string hostname = 2;
+  // Absent (and removed = true) when the hostname no longer routes.
+  Route route = 3;
+  bool removed = 4;
+}
+
+// Drop cached responses for a hostname (after a deploy, the cached
+// index.html and manifest must go). Blobs are content-addressed and are
+// never invalidated.
+message Invalidate {
+  uint64 revision = 1;
+  string hostname = 2;
+  // Paths to drop; empty means every path of the hostname.
+  repeated string paths = 3;
+}
+
+message WakeResult {
+  string request_id = 1;
+  string environment_id = 2;
+  WakeOutcome outcome = 3;
+  // For QUEUED: 1-based position in the queue for a cap slot.
+  uint32 queue_position = 4;
+  // For FAILED: shown on the error page.
+  string message = 5;
+}
+
+enum WakeOutcome {
+  WAKE_OUTCOME_UNSPECIFIED = 0;
+  // Starting; a RouteUpdate with state RUNNING follows when it is ready.
+  WAKE_OUTCOME_WAKING = 1;
+  // Already running (the edge's view was stale).
+  WAKE_OUTCOME_RUNNING = 2;
+  // The preview cap is full and no idle preview can be evicted: serve the
+  // "Preview queued" page, which refreshes.
+  WAKE_OUTCOME_QUEUED = 3;
+  // Cannot be woken (deleted, failed build, control-plane error).
+  WAKE_OUTCOME_FAILED = 4;
+}
+
+// ---------------------------------------------------------------- routes
+
+message Route {
+  // Lowercase, no port. Unique across the install.
+  string hostname = 1;
+  string team_id = 2;
+  string project_id = 3;
+  string environment_id = 4;
+  EnvironmentKind kind = 5;
+  // Release currently served on this hostname.
+  string release_id = 6;
+
+  oneof target {
+    SpaTarget spa = 10;
+    ServerTarget server = 11;
+  }
+
+  Protection protection = 20;
+  // Per-team request rate limit applied by the edge (0 = install default).
+  uint32 rate_limit_rps = 21;
+}
+
+enum EnvironmentKind {
+  ENVIRONMENT_KIND_UNSPECIFIED = 0;
+  ENVIRONMENT_KIND_PRODUCTION = 1;
+  ENVIRONMENT_KIND_PREVIEW = 2;
+  // Immutable per-release URL (<project>-<release-short-id>.<domain>).
+  ENVIRONMENT_KIND_RELEASE = 3;
+}
+
+// Served entirely by the edge from object storage.
+message SpaTarget {
+  // Object key of the current manifest: manifests/<release-id>.json
+  // (contracts/manifest.schema.json).
+  string manifest_key = 1;
+  // Up to 3 earlier manifests of the same environment, newest first. Hashed
+  // assets they list keep being served so open tabs can load lazy chunks.
+  repeated string previous_manifest_keys = 2;
+}
+
+// A server app (node-server workload) behind the edge. Production server
+// apps are normally routed by the Gateway straight to their Service; they
+// appear here only when the edge serves part of them (static_mounts) or
+// protects them. Server-app previews always route through the edge, which
+// is also their wake proxy.
+message ServerTarget {
+  // In-cluster Service to forward to, e.g. web.ployd-t-acme.svc.cluster.local.
+  string service_host = 1;
+  uint32 service_port = 2;
+  ServerState state = 3;
+  // Paths the edge serves from object storage instead of the pods, e.g.
+  // Next.js `_next/static` uploaded by ployd-sync.
+  repeated StaticMount static_mounts = 4;
+  // Upstream timeout, from [server] route_timeout (default 60 s).
+  uint32 route_timeout_seconds = 5;
+}
+
+enum ServerState {
+  SERVER_STATE_UNSPECIFIED = 0;
+  SERVER_STATE_RUNNING = 1;
+  // No pods; a request triggers Wake.
+  SERVER_STATE_SLEEPING = 2;
+  // Wake requested; hold requests until RUNNING.
+  SERVER_STATE_WAKING = 3;
+  // Waiting for a cap slot; serve the "Preview queued" page.
+  SERVER_STATE_QUEUED = 4;
+}
+
+message StaticMount {
+  // URL path prefix, e.g. "/_next/static/".
+  string path_prefix = 1;
+  // Manifest listing the files under that prefix.
+  string manifest_key = 2;
+}
+
+// UNCONFIRMED (UC5): previews are protected by default.
+message Protection {
+  // When false, anyone can open the hostname.
+  bool enabled = 1;
+  // Team whose members may pass. A visitor without a valid access cookie is
+  // redirected to ployd-api to sign in, which sets one for this hostname.
+  string team_id = 2;
+}
+
+// PROPOSED (WP-14). The design says previews need a team member's session
+// or a signed, expiring share link, but not how the edge checks either
+// without calling the API. Proposal: ployd-api signs short-lived access
+// cookies and share-link tokens with Ed25519; the edge verifies them
+// offline with these public keys. Rotated by sending a new snapshot.
+message AccessKey {
+  string key_id = 1;
+  // Raw 32-byte Ed25519 public key.
+  bytes public_key = 2;
+  google.protobuf.Timestamp not_after = 3;
+}
+
+message EdgeSettings {
+  // PROPOSED (WP-14): where to send a visitor who needs to sign in, e.g.
+  // https://ployd.acme.com/api/v1/edge/auth.
+  string auth_url = 1;
+  // How long to hold a request for a waking preview before showing the
+  // "Starting" page. Default 30.
+  uint32 wake_timeout_seconds = 2;
+  // Report interval for Traffic. Default 10.
+  uint32 traffic_report_seconds = 3;
+}

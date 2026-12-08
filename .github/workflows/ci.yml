@@ -33,8 +33,27 @@ jobs:
           args: --build-tags e2e
       - run: go build ./...
       - run: go test -race ./...
-      - name: make generate is a no-op on a clean tree
-        run: make generate && git diff --exit-code
+
+  generated:
+    name: Generated code is current
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: make generate changes nothing
+        run: |
+          make generate
+          git status --porcelain
+          git diff --exit-code
+          test -z "$(git status --porcelain)"
 
   rust:
     name: Rust

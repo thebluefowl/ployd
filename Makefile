@@ -71,13 +71,18 @@ lint-ts:
 lint-chart:
 	$(HELM) lint charts/ployd
 
+.PHONY: test-contracts
+test-contracts: ## Validate every contract example
+	$(GO) test ./contracts/...
+
 .PHONY: headers
 headers: ## Check SPDX license headers
 	hack/check-headers.sh
 
 .PHONY: generate
-generate: ## Run code generators (CRDs arrive with WP-01)
+generate: ## Regenerate code from contracts/ and api/ (Go, TS; Rust builds its own)
 	$(GO) generate ./...
+	$(PNPM) --filter @ployd/api-client run generate
 
 .PHONY: images
 images: ## Build the Go images as $(IMAGE_REPO)/<cmd>:$(IMAGE_TAG)
