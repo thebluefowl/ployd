@@ -148,8 +148,15 @@ func biLogs(t *testing.T, k *pods.Kube, name string) string {
 
 func biKubectl(t *testing.T, args ...string) (string, error) {
 	t.Helper()
-	out, err := exec.Command("kubectl", args...).CombinedOutput()
-	return strings.TrimSpace(string(out)), err
+	// stdout only: kubectl prints deprecation warnings on stderr.
+	var stderr strings.Builder
+	cmd := exec.Command("kubectl", args...)
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return strings.TrimSpace(string(out) + stderr.String()), err
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 // A build cannot reach the metadata address, the Kubernetes API or any
@@ -160,8 +167,13 @@ func TestBuildPodNetworkIsolation(t *testing.T) {
 	if _, err := biKubectl(t, "-n", biNamespace, "get", "networkpolicy", "ployd-build-pods"); err != nil {
 		t.Skip("NetworkPolicy ployd-build-pods is not installed")
 	}
-	apiIP, _ := biKubectl(t, "get", "endpoints", "kubernetes", "-o", "jsonpath={.subsets[0].addresses[0].ip}")
-	apiPort, _ := biKubectl(t, "get", "endpoints", "kubernetes", "-o", "jsonpath={.subsets[0].ports[0].port}")
+	apiIP, _ := biKubectl(t, "-n", "default", "get", "endpointslices", "-l", "kubernetes.io/service-name=kubernetes",
+		"-o", "jsonpath={.items[0].endpoints[0].addresses[0]}")
+	apiPort, _ := biKubectl(t, "-n", "default", "get", "endpointslices", "-l", "kubernetes.io/service-name=kubernetes",
+		"-o", "jsonpath={.items[0].ports[0].port}")
+	if apiIP == "" || apiPort == "" {
+		t.Fatalf("no endpoint for the kubernetes Service: %q:%q", apiIP, apiPort)
+	}
 	blocked := []string{"169.254.169.254:80", "kubernetes.default.svc.cluster.local:443", apiIP + ":" + apiPort}
 	if _, err := biKubectl(t, "-n", "ployd-system", "get", "service", "ployd-api"); err == nil {
 		blocked = append(blocked, "ployd-api.ployd-system.svc.cluster.local:80")
@@ -198,6 +210,12 @@ const try1 = (hp) => new Promise((res) => {
 		}
 	}
 	t.Logf("probes: %v", result)
+	if t.Failed() {
+		// Which CNI enforces (or not) the policy.
+		ds, _ := biKubectl(t, "-n", "kube-system", "get", "ds", "-o", "wide")
+		logs, _ := biKubectl(t, "-n", "kube-system", "logs", "ds/kindnet", "--tail=60")
+		t.Logf("kube-system DaemonSets:\n%s\nkindnet log:\n%s", ds, logs)
+	}
 }
 
 // A build cannot read another project's cache: project B's pod sees none of
