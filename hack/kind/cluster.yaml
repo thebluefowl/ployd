@@ -1,0 +1,6 @@
+# kind cluster for local development and the e2e suite.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: ployd
+nodes:
+  - role: control-plane

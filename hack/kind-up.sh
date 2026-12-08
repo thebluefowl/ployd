@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Creates the local kind cluster with Ployd's dependencies: Envoy Gateway
+# (Gateway API), cert-manager with a self-signed development CA, and
+# SeaweedFS as the S3 object store. Safe to run again: an existing cluster
+# is reused and every install is an upgrade.
+set -euo pipefail
+
+CLUSTER=${KIND_CLUSTER:-ployd}
+ENVOY_GATEWAY_VERSION=${ENVOY_GATEWAY_VERSION:-v1.10.0}
+CERT_MANAGER_VERSION=${CERT_MANAGER_VERSION:-v1.21.3}
+SEAWEEDFS_VERSION=${SEAWEEDFS_VERSION:-4.57}
+KIND_NODE_IMAGE=${KIND_NODE_IMAGE:-}
+
+here=$(cd "$(dirname "$0")" && pwd)
+for tool in kind kubectl helm docker; do
+  command -v "$tool" >/dev/null || { echo "kind-up: $tool is not installed" >&2; exit 1; }
+done
+
+step() { printf '\n==> %s\n' "$*"; }
+# retry N cmd...: run cmd until it succeeds, at most N times, 3s apart
+# (webhooks can take a few seconds to answer after their pods are ready).
+retry() {
+  local n=$1; shift
+  for ((i = 1; i <= n; i++)); do
+    "$@" && return 0
+    sleep 3
+  done
+  return 1
+}
+start=$(date +%s)
+
+if kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
+  step "Reusing kind cluster $CLUSTER"
+else
+  step "Creating kind cluster $CLUSTER"
+  args=(--name "$CLUSTER" --config "$here/kind/cluster.yaml" --wait 120s)
+  [[ -n $KIND_NODE_IMAGE ]] && args+=(--image "$KIND_NODE_IMAGE")
+  kind create cluster "${args[@]}"
+fi
+kubectl config use-context "kind-$CLUSTER" >/dev/null
+
+# The three installs are independent, so run them side by side.
+step "Installing Envoy Gateway $ENVOY_GATEWAY_VERSION, cert-manager $CERT_MANAGER_VERSION and SeaweedFS $SEAWEEDFS_VERSION"
+logs=$(mktemp -d)
+helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm \
+  --version "$ENVOY_GATEWAY_VERSION" -n envoy-gateway-system --create-namespace \
+  --wait --timeout 5m >"$logs/eg" 2>&1 &
+eg=$!
+helm upgrade --install cert-manager oci://quay.io/jetstack/charts/cert-manager \
+  --version "$CERT_MANAGER_VERSION" -n cert-manager --create-namespace \
+  --set crds.enabled=true --wait --timeout 5m >"$logs/cm" 2>&1 &
+cm=$!
+sed "s/SEAWEEDFS_VERSION/$SEAWEEDFS_VERSION/" "$here/kind/seaweedfs.yaml" | kubectl apply -f - >"$logs/sw" 2>&1
+fail=0
+wait $eg || { echo "Envoy Gateway install failed:"; cat "$logs/eg"; fail=1; }
+wait $cm || { echo "cert-manager install failed:"; cat "$logs/cm"; fail=1; }
+[[ $fail == 0 ]] || exit 1
+
+step "Configuring the GatewayClass and the development CA"
+retry 20 kubectl apply -f "$here/kind/gatewayclass.yaml"
+retry 20 kubectl apply -f "$here/kind/issuers.yaml"
+
+step "Waiting for everything to be ready"
+kubectl wait --for=condition=Accepted gatewayclass/ployd --timeout=120s
+kubectl wait --for=condition=Ready clusterissuer/ployd-selfsigned clusterissuer/ployd-dev-ca --timeout=120s
+kubectl -n seaweedfs rollout status deploy/seaweedfs --timeout=180s
+
+printf '\nkind cluster %s is ready in %ss.\n' "$CLUSTER" "$(( $(date +%s) - start ))"
