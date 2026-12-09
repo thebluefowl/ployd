@@ -19,6 +19,10 @@ var (
 		Name: "ployd_operator_deploys_total",
 		Help: "Pointer swaps recorded (deploy.succeeded events written).",
 	})
+	deployFailuresTotal = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "ployd_operator_deploy_failures_total",
+		Help: "Rollouts that could not finish (deploy.failed events written).",
+	})
 	releasesPrunedTotal = prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "ployd_operator_releases_pruned_total",
 		Help: "Release CRs removed by garbage collection.",
@@ -30,5 +34,5 @@ var (
 )
 
 func init() {
-	ctrlmetrics.Registry.MustRegister(outboxAppliedTotal, deploysTotal, releasesPrunedTotal, resyncsTotal)
+	ctrlmetrics.Registry.MustRegister(outboxAppliedTotal, deploysTotal, deployFailuresTotal, releasesPrunedTotal, resyncsTotal)
 }
