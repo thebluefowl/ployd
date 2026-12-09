@@ -131,11 +131,6 @@ app.kubernetes.io/component: {{ .component }}
 - name: PLOYD_DATABASE_URL
   valueFrom:
     secretKeyRef:
-      {{- if eq (toString .Values.postgres.mode) "cnpg" }}
-      # The CloudNativePG Cluster's app Secret (templates/postgres-cnpg.yaml).
-      name: ployd-pg-app
-      key: uri
-      {{- else }}
       name: {{ include "ployd.secret.database" . }}
       key: {{ include "ployd.secret.databaseKey" . }}
 {{- end -}}

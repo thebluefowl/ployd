@@ -10,9 +10,6 @@
   the Secret CNPG creates, ployd-pg-app, key uri (ployd.env.database).
 */ -}}
 {{- if include "ployd.cnpg.enabled" . }}
-{{- if .Values.postgres.dev.enabled }}
-{{- fail "postgres.mode cnpg and postgres.dev.enabled are exclusive: set postgres.dev.enabled=false" }}
-{{- end }}
 {{- if and .Values.restore.enabled .Values.backup.enabled (eq .Values.restore.serverName .Values.backup.serverName) }}
 {{- fail (printf "restore: backup.serverName must differ from restore.serverName (%q): a restored cluster archives under a new name, CloudNativePG refuses to archive into a non-empty one" .Values.restore.serverName) }}
 {{- end }}
