@@ -312,17 +312,45 @@ edge:
 # Read by every component through the "ployd.commonEnv" helper
 # (templates/_helpers.tpl) and the Secrets in templates/secrets.yaml.
 
-# Postgres. Set url (a DSN), or existingSecret (a Secret with key "url"),
-# or dev.enabled for an in-cluster Postgres 16 (kind only).
+# Postgres, the single source of truth. postgres.mode picks where it runs
+# (charts/ployd/README.md, "Postgres"):
+#   dev      an in-cluster Postgres 16 with its data in an emptyDir (kind
+#            and throwaway installs only)
+#   cnpg     a CloudNativePG Cluster "ployd-pg" (templates/postgres-cnpg.yaml,
+#            WP-32); components read its Secret ployd-pg-app (key uri). Needs
+#            the CloudNativePG operator (hack/install-prereqs.sh).
+#   external a Postgres you run: external.existingSecret (key uri), or url
+#            (stored in the ployd-database Secret)
+# Empty: dev when dev.enabled (older values files), else external.
 postgres:
+  mode: ""
   url: ""
+  # Older form of external.existingSecret: a Secret with key "url".
   existingSecret: ""
+  external:
+    # A Secret in this namespace holding the DSN.
+    existingSecret: ""
+    key: uri
+  # Sizing of the CloudNativePG Cluster (mode cnpg). The Cluster itself is
+  # templates/postgres-cnpg.yaml (WP-32).
+  cnpg:
+    instances: 1
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
   dev:
     enabled: false
     image: postgres:16
     user: ployd
     password: ployd
     database: ployd
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 512Mi
 
 # S3-compatible object storage (blobs/, manifests/, routes/, encodings/).
 storage:
@@ -365,6 +393,23 @@ dev:
   # When set, ployd-api creates a platform-admin user, a default team and
   # an API token with this value at start. Never set it in production.
   bootstrapToken: ""
+
+# Logs and metrics (charts/ployd/README.md, "Observability"):
+#   off      no history: the dashboard streams live logs from the Kubernetes
+#            API and shows current pod metrics from metrics-server
+#   lite     the bundled Loki and Prometheus, 7 days of logs and metrics
+#   full     the bundled Loki and Prometheus, 14 days of logs, 30 of metrics
+#   external a Loki and a Prometheus-compatible API you already run
+# The bundled ones are installed by hack/install-prereqs.sh in the
+# ployd-observability namespace; set lokiURL/prometheusURL to use others.
+observability:
+  level: "off"
+  lokiURL: ""
+  prometheusURL: ""
+
+# Which install profile these values came from (values-small.yaml,
+# values-standard.yaml); shown in NOTES and on the PloydConfig. Informational.
+profile: ""
 
 # The fake GitHub (cmd/fake-github), for kind and e2e only.
 fakeGithub:

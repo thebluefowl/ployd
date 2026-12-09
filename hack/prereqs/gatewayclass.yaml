@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The GatewayClass "ployd" (gateway.className) and the EnvoyProxy that sizes
+# the Envoy pods behind Ployd's Gateway. Double-underscore placeholders come from
+# hack/prereqs/<profile>.env (hack/install-prereqs.sh).
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: ployd
+  namespace: envoy-gateway-system
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyDeployment:
+        replicas: __ENVOY_PROXY_REPLICAS__
+        container:
+          resources:
+            requests:
+              cpu: __ENVOY_PROXY_CPU__
+              memory: __ENVOY_PROXY_MEMORY__
+            limits:
+              memory: 1Gi
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: ployd
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: ployd
+    namespace: envoy-gateway-system

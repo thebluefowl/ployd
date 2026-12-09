@@ -1,8 +1,8 @@
 {{- /* SPDX-License-Identifier: AGPL-3.0-only */ -}}
-{{- /* Development Postgres 16 (postgres.dev.enabled, kind only): one pod,
-       data in an emptyDir, lost when the pod goes. Production uses an
-       external Postgres (postgres.url or postgres.existingSecret). */ -}}
-{{- if .Values.postgres.dev.enabled }}
+{{- /* Development Postgres 16 (postgres.mode dev, kind only): one pod,
+       data in an emptyDir, lost when the pod goes. Production uses
+       CloudNativePG (mode cnpg) or an external Postgres (mode external). */ -}}
+{{- if eq (include "ployd.postgres.mode" .) "dev" }}
 {{- $sel := dict "app.kubernetes.io/name" "ployd-postgres" "app.kubernetes.io/instance" .Release.Name }}
 apiVersion: apps/v1
 kind: Deployment
@@ -59,11 +59,7 @@ spec:
             capabilities:
               drop: ["ALL"]
           resources:
-            requests:
-              cpu: 50m
-              memory: 128Mi
-            limits:
-              memory: 512Mi
+            {{- toYaml .Values.postgres.dev.resources | nindent 12 }}
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data

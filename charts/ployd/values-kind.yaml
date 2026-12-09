@@ -30,8 +30,11 @@ workloads:
   rolloutTimeout: 2m
 
 postgres:
-  dev:
-    enabled: true
+  mode: dev
+
+# No Loki or Prometheus on the e2e cluster.
+observability:
+  level: "off"
 
 storage:
   # hack/kind/seaweedfs.yaml
