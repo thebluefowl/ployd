@@ -23,7 +23,7 @@ type Repo struct {
 
 // Repos lists every fixture repository.
 func Repos() []Repo {
-	return []Repo{{Owner: "acme", Name: "vite-spa", Files: sub("vite-spa")}}
+	return append([]Repo{{Owner: "acme", Name: "vite-spa", Files: sub("vite-spa")}}, BenchRepos()...)
 }
 
 // ViteSPA is test/fixtures/vite-spa, served as acme/vite-spa.
