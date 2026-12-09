@@ -1,0 +1,56 @@
+{{- /* SPDX-License-Identifier: AGPL-3.0-only */ -}}
+{{- /* WP-08. The Gateway "ployd", its HTTPS redirect, the wildcard
+     Certificate "ployd-wildcard" and the per-environment HTTPRoutes are
+     reconciled by ployd-operator from the PloydConfig. The chart only adds
+     the production issuer: ACME DNS-01 on Cloudflare (gateway.acme). On
+     kind, hack/kind/issuers.yaml provides the ClusterIssuer ployd-dev-ca. */ -}}
+{{- if and .Values.gateway.enabled .Values.gateway.acme.enabled }}
+{{- $acme := .Values.gateway.acme }}
+{{- $secret := default (printf "%s-cloudflare" $acme.name) $acme.existingSecret }}
+{{- if not $acme.email }}
+{{- fail "gateway.acme.email is required for the ACME issuer" }}
+{{- end }}
+{{- if not $acme.existingSecret }}
+{{- if not $acme.cloudflareApiToken }}
+{{- fail "gateway.acme needs cloudflareApiToken (or existingSecret)" }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  # A ClusterIssuer reads its secrets from cert-manager's namespace.
+  name: {{ $secret }}
+  namespace: {{ $acme.certManagerNamespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  api-token: {{ $acme.cloudflareApiToken | quote }}
+---
+{{- end }}
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ $acme.name }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+spec:
+  acme:
+    server: {{ $acme.server }}
+    email: {{ $acme.email }}
+    privateKeySecretRef:
+      name: {{ $acme.name }}-account-key
+    solvers:
+      - dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: {{ $secret }}
+              key: api-token
+        {{- with .Values.ployd.mainDomain }}
+        selector:
+          dnsZones:
+            - {{ . | quote }}
+            {{- with $.Values.ployd.previewDomain }}
+            - {{ . | quote }}
+            {{- end }}
+        {{- end }}
+{{- end }}

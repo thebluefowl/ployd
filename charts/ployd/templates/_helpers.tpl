@@ -41,3 +41,152 @@ app.kubernetes.io/component: {{ .component }}
 {{- define "ployd.image" -}}
 {{- printf "%s/%s:%s" .root.Values.image.repository .name (default .root.Chart.AppVersion .root.Values.image.tag) -}}
 {{- end -}}
+
+{{/* ------------------------------------------------------------------
+     Shared environment (kind harness, wave 4). Every Ployd component
+     includes "ployd.commonEnv" in its container's env:
+
+       env:
+         {{- include "ployd.commonEnv" . | nindent 12 }}
+
+     and, if it needs the install key (envelope encryption), the volume
+     and mount helpers below. The finer helpers (ployd.env.*) let a
+     component take only what it needs; commonEnv is all of them.
+     ------------------------------------------------------------------ */}}
+
+{{/* Names of the Secrets the chart creates (fixed: other components and
+     the docs refer to them by name). */}}
+{{- define "ployd.secret.database" -}}
+{{- default "ployd-database" .Values.postgres.existingSecret -}}
+{{- end -}}
+{{- define "ployd.secret.s3" -}}
+{{- default "ployd-s3" .Values.storage.existingSecret -}}
+{{- end -}}
+{{- define "ployd.secret.github" -}}
+{{- default "ployd-github" .Values.github.existingSecret -}}
+{{- end -}}
+{{- define "ployd.secret.edgeToken" -}}ployd-edge-token{{- end -}}
+{{- define "ployd.secret.installKey" -}}ployd-install-key{{- end -}}
+{{- define "ployd.secret.devBootstrap" -}}ployd-dev-bootstrap{{- end -}}
+
+{{/* ployd.secretValue: the decoded value of key in an existing Secret, or
+     default. Keeps generated secrets stable across upgrades (lookup is
+     empty under helm template, which then shows a fresh value).
+     dict "root" $ "name" "ployd-github" "key" "webhook-secret" "default" "x" */}}
+{{- define "ployd.secretValue" -}}
+{{- $s := lookup "v1" "Secret" .root.Release.Namespace .name -}}
+{{- if and $s $s.data (hasKey $s.data .key) -}}
+{{- index $s.data .key | b64dec -}}
+{{- else -}}
+{{- .default -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The dev Postgres' DSN (postgres.dev.enabled). */}}
+{{- define "ployd.postgres.devURL" -}}
+{{- $d := .Values.postgres.dev -}}
+{{- printf "postgres://%s:%s@ployd-postgres.%s.svc:5432/%s?sslmode=disable" $d.user $d.password .Release.Namespace $d.database -}}
+{{- end -}}
+
+{{- define "ployd.env.database" -}}
+- name: PLOYD_DATABASE_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "ployd.secret.database" . }}
+      key: url
+{{- end -}}
+
+{{- define "ployd.env.s3" -}}
+- name: PLOYD_S3_ENDPOINT
+  value: {{ .Values.storage.endpoint | quote }}
+- name: PLOYD_S3_BUCKET
+  value: {{ .Values.storage.bucket | quote }}
+- name: PLOYD_S3_REGION
+  value: {{ .Values.storage.region | quote }}
+- name: AWS_ACCESS_KEY_ID
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "ployd.secret.s3" . }}
+      key: access-key-id
+      optional: true
+- name: AWS_SECRET_ACCESS_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "ployd.secret.s3" . }}
+      key: secret-access-key
+      optional: true
+{{- end -}}
+
+{{/* The GitHub App (installation tokens, the API's base URL): ployd-api
+     and ployd-build. */}}
+{{- define "ployd.env.githubApp" -}}
+- name: PLOYD_GITHUB_API_URL
+  value: {{ .Values.github.apiURL | quote }}
+- name: PLOYD_GITHUB_APP_ID
+  value: {{ .Values.github.appId | toString | quote }}
+- name: PLOYD_GITHUB_APP_PRIVATE_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "ployd.secret.github" . }}
+      key: app-private-key
+      optional: true
+{{- end -}}
+
+{{/* Sign-in with GitHub (OAuth app) and push webhooks: ployd-api only. */}}
+{{- define "ployd.env.githubWeb" -}}
+- name: PLOYD_GITHUB_OAUTH_URL
+  value: {{ .Values.github.webURL | quote }}
+- name: PLOYD_GITHUB_CLIENT_ID
+  value: {{ .Values.github.clientId | quote }}
+- name: PLOYD_GITHUB_CLIENT_SECRET
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "ployd.secret.github" . }}
+      key: client-secret
+      optional: true
+- name: PLOYD_GITHUB_WEBHOOK_SECRET
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "ployd.secret.github" . }}
+      key: webhook-secret
+      optional: true
+{{- end -}}
+
+{{- define "ployd.env.edgeToken" -}}
+- name: PLOYD_EDGE_TOKEN
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "ployd.secret.edgeToken" . }}
+      key: token
+{{- end -}}
+
+{{/* ployd.commonEnv: what ployd-api and ployd-build both read: the
+     database, object storage, the GitHub App and where the install key is
+     mounted. Other components take the finer helpers they need (the
+     operator only ployd.env.database, the edge ployd.env.s3 and its
+     token). */}}
+{{- define "ployd.commonEnv" -}}
+{{ include "ployd.env.database" . }}
+{{ include "ployd.env.s3" . }}
+{{ include "ployd.env.githubApp" . }}
+- name: PLOYD_INSTALL_KEY_DIR
+  value: /var/run/ployd/install-key
+{{- end -}}
+
+{{/* The install key Secret as a pod volume and its mount at
+     /var/run/ployd/install-key (internal/crypto/envelope KeysFromDir):
+       volumes:
+         {{- include "ployd.installKeyVolume" . | nindent 8 }}
+       volumeMounts:
+         {{- include "ployd.installKeyVolumeMount" . | nindent 12 }} */}}
+{{- define "ployd.installKeyVolume" -}}
+- name: install-key
+  secret:
+    secretName: {{ include "ployd.secret.installKey" . }}
+    defaultMode: 0400
+{{- end -}}
+{{- define "ployd.installKeyVolumeMount" -}}
+- name: install-key
+  mountPath: /var/run/ployd/install-key
+  readOnly: true
+{{- end -}}

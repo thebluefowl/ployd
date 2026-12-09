@@ -1,0 +1,293 @@
+{{- /* SPDX-License-Identifier: AGPL-3.0-only */ -}}
+{{- /* ployd-build (WP-05): the build scheduler in the release namespace, its
+       RBAC in the builds namespace, and the NetworkPolicy every build pod
+       gets. */ -}}
+{{- if .Values.build.enabled }}
+{{- $component := dict "root" . "component" "build" }}
+{{- $name := printf "%s-build" (include "ployd.fullname" .) }}
+{{- $buildsNs := .Values.namespaces.builds }}
+{{- $tag := default .Chart.AppVersion .Values.image.tag }}
+{{- $images := list }}
+{{- range $major, $ref := .Values.build.builderImages }}
+{{- $images = append $images (printf "%s=%s" $major $ref) }}
+{{- end }}
+{{- if not $images }}
+{{- $images = list (printf "%s=%s/ployd-builder:%s" .Values.build.nodeVersion .Values.image.repository $tag) }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: build
+---
+# Build pods, their per-build Secrets and the per-project cache claims, in
+# the builds namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $buildsNs }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: build
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "create", "delete", "deletecollection"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "delete", "deletecollection"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $buildsNs }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: build
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+# Nodes, read-only: consistent-hash placement and lost-builder detection.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: build
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: build
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: build
+spec:
+  replicas: {{ .Values.build.replicas }}
+  selector:
+    matchLabels:
+      {{- include "ployd.selector" $component | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ployd.labels" . | nindent 8 }}
+        app.kubernetes.io/component: build
+    spec:
+      serviceAccountName: {{ $name }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      # Running builds keep going while the scheduler restarts; a new
+      # replica adopts them.
+      terminationGracePeriodSeconds: 15
+      containers:
+        - name: build
+          image: {{ include "ployd.image" (dict "root" . "name" "ployd-build") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["--addr=:{{ .Values.build.port }}"]
+          env:
+            {{- include "ployd.commonEnv" . | nindent 12 }}
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: PLOYD_BUILD_NAMESPACE
+              value: {{ $buildsNs | quote }}
+            - name: PLOYD_BUILDER_IMAGES
+              value: {{ join "," $images | quote }}
+            - name: PLOYD_BUILDER_IMAGE_DIGEST
+              value: {{ .Values.build.builderImageDigest | quote }}
+            - name: PLOYD_BUILDER_PULL_POLICY
+              value: {{ .Values.build.builderPullPolicy | quote }}
+            - name: PLOYD_BUILD_CPU
+              value: {{ .Values.build.pod.cpu | quote }}
+            - name: PLOYD_BUILD_CPU_LIMIT
+              value: {{ .Values.build.pod.cpuLimit | quote }}
+            - name: PLOYD_BUILD_TIMEOUT
+              value: {{ .Values.build.timeout | quote }}
+            - name: PLOYD_BUILD_MAX_CONCURRENT
+              value: {{ .Values.build.maxConcurrent | quote }}
+            - name: PLOYD_BUILD_CACHE_TYPE
+              value: {{ .Values.build.cache.type | quote }}
+            - name: PLOYD_BUILD_CACHE_STORAGE_CLASS
+              value: {{ .Values.build.cache.storageClass | quote }}
+            - name: PLOYD_BUILD_CACHE_SIZE
+              value: {{ .Values.build.cache.size | quote }}
+            - name: PLOYD_BUILD_NODE_SELECTOR
+              value: {{ include "ployd.build.kv" .Values.build.pod.nodeSelector | quote }}
+            - name: PLOYD_BUILD_TOLERATIONS
+              value: {{ toJson .Values.build.pod.tolerations | quote }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.build.port }}
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.build.resources | nindent 12 }}
+          volumeMounts:
+            - name: install-key
+              mountPath: /var/run/ployd/install-key
+              readOnly: true
+      volumes:
+        - name: install-key
+          secret:
+            secretName: ployd-install-key
+            optional: true
+      {{- with .Values.build.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.build.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.build.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+# ployd-api proxies live build logs from here:
+# GET http://ployd-build.<namespace>:8080/builds/{id}/logs?follow=1
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: build
+spec:
+  selector:
+    {{- include "ployd.selector" $component | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.build.port }}
+      targetPort: http
+      protocol: TCP
+{{- if .Values.build.networkPolicy.enabled }}
+---
+# Build pods: no ingress at all. Egress: DNS, the object store and the
+# allowed in-cluster services (values build.networkPolicy.allow), and the
+# internet except the metadata address, the cluster's pod and service
+# ranges and the Kubernetes API (blockedCIDRs). Package registries are too
+# many to allowlist, so the internet stays open in v1.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ployd-build-pods
+  namespace: {{ $buildsNs }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: build
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/managed-by: ployd
+      app.kubernetes.io/component: build
+  policyTypes: ["Ingress", "Egress"]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.build.networkPolicy.dns.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.build.networkPolicy.dns.podLabels | nindent 14 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- range .Values.build.networkPolicy.allow }}
+    # {{ .name }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .podLabels | nindent 14 }}
+      {{- with .ports }}
+      ports:
+        {{- range . }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              {{- toYaml .Values.build.networkPolicy.blockedCIDRs | nindent 14 }}
+        {{- with .Values.build.networkPolicy.blockedCIDRsV6 }}
+        - ipBlock:
+            cidr: ::/0
+            except:
+              {{- toYaml . | nindent 14 }}
+        {{- end }}
+{{- end }}
+{{- end }}
+
+{{- /* ployd.build.kv: a map as "k=v,k2=v2" (sorted). */ -}}
+{{- define "ployd.build.kv" -}}
+{{- $out := list -}}
+{{- range $k, $v := . -}}
+{{- $out = append $out (printf "%s=%s" $k $v) -}}
+{{- end -}}
+{{- join "," $out -}}
+{{- end -}}

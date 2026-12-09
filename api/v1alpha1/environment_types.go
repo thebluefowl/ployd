@@ -73,6 +73,10 @@ type EnvironmentStatus struct {
 	// during a rollout).
 	// +optional
 	CurrentRelease string `json:"currentRelease,omitempty"`
+	// ManifestKey is the SPA manifest of CurrentRelease
+	// (manifests/<release-id>.json); empty for server apps. Added by WP-04.
+	// +optional
+	ManifestKey string `json:"manifestKey,omitempty"`
 	// +optional
 	ReadyReplicas int32 `json:"readyReplicas,omitempty"`
 	// +optional

@@ -5,7 +5,11 @@
 // talks to: a GitHub App with installations, installation access tokens,
 // repositories with per-user permissions, commit statuses, check runs, and
 // signed webhook deliveries (push, pull_request including fork PRs, and
-// installation events).
+// installation events). It also holds repository content (commits and
+// branch heads, served as GitHub-style tarballs), signs users in through
+// the OAuth web flow (auto-approved) with their organisations, and, with
+// Options.Control, offers /__fake/* endpoints to commit and push from
+// outside the process (cmd/fake-github, the kind e2e suite).
 //
 // It is meant for tests in other packages (WP-03 API, WP-12 previews, WP-26
 // Vercel import) and for the kind e2e suite, so they never call github.com.

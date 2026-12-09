@@ -1,0 +1,82 @@
+{
+  "comment": "Conformance table for ployd-edge's SPA rules (tests/conformance.rs). One release is deployed on spa.example.test; each case is a request and what the answer must hold. {etag:/path} stands for the ETag of that file. headers: exact values; absent: headers that must not be present; body / bodyContains: the body.",
+  "files": {
+    "/index.html": "<!doctype html><html><head><title>app</title></head><body>app shell</body></html>",
+    "/assets/app-3f2a9c.js": "console.log('app')",
+    "/assets/app-3f2a9c.css": "body{}",
+    "/favicon.ico": "ICO",
+    "/docs/index.html": "<html><body>docs</body></html>",
+    "/404.html": "<html><body>not here</body></html>",
+    "/data.json": "{\"a\":1}",
+    "/my file.txt": "spaced"
+  },
+  "encodings": {
+    "/assets/app-3f2a9c.js": { "br": "BROTLI-BYTES", "gzip": "GZIP-BYTES" }
+  },
+  "manifest": {
+    "redirects": [
+      { "source": "/old", "destination": "/new", "status": 301 },
+      { "source": "/blog/:slug", "destination": "/posts/:slug", "status": 302 },
+      { "source": "/ext/*", "destination": "https://example.com/:splat", "status": 308 },
+      { "source": "/index.html", "destination": "/should-not-win", "status": 301 }
+    ],
+    "routes": [
+      { "source": "/about", "destination": "/docs/index.html" },
+      { "source": "/u/:id/profile", "destination": "/docs/" }
+    ],
+    "headers": [
+      { "source": "/*", "headers": { "X-Frame-Options": "DENY", "X-Layer": "first" } },
+      { "source": "/docs/*", "headers": { "X-Layer": "second" } },
+      { "source": "/data.json", "headers": { "Cache-Control": "public, max-age=60" } }
+    ]
+  },
+  "cases": [
+    { "name": "root serves index.html", "path": "/", "status": 200, "bodyContains": "app shell",
+      "headers": { "cache-control": "no-cache", "etag": "{etag:/index.html}", "content-type": "text/html; charset=utf-8", "x-frame-options": "DENY" } },
+    { "name": "history fallback for an extensionless path", "path": "/settings/profile", "status": 200, "bodyContains": "app shell",
+      "headers": { "cache-control": "no-cache", "etag": "{etag:/index.html}" } },
+    { "name": "history fallback keeps the query", "path": "/dashboard?tab=2", "status": 200, "bodyContains": "app shell" },
+    { "name": "missing file with an extension is 404 with 404.html", "path": "/missing.png", "status": 404, "bodyContains": "not here" },
+    { "name": "missing asset is 404", "path": "/assets/gone-1234.js", "status": 404 },
+    { "name": "hashed asset is immutable", "path": "/assets/app-3f2a9c.css", "status": 200, "body": "body{}",
+      "headers": { "cache-control": "public, max-age=31536000, immutable", "etag": "{etag:/assets/app-3f2a9c.css}" } },
+    { "name": "identity when nothing is accepted", "path": "/assets/app-3f2a9c.js", "status": 200, "body": "console.log('app')",
+      "headers": { "vary": "Accept-Encoding", "cache-control": "public, max-age=31536000, immutable" }, "absent": ["content-encoding"] },
+    { "name": "brotli preferred", "path": "/assets/app-3f2a9c.js", "request": { "accept-encoding": "gzip, deflate, br" }, "status": 200,
+      "body": "BROTLI-BYTES", "headers": { "content-encoding": "br", "etag": "{etag:/assets/app-3f2a9c.js}", "content-length": "12" } },
+    { "name": "gzip when only gzip", "path": "/assets/app-3f2a9c.js", "request": { "accept-encoding": "gzip" }, "status": 200,
+      "body": "GZIP-BYTES", "headers": { "content-encoding": "gzip" } },
+    { "name": "br refused with q=0", "path": "/assets/app-3f2a9c.js", "request": { "accept-encoding": "br;q=0, gzip;q=0.5" }, "status": 200,
+      "body": "GZIP-BYTES", "headers": { "content-encoding": "gzip" } },
+    { "name": "higher q wins over preference", "path": "/assets/app-3f2a9c.js", "request": { "accept-encoding": "br;q=0.2, gzip;q=0.9" }, "status": 200,
+      "body": "GZIP-BYTES" },
+    { "name": "unknown encoding is identity", "path": "/assets/app-3f2a9c.js", "request": { "accept-encoding": "deflate" }, "status": 200,
+      "body": "console.log('app')", "absent": ["content-encoding"] },
+    { "name": "If-None-Match hit is 304", "path": "/assets/app-3f2a9c.js", "request": { "if-none-match": "{etag:/assets/app-3f2a9c.js}" }, "status": 304,
+      "body": "", "headers": { "etag": "{etag:/assets/app-3f2a9c.js}", "cache-control": "public, max-age=31536000, immutable" } },
+    { "name": "If-None-Match list and weak", "path": "/", "request": { "if-none-match": "\"x\", W/{etag:/index.html}" }, "status": 304 },
+    { "name": "If-None-Match miss is 200", "path": "/", "request": { "if-none-match": "\"other\"" }, "status": 200 },
+    { "name": "HEAD has headers and no body", "method": "HEAD", "path": "/assets/app-3f2a9c.css", "status": 200, "body": "",
+      "headers": { "content-length": "6" } },
+    { "name": "POST to a file is 405", "method": "POST", "path": "/", "status": 405, "headers": { "allow": "GET, HEAD" } },
+    { "name": "other files revalidate", "path": "/favicon.ico", "status": 200, "headers": { "cache-control": "public, max-age=0, must-revalidate" } },
+    { "name": "header rule overrides cache-control", "path": "/data.json", "status": 200, "headers": { "cache-control": "public, max-age=60" } },
+    { "name": "later header rule wins", "path": "/docs/", "status": 200, "headers": { "x-layer": "second", "x-frame-options": "DENY" } },
+    { "name": "directory index with slash", "path": "/docs/", "status": 200, "bodyContains": "docs" },
+    { "name": "directory index without slash", "path": "/docs", "status": 200, "bodyContains": "docs" },
+    { "name": "percent-encoded file name", "path": "/my%20file.txt", "status": 200, "body": "spaced" },
+    { "name": "permanent redirect", "path": "/old", "status": 301, "headers": { "location": "/new" } },
+    { "name": "redirect keeps the query", "path": "/old?x=1&y=2", "status": 301, "headers": { "location": "/new?x=1&y=2" } },
+    { "name": "redirect with a named segment", "path": "/blog/hello-world", "status": 302, "headers": { "location": "/posts/hello-world" } },
+    { "name": "redirect to an external URL with splat", "path": "/ext/a/b", "status": 308, "headers": { "location": "https://example.com/a/b" } },
+    { "name": "redirects come before files", "path": "/index.html", "status": 301, "headers": { "location": "/should-not-win" } },
+    { "name": "redirect applies to any method", "method": "POST", "path": "/old", "status": 301 },
+    { "name": "internal rewrite", "path": "/about", "status": 200, "bodyContains": "docs", "headers": { "cache-control": "no-cache" } },
+    { "name": "internal rewrite to a directory", "path": "/u/42/profile", "status": 200, "bodyContains": "docs" },
+    { "name": "/__ployd/ paths are the edge's own", "path": "/__ployd/anything", "status": 404 },
+    { "name": "env.js is 404 without publicEnv", "path": "/__ployd/env.js", "status": 404 },
+    { "name": "no env script without publicEnv", "path": "/", "status": 200, "bodyNotContains": "__ployd/env.js" },
+    { "name": "unknown hostname", "host": "nobody.example.test", "path": "/", "status": 404 },
+    { "name": "hostname is case-insensitive with a port", "host": "SPA.example.test:8080", "path": "/", "status": 200 }
+  ]
+}

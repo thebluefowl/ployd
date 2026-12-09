@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 The Ployd Authors
+
+package main
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"strconv"
+	"strings"
+
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/rest"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/thebluefowl/ployd/api/v1alpha1"
+	"github.com/thebluefowl/ployd/internal/apiserver"
+	"github.com/thebluefowl/ployd/internal/crypto/envelope"
+)
+
+// s3Config is the object storage the edge control server writes
+// routes/current.json to (wave-4 conventions).
+type s3Config struct {
+	Endpoint string // PLOYD_S3_ENDPOINT
+	Bucket   string // PLOYD_S3_BUCKET, default "ployd"
+	Region   string // PLOYD_S3_REGION, default "us-east-1"
+	// AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY are read by the S3 client.
+}
+
+// config is ployd-api's environment.
+type config struct {
+	DatabaseURL     string // PLOYD_DATABASE_URL (required)
+	InstallKeyDir   string // PLOYD_INSTALL_KEY_DIR, default /var/run/ployd/install-key
+	PublicURL       string // PLOYD_PUBLIC_URL, e.g. https://ployd.example.com
+	InsecureCookies bool   // PLOYD_INSECURE_COOKIES=true (plain-HTTP dev only)
+	WebhookSecret   string // PLOYD_GITHUB_WEBHOOK_SECRET
+	GitHub          apiserver.GitHubConfig
+	// InstallSource is "kubernetes" (the PloydConfig CR "ployd"; default
+	// when running in a cluster) or "env" (PLOYD_MAIN_DOMAIN,
+	// PLOYD_PLATFORM_ADMINS; default outside a cluster).
+	InstallSource  string // PLOYD_INSTALL_CONFIG
+	MainDomain     string // PLOYD_MAIN_DOMAIN (env source only)
+	PlatformAdmins []string
+	BootstrapToken string // PLOYD_DEV_BOOTSTRAP_TOKEN (dev only)
+	BootstrapLogin string // PLOYD_DEV_BOOTSTRAP_LOGIN, default ployd-dev-admin
+	GRPCAddr       string // PLOYD_GRPC_ADDR, default :9090
+	EdgeToken      string // PLOYD_EDGE_TOKEN
+	BuilderURL     string // PLOYD_BUILDER_URL, default http://ployd-build.ployd-system:8080
+	S3             s3Config
+}
+
+func configFromEnv(get func(string) string) (config, error) {
+	or := func(k, def string) string {
+		if v := get(k); v != "" {
+			return v
+		}
+		return def
+	}
+	c := config{
+		DatabaseURL:     get("PLOYD_DATABASE_URL"),
+		InstallKeyDir:   or("PLOYD_INSTALL_KEY_DIR", "/var/run/ployd/install-key"),
+		PublicURL:       get("PLOYD_PUBLIC_URL"),
+		InsecureCookies: get("PLOYD_INSECURE_COOKIES") == "true",
+		WebhookSecret:   get("PLOYD_GITHUB_WEBHOOK_SECRET"),
+		GitHub: apiserver.GitHubConfig{
+			APIURL:        or("PLOYD_GITHUB_API_URL", "https://api.github.com"),
+			WebURL:        or("PLOYD_GITHUB_OAUTH_URL", "https://github.com"),
+			PrivateKeyPEM: []byte(get("PLOYD_GITHUB_APP_PRIVATE_KEY")),
+			ClientID:      get("PLOYD_GITHUB_CLIENT_ID"),
+			ClientSecret:  get("PLOYD_GITHUB_CLIENT_SECRET"),
+		},
+		InstallSource:  get("PLOYD_INSTALL_CONFIG"),
+		MainDomain:     strings.ToLower(get("PLOYD_MAIN_DOMAIN")),
+		BootstrapToken: get("PLOYD_DEV_BOOTSTRAP_TOKEN"),
+		BootstrapLogin: or("PLOYD_DEV_BOOTSTRAP_LOGIN", "ployd-dev-admin"),
+		GRPCAddr:       or("PLOYD_GRPC_ADDR", ":9090"),
+		EdgeToken:      get("PLOYD_EDGE_TOKEN"),
+		BuilderURL:     or("PLOYD_BUILDER_URL", "http://ployd-build.ployd-system:8080"),
+		S3: s3Config{Endpoint: get("PLOYD_S3_ENDPOINT"), Bucket: or("PLOYD_S3_BUCKET", "ployd"),
+			Region: or("PLOYD_S3_REGION", "us-east-1")},
+	}
+	for _, a := range strings.Split(get("PLOYD_PLATFORM_ADMINS"), ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			c.PlatformAdmins = append(c.PlatformAdmins, a)
+		}
+	}
+	if c.DatabaseURL == "" {
+		return c, errors.New("PLOYD_DATABASE_URL is required")
+	}
+	if v := get("PLOYD_GITHUB_APP_ID"); v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return c, fmt.Errorf("PLOYD_GITHUB_APP_ID: %w", err)
+		}
+		c.GitHub.AppID = id
+	}
+	switch c.InstallSource {
+	case "", "kubernetes", "env":
+	default:
+		return c, fmt.Errorf("PLOYD_INSTALL_CONFIG must be kubernetes or env, not %q", c.InstallSource)
+	}
+	return c, nil
+}
+
+// envelope opens the install key directory; a missing directory gives a
+// nil envelope (secret columns then fail with db.ErrNoKeys).
+func (c config) envelope() (*envelope.Envelope, error) {
+	if _, err := os.Stat(c.InstallKeyDir); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	keys, err := envelope.KeysFromDir(c.InstallKeyDir)
+	if err != nil {
+		return nil, err
+	}
+	return envelope.NewLocal(keys), nil
+}
+
+// install returns where the PloydConfig spec comes from.
+func (c config) install(log *slog.Logger) (apiserver.InstallConfig, error) {
+	source := c.InstallSource
+	rc, inClusterErr := rest.InClusterConfig()
+	if source == "" {
+		source = "env"
+		if inClusterErr == nil {
+			source = "kubernetes"
+		}
+	}
+	if source == "env" {
+		log.Info("install config from the environment", "mainDomain", c.MainDomain)
+		return apiserver.NewStaticInstall(apiserver.InstallInfo{MainDomain: c.MainDomain,
+			PlatformAdmins: c.PlatformAdmins}), nil
+	}
+	if inClusterErr != nil {
+		return nil, fmt.Errorf("PLOYD_INSTALL_CONFIG=kubernetes outside a cluster: %w", inClusterErr)
+	}
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		return nil, err
+	}
+	cl, err := client.New(rc, client.Options{Scheme: scheme})
+	if err != nil {
+		return nil, err
+	}
+	return &apiserver.KubeInstall{Client: cl}, nil
+}

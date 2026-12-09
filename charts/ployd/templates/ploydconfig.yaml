@@ -1,0 +1,22 @@
+{{- /* SPDX-License-Identifier: AGPL-3.0-only */ -}}
+{{- /* The one install-wide PloydConfig, from values "ployd". The operator
+     reconciles the Gateway and the wildcard Certificate from it. */ -}}
+{{- if not .Values.ployd.platformAdmins }}
+{{- fail "ployd.platformAdmins must name at least one platform admin (an email or GitHub login)" }}
+{{- end }}
+apiVersion: ployd.dev/v1alpha1
+kind: PloydConfig
+metadata:
+  name: ployd
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+spec:
+  platformAdmins:
+    {{- toYaml .Values.ployd.platformAdmins | nindent 4 }}
+  {{- with .Values.ployd.mainDomain }}
+  mainDomain: {{ . | lower | quote }}
+  {{- end }}
+  {{- with .Values.ployd.previewDomain }}
+  previewDomain: {{ . | lower | quote }}
+  {{- end }}
+  maxPreviews: {{ .Values.ployd.maxPreviews }}
