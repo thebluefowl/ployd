@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 The Ployd Authors
+
+package fixtures_test
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/BurntSushi/toml"
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/thebluefowl/ployd/contracts"
+	"github.com/thebluefowl/ployd/test/fixtures"
+	"github.com/thebluefowl/ployd/test/fixtures/gen"
+)
+
+func walk(t *testing.T, fsys fs.FS) map[string][]byte {
+	t.Helper()
+	out := map[string][]byte{}
+	if err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(fsys, p)
+		out[p] = b
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func validatePloydToml(t *testing.T, src []byte) map[string]any {
+	t.Helper()
+	b, err := contracts.FS.ReadFile(contracts.PloydSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schemaDoc, err := jsonschema.UnmarshalJSON(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := jsonschema.NewCompiler()
+	if err := c.AddResource(contracts.PloydSchema, schemaDoc); err != nil {
+		t.Fatal(err)
+	}
+	s, err := c.Compile(contracts.PloydSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v map[string]any
+	if _, err := toml.Decode(string(src), &v); err != nil {
+		t.Fatal(err)
+	}
+	j, _ := json.Marshal(v)
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(j))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Validate(doc); err != nil {
+		t.Error(err)
+	}
+	return v
+}
+
+// Every benchmark fixture is a repository with a build script, a committed
+// lockfile and a valid ployd.toml, and nothing installed or built.
+func TestBenchFixtures(t *testing.T) {
+	if len(fixtures.Repos()) != 1+len(fixtures.BenchFixtures) {
+		t.Errorf("Repos() has %d repositories", len(fixtures.Repos()))
+	}
+	for _, name := range fixtures.BenchFixtures {
+		t.Run(name, func(t *testing.T) {
+			files := walk(t, fixtures.Bench(name))
+			for p := range files {
+				if strings.Contains("/"+p, "/node_modules/") || strings.HasPrefix(p, ".next/") || strings.HasPrefix(p, "dist/") {
+					t.Errorf("embedded %s", p)
+				}
+			}
+			var pkg struct {
+				Scripts map[string]string `json:"scripts"`
+			}
+			if err := json.Unmarshal(files["package.json"], &pkg); err != nil {
+				t.Fatal(err)
+			}
+			if pkg.Scripts["build"] == "" {
+				t.Error("no build script")
+			}
+			if files["package-lock.json"] == nil && files["pnpm-lock.yaml"] == nil {
+				t.Error("no lockfile")
+			}
+			if files["ployd.toml"] == nil {
+				t.Fatal("no ployd.toml")
+			}
+			validatePloydToml(t, files["ployd.toml"])
+		})
+	}
+}
+
+// The committed generated files of next-finmo-shape are what
+// test/fixtures/gen writes (go run ./test/fixtures/gen/fixturegen
+// -fixture next-finmo-shape), on disk and embedded.
+func TestFinmoShapeGeneratedIsCurrent(t *testing.T) {
+	embedded := walk(t, fixtures.Bench("next-finmo-shape"))
+	for p, want := range gen.Finmo() {
+		disk, err := os.ReadFile(filepath.Join("next-finmo-shape", filepath.FromSlash(p)))
+		if err != nil || !bytes.Equal(disk, want) {
+			t.Errorf("%s is stale on disk (%v): run go run ./test/fixtures/gen/fixturegen -fixture next-finmo-shape", p, err)
+		}
+		if !bytes.Equal(embedded[p], want) {
+			t.Errorf("%s is not embedded as generated", p)
+		}
+	}
+	// Nothing generated is left over from an older generator.
+	for p := range embedded {
+		if strings.HasSuffix(p, "/route.ts") || strings.HasPrefix(p, "app/sections/") {
+			if _, ok := gen.Finmo()[p]; !ok {
+				t.Errorf("%s is not generated any more: delete it", p)
+			}
+		}
+	}
+}
+
+var envRefRE = regexp.MustCompile(`process\.env\.([A-Z0-9_]+)`)
+
+// next-finmo-shape has the shape WP-15/16/19a/26 build on.
+func TestFinmoShape(t *testing.T) {
+	files := walk(t, fixtures.Bench("next-finmo-shape"))
+
+	var routes, waitUntil, crons []string
+	for p, b := range files {
+		if !strings.HasSuffix(p, "/route.ts") {
+			continue
+		}
+		routes = append(routes, p)
+		s := string(b)
+		if !strings.Contains(s, `export const dynamic = "force-dynamic";`) {
+			t.Errorf("%s is not force-dynamic", p)
+		}
+		if strings.Contains(s, `from "@vercel/functions"`) {
+			if !strings.Contains(s, "waitUntil(") {
+				t.Errorf("%s imports @vercel/functions without waitUntil", p)
+			}
+			waitUntil = append(waitUntil, p)
+		}
+		if strings.HasPrefix(p, "app/api/cron/") {
+			if !strings.Contains(s, "checkCron(req)") {
+				t.Errorf("%s does not check CRON_SECRET", p)
+			}
+			crons = append(crons, "/"+strings.TrimSuffix(strings.TrimPrefix(p, "app/"), "/route.ts"))
+		}
+	}
+	if len(routes) != gen.FinmoRouteCount {
+		t.Errorf("%d route handlers, want %d", len(routes), gen.FinmoRouteCount)
+	}
+	if len(waitUntil) != 5 {
+		t.Errorf("%d waitUntil routes, want 5: %v", len(waitUntil), waitUntil)
+	}
+	if !strings.Contains(string(files["lib/cron.ts"]), "Bearer ${secret}") {
+		t.Error("lib/cron.ts does not compare the Bearer CRON_SECRET header")
+	}
+
+	// vercel.json: ten crons, each a route, and ployd.toml's jobs the same.
+	var vj struct {
+		Crons []struct{ Path, Schedule string } `json:"crons"`
+	}
+	if err := json.Unmarshal(files["vercel.json"], &vj); err != nil {
+		t.Fatal(err)
+	}
+	if len(vj.Crons) != 10 {
+		t.Errorf("%d crons, want 10", len(vj.Crons))
+	}
+	sort.Strings(crons)
+	var vpaths []string
+	five := 0
+	for _, c := range vj.Crons {
+		vpaths = append(vpaths, c.Path)
+		if strings.HasPrefix(c.Schedule, "*/5 ") {
+			five++
+		}
+	}
+	sort.Strings(vpaths)
+	if strings.Join(crons, ",") != strings.Join(vpaths, ",") {
+		t.Errorf("cron routes %v, vercel.json %v", crons, vpaths)
+	}
+	if five < 2 {
+		t.Errorf("%d five-minute crons, want at least 2", five)
+	}
+	toml := validatePloydToml(t, files["ployd.toml"])
+	jobs, _ := toml["jobs"].([]map[string]any)
+	if len(jobs) != 10 {
+		t.Errorf("ployd.toml has %d jobs, want 10", len(jobs))
+	}
+
+	// Middleware: a cookie check with a matcher.
+	mw := string(files["middleware.ts"])
+	if !strings.Contains(mw, "req.cookies.get(SESSION_COOKIE)") || !strings.Contains(mw, "matcher:") {
+		t.Error("middleware.ts is not a cookie check with a matcher")
+	}
+
+	// next.config: standalone, and the .pptx traced into the deck route.
+	nc := string(files["next.config.mjs"])
+	if !strings.Contains(nc, `output: "standalone"`) || !strings.Contains(nc, "outputFileTracingIncludes") ||
+		!strings.Contains(nc, `"./lib/assets/deck-template.pptx"`) {
+		t.Errorf("next.config.mjs:\n%s", nc)
+	}
+	pptx := files["lib/assets/deck-template.pptx"]
+	zr, err := zip.NewReader(bytes.NewReader(pptx), int64(len(pptx)))
+	if err != nil {
+		t.Fatalf("deck-template.pptx is not a zip: %v", err)
+	}
+	if len(zr.File) == 0 || zr.File[0].Name != "[Content_Types].xml" {
+		t.Error("deck-template.pptx has no [Content_Types].xml first")
+	}
+	if !strings.Contains(string(files["app/api/analytics/board-deck/route.ts"]), "lib/assets/deck-template.pptx") {
+		t.Error("the deck route does not read the .pptx")
+	}
+
+	// Env: 37 names, read only in lib/env.ts, all in .env.example.
+	read := map[string]bool{}
+	for p, b := range files {
+		if !strings.HasSuffix(p, ".ts") && !strings.HasSuffix(p, ".tsx") {
+			continue
+		}
+		for _, m := range envRefRE.FindAllStringSubmatch(string(b), -1) {
+			if p != "lib/env.ts" {
+				t.Errorf("%s reads process.env.%s outside lib/env.ts", p, m[1])
+			}
+			read[m[1]] = true
+		}
+	}
+	example := map[string]bool{}
+	for _, line := range strings.Split(string(files[".env.example"]), "\n") {
+		if name, _, ok := strings.Cut(line, "="); ok && !strings.HasPrefix(line, "#") {
+			if example[name] {
+				t.Errorf(".env.example lists %s twice", name)
+			}
+			example[name] = true
+		}
+	}
+	if len(read) != 37 || len(example) != 37 {
+		t.Errorf("%d env names read, %d in .env.example, want 37 each", len(read), len(example))
+	}
+	for n := range read {
+		if !example[n] {
+			t.Errorf("%s is read but not in .env.example", n)
+		}
+	}
+	if !read["CRON_SECRET"] || !read["UPSTASH_REDIS_REST_URL"] {
+		t.Error("CRON_SECRET or UPSTASH_REDIS_REST_URL is not read")
+	}
+
+	var pkg struct {
+		Dependencies map[string]string `json:"dependencies"`
+	}
+	if err := json.Unmarshal(files["package.json"], &pkg); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(pkg.Dependencies["next"], "14.") || pkg.Dependencies["@vercel/functions"] == "" {
+		t.Errorf("dependencies %v: want next 14 and @vercel/functions", pkg.Dependencies)
+	}
+	if _, ok := files["app/layout.tsx"]; !ok {
+		t.Error("no app/layout.tsx (App Router)")
+	}
+}
+
+func TestViteReactGenerator(t *testing.T) {
+	a, b := gen.ViteReact(gen.ViteReact50kLines), gen.ViteReact(gen.ViteReact50kLines)
+	lines := 0
+	for p, body := range a {
+		if !bytes.Equal(body, b[p]) {
+			t.Fatalf("%s differs between runs", p)
+		}
+		if !strings.HasPrefix(p, gen.ViteReactDir+"/") || !strings.HasSuffix(p, ".jsx") {
+			t.Errorf("generated %s", p)
+		}
+		lines += bytes.Count(body, []byte("\n"))
+	}
+	if lines != gen.ViteReact50kLines {
+		t.Errorf("%d lines, want %d", lines, gen.ViteReact50kLines)
+	}
+	if _, err := fs.Stat(fixtures.Bench("vite-react-50k"), "src/generated"); err == nil {
+		t.Error("vite-react-50k's generated components are embedded")
+	}
+}

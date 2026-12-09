@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# The web app is built from its own directory; packages/ui is a workspace
+# dependency.
+[build]
+framework = "vite"
+root = "apps/web"
+output = "dist"

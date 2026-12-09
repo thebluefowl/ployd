@@ -1,0 +1,8 @@
+{
+  "name": "pnpm-monorepo-fixture",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "build": "pnpm --filter web run build"
+  }
+}

@@ -30,7 +30,7 @@ jobs:
       - uses: golangci/golangci-lint-action@v8
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
-          args: --build-tags e2e,envtest
+          args: --build-tags e2e,envtest,bench
       - run: go build ./...
       - run: go test -race ./...
 
@@ -322,6 +322,26 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
           ls dist/assets/*.js dist/assets/*.css
+
+  fixtures-build:
+    name: Benchmark fixtures build (npm ci && npm run build)
+    runs-on: ubuntu-latest
+    # WP-11: every benchmark fixture installs from its committed lockfile
+    # and builds; next-finmo-shape's standalone server is smoke-tested.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      # pnpm (the version the root package.json pins) for pnpm-monorepo.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Build every fixture
+        run: hack/build-fixtures.sh
 
   dashboard-e2e:
     name: Dashboard e2e (Playwright, mock API)
