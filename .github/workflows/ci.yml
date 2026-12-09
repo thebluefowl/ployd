@@ -345,3 +345,78 @@ jobs:
         with:
           name: playwright-report
           path: web/dashboard/playwright-report
+
+  # WP-32: what the chart renders for backups and restores (helm template).
+  chart-backup:
+    name: Chart backup and restore rendering
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - run: helm lint charts/ployd -f charts/ployd/values-kind.yaml --set postgres.dev.enabled=false --set postgres.mode=cnpg --set backup.enabled=true --set storage.versioning=true
+      - run: PLOYD_REQUIRE_HELM=1 go test -count=1 -v ./test/chart/... ./internal/installkey/...
+
+  # WP-32 restore drill: install with the CNPG Postgres and backups, deploy
+  # the fixtures, back up, delete the kind cluster, restore into a new one
+  # and check every app serves with its env values. SeaweedFS runs as a
+  # Docker container outside kind (KIND_S3_HOST) so its data survives.
+  e2e-restore:
+    name: e2e restore drill on kind
+    runs-on: ubuntu-latest
+    needs: [go]
+    timeout-minutes: 100
+    env:
+      PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
+      PLOYD_E2E_RESTORE: "1"
+      KIND_CNPG: "1"
+      KIND_S3_HOST: ployd-s3
+      # The Express fixture's image lives in the in-cluster registry, which
+      # does not survive the cluster (docs/RESTORE.md, "Images"); turn it on
+      # once the registry stores images in the object store.
+      PLOYD_E2E_RESTORE_EXPRESS: "0"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install kind
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSLo "$RUNNER_TEMP/bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: make kind-up (CNPG, SeaweedFS outside the cluster)
+        timeout-minutes: 15
+        run: make kind-up
+      - name: Build and load every image
+        timeout-minutes: 25
+        run: make kind-load
+      - name: Restore drill
+        timeout-minutes: 60
+        run: |
+          start=$(date +%s)
+          PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
+            go test -tags e2e -count=1 -timeout 58m -run TestRestoreDrill -v ./test/e2e/...
+          echo "restore drill took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          mkdir -p "$PLOYD_E2E_ARTIFACTS"
+          kubectl get pods -A -o wide || true
+          docker logs --tail 200 ployd-s3 > "$PLOYD_E2E_ARTIFACTS/seaweedfs.txt" 2>&1 || true
+          kind export logs --name ployd "$PLOYD_E2E_ARTIFACTS/kind-logs" || true
+      - name: Upload restore diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-restore-diagnostics
+          path: ${{ env.PLOYD_E2E_ARTIFACTS }}
+          if-no-files-found: ignore

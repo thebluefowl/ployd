@@ -4,3 +4,4 @@ This is the chart skeleton: only the API placeholder runs. Check it with
 
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ployd.fullname" . }}-api 8080:80
   curl localhost:8080/healthz
+{{- include "ployd.notes.installKey" . }}

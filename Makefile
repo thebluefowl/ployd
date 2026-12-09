@@ -158,6 +158,12 @@ kind-load: images ## Build the images and load them into kind
 	  $(KIND) load docker-image --name $(KIND_CLUSTER) $(IMAGE_REPO)/$$cmd:$(IMAGE_TAG) ; \
 	done
 
+.PHONY: e2e-restore
+e2e-restore: ## WP-32 restore drill (deletes and recreates the cluster; run KIND_CNPG=1 KIND_S3_HOST=ployd-s3 make kind-up kind-load first)
+	PLOYD_E2E_RESTORE=1 KIND_CNPG=1 KIND_S3_HOST=$${KIND_S3_HOST:-ployd-s3} \
+	  PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
+	  $(GO) test -tags e2e -count=1 -timeout 80m -run TestRestoreDrill -v ./test/e2e/...
+
 .PHONY: e2e
 e2e: kind-load ## Run the e2e suite against the kind cluster (run make kind-up first)
 	PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \

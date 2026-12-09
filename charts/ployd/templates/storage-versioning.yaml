@@ -1,0 +1,91 @@
+{{- /* SPDX-License-Identifier: AGPL-3.0-only */ -}}
+{{- /* WP-32: turns on object versioning on the bucket (storage.versioning),
+       so an overwritten or deleted object can be brought back from its
+       previous version. Runs after the bucket Job (weight 0). Requests are
+       signed (SigV4) when the storage Secret holds credentials, anonymous
+       otherwise (kind's SeaweedFS). Fails the install when the store
+       refuses: a store without versioning needs replication instead
+       (docs/RESTORE.md). */ -}}
+{{- if .Values.storage.versioning }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ployd-bucket-versioning
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: bucket-versioning
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "1"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        {{- include "ployd.labels" . | nindent 8 }}
+        app.kubernetes.io/component: bucket-versioning
+    spec:
+      restartPolicy: Never
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: versioning
+          image: {{ .Values.storage.bucketJobImage | quote }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: URL
+              value: {{ printf "%s/%s?versioning" (trimSuffix "/" .Values.storage.endpoint) .Values.storage.bucket | quote }}
+            - name: REGION
+              value: {{ .Values.storage.region | quote }}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ployd.secret.s3" . }}
+                  key: access-key-id
+                  optional: true
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ployd.secret.s3" . }}
+                  key: secret-access-key
+                  optional: true
+          command:
+            - sh
+            - -c
+            - |
+              set -u
+              sign=""
+              if [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
+                sign="--aws-sigv4 aws:amz:$REGION:s3 --user $AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY"
+              fi
+              body='<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Enabled</Status></VersioningConfiguration>'
+              for i in $(seq 30); do
+                # shellcheck disable=SC2086
+                code=$(curl -s -o /tmp/out -w '%{http_code}' $sign -X PUT -H 'Content-Type: application/xml' --data "$body" "$URL") || code=000
+                if [ "$code" = 200 ]; then
+                  # shellcheck disable=SC2086
+                  curl -s $sign "$URL"; echo
+                  echo "versioning enabled on $URL"; exit 0
+                fi
+                echo "attempt $i: $code $(cat /tmp/out 2>/dev/null)"; sleep 2
+              done
+              echo "the object store refused bucket versioning; use its replication instead (docs/RESTORE.md)" >&2
+              exit 1
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}
