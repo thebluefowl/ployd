@@ -82,6 +82,29 @@ operator:
   tolerations: []
   affinity: {}
 
+# Server apps (WP-13, ployd-operator's node-server driver).
+workloads:
+  # Pods of a production server app at least (its HPA's floor): 2 in the
+  # standard profile, 1 in small. Previews run one pod and sleep at zero.
+  minReplicas: 2
+  # Pod ceiling of one environment when the team's settings name none
+  # (teams.quota.maxReplicas).
+  maxReplicas: 4
+  # How long new pods may take to become ready before the deploy fails and
+  # the previous release keeps serving.
+  rolloutTimeout: 5m
+  networkPolicies:
+    # Default-deny NetworkPolicies in every team namespace. App pods then
+    # reach DNS, their team's pods and the internet only.
+    enabled: true
+    # Namespaces that may connect to app pods besides the release namespace
+    # (ployd-system): the Gateway's proxies (Envoy Gateway).
+    ingressNamespaces: [envoy-gateway-system]
+    # Ranges never treated as internet; empty: RFC 1918, 100.64/10,
+    # link-local, loopback (and IPv6 ULA/link-local). Add the cluster's pod,
+    # Service and node ranges when they are public addresses.
+    blockedCIDRs: []
+
 # ployd-build (WP-05): the build scheduler and the build pods it runs in the
 # builds namespace (one pod per build).
 build:

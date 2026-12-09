@@ -24,6 +24,11 @@ gateway:
   enabled: true
   issuer: ployd-dev-ca
 
+# One pod per production server app on kind.
+workloads:
+  minReplicas: 1
+  rolloutTimeout: 2m
+
 postgres:
   dev:
     enabled: true

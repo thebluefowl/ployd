@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -18,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
+	"github.com/thebluefowl/ployd/internal/operator/workload"
 )
 
 // Projector writes Postgres rows into CRs. Postgres is the source of
@@ -32,6 +34,8 @@ import (
 type Projector struct {
 	Client client.Client
 	Store  *Store
+	// Network, when set, is applied to every team namespace.
+	Network *workload.NetworkRules
 }
 
 // Apply projects one outbox kind ("project", "environment", "release").
@@ -84,7 +88,17 @@ func (p *Projector) applyProject(ctx context.Context, row ProjectRow) (*v1alpha1
 // ensureNamespace creates the team's namespace, ployd-t-<team-slug>.
 func (p *Projector) ensureNamespace(ctx context.Context, row ProjectRow) error {
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: row.Namespace, Labels: labels(row.TeamID, "", "", "")}}
-	return p.apply(ctx, ns, nil)
+	if err := p.apply(ctx, ns, nil); err != nil || p.Network == nil {
+		return err
+	}
+	// Default deny, then the Gateway, ployd-system, DNS, the team's own
+	// pods and the internet (WP-13, main.md "Security and isolation").
+	for _, np := range p.Network.NetworkPolicies(row.Namespace, row.TeamID) {
+		if err := p.apply(ctx, np, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ApplyEnvironment projects an environment (and its project).
@@ -123,6 +137,8 @@ func (p *Projector) applyEnvironment(ctx context.Context, prj ProjectRow, env En
 	if env.RefPR != nil {
 		spec.Ref.PullRequest = *env.RefPR
 	}
+	// Only previews sleep; production never does.
+	spec.Asleep = env.Asleep && env.Kind == string(v1alpha1.EnvironmentPreview)
 	if env.CurrentReleaseID != nil {
 		spec.ReleaseRef = &v1alpha1.ObjectRef{Name: CRName(*env.CurrentReleaseID)}
 	}
@@ -188,7 +204,7 @@ func releaseCR(prj ProjectRow, env EnvironmentRow, rel ReleaseRow) (*v1alpha1.Re
 	case v1alpha1.WorkloadSPA:
 		spec.Workload.SPA = &v1alpha1.SPAWorkload{ManifestKey: ManifestKey(rel.ID)}
 	case v1alpha1.WorkloadNodeServer:
-		spec.Workload.NodeServer = &v1alpha1.NodeServerWorkload{Image: deref(rel.ImageDigest)}
+		spec.Workload.NodeServer = nodeServerSpec(prj, rel)
 	}
 	if len(rel.ResolvedConfig) > 0 {
 		b, err := json.Marshal(rel.ResolvedConfig)
@@ -205,6 +221,94 @@ func releaseCR(prj ProjectRow, env EnvironmentRow, rel ReleaseRow) (*v1alpha1.Re
 		ObjectMeta: metav1.ObjectMeta{Namespace: prj.Namespace, Name: CRName(rel.ID), Labels: l},
 		Spec:       spec,
 	}, nil
+}
+
+// Grace periods (terminationGracePeriodSeconds) when ployd.toml sets no
+// server.shutdown_grace: Next.js apps drain waitUntil work (main.md,
+// "@vercel/functions replacement"), so they get 90 s.
+const (
+	GraceNextJS  int64 = 90
+	GraceDefault int64 = 30
+)
+
+// nodeServerSpec resolves a node-server release: the image, port and
+// health path ployd-build recorded (else ployd.toml [server], else the
+// defaults), the grace period and the route timeout from ployd.toml.
+func nodeServerSpec(prj ProjectRow, rel ReleaseRow) *v1alpha1.NodeServerWorkload {
+	cfg := rel.ResolvedConfig
+	ns := &v1alpha1.NodeServerWorkload{Image: deref(rel.ImageRef), Port: 3000}
+	if p := deref(rel.Port); p > 0 {
+		ns.Port = p
+	} else if p, ok := number(cfg, "server", "port"); ok && p > 0 && p < 65536 {
+		ns.Port = int32(p)
+	}
+	if h := deref(rel.HealthPath); h != "" {
+		ns.HealthPath = h
+	} else if h, ok := str(cfg, "server", "health_path"); ok {
+		ns.HealthPath = h
+	}
+	if s, ok := str(cfg, "server", "start"); ok && s != "" {
+		ns.Command = []string{"/bin/sh", "-c", s}
+	}
+	grace := GraceDefault
+	fw, _ := str(cfg, "build", "framework")
+	if fw == "" {
+		fw = deref(prj.Framework)
+	}
+	if fw == "nextjs" {
+		grace = GraceNextJS
+	}
+	if s, ok := str(cfg, "server", "shutdown_grace"); ok {
+		if d, err := time.ParseDuration(s); err == nil && d >= 0 {
+			grace = int64(d / time.Second)
+		}
+	}
+	ns.TerminationGracePeriodSeconds = &grace
+	if s, ok := str(cfg, "server", "route_timeout"); ok {
+		if d, err := time.ParseDuration(s); err == nil && d > 0 {
+			ns.RouteTimeoutSeconds = int32(min(d/time.Second, 1<<30))
+		}
+	}
+	return ns
+}
+
+func lookup(m map[string]any, path ...string) (any, bool) {
+	var cur any = m
+	for _, k := range path {
+		mm, ok := cur.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if cur, ok = mm[k]; !ok {
+			return nil, false
+		}
+	}
+	return cur, true
+}
+
+func str(m map[string]any, path ...string) (string, bool) {
+	v, ok := lookup(m, path...)
+	s, isStr := v.(string)
+	return s, ok && isStr
+}
+
+func number(m map[string]any, path ...string) (int64, bool) {
+	v, ok := lookup(m, path...)
+	if !ok {
+		return 0, false
+	}
+	switch n := v.(type) {
+	case float64:
+		return int64(n), true
+	case int64:
+		return n, true
+	case int:
+		return int64(n), true
+	case json.Number:
+		i, err := n.Int64()
+		return i, err == nil
+	}
+	return 0, false
 }
 
 // apply server-side applies obj (spec, labels and an owner reference to
