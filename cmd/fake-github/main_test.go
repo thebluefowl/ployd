@@ -150,17 +150,18 @@ func TestServesFixtureAndPushes(t *testing.T) {
 		t.Fatalf("healthz: %v %v", resp, err)
 	}
 	st := f.State()
-	vite := -1
-	for i, r := range st.Repos {
-		if r.FullName == "acme/vite-spa" {
-			vite = i
+	// Every fixture is a repository (vite-spa, express-app since WP-13, and
+	// the benchmark fixtures).
+	var vite *fake.ControlRepo
+	for i := range st.Repos {
+		if st.Repos[i].FullName == "acme/vite-spa" {
+			vite = &st.Repos[i]
 		}
 	}
-	// One repository per fixture (vite-spa, and express-app since WP-13).
-	if st.AppID != 4242 || len(st.Repos) != len(fixtures.Repos()) || vite < 0 || st.Repos[vite].InstallationID == 0 {
+	if st.AppID != 4242 || len(st.Repos) != len(fixtures.Repos()) || vite == nil || vite.InstallationID == 0 {
 		t.Fatalf("state %+v", st)
 	}
-	head := st.Repos[vite].Heads["main"]
+	head := vite.Heads["main"]
 
 	// POST /__fake/push sends a signed push for the fixture's head.
 	resp, err := http.Post(f.URL+"/__fake/push", "application/json", strings.NewReader(`{"repo":"acme/vite-spa","branch":"main"}`))
@@ -174,7 +175,7 @@ func TestServesFixtureAndPushes(t *testing.T) {
 		t.Fatalf("push: %d %+v", resp.StatusCode, res)
 	}
 	ev := rc.last()
-	if ev == nil || ev.GetAfter() != head || ev.GetRepo().GetFullName() != "acme/vite-spa" || ev.GetInstallation().GetID() != st.Repos[0].InstallationID {
+	if ev == nil || ev.GetAfter() != head || ev.GetRepo().GetFullName() != "acme/vite-spa" || ev.GetInstallation().GetID() != vite.InstallationID {
 		t.Fatalf("push event %+v", ev)
 	}
 

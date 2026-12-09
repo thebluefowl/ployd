@@ -1,0 +1,44 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/cache-refresh",
+      "schedule": "*/30 * * * *"
+    },
+    {
+      "path": "/api/cron/weekly-report",
+      "schedule": "0 6 * * 5"
+    },
+    {
+      "path": "/api/cron/sync-a",
+      "schedule": "0 2 * * 1"
+    },
+    {
+      "path": "/api/cron/sync-b",
+      "schedule": "10 2 * * 1"
+    },
+    {
+      "path": "/api/cron/queue-poll",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/feed-poll",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/daily-cleanup",
+      "schedule": "0 3 * * 1-5"
+    },
+    {
+      "path": "/api/cron/daily-digest",
+      "schedule": "15 3 * * 1-5"
+    },
+    {
+      "path": "/api/cron/monthly-rollup",
+      "schedule": "0 5 1 * *"
+    },
+    {
+      "path": "/api/cron/weekly-rollup",
+      "schedule": "0 5 * * 1"
+    }
+  ]
+}

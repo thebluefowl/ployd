@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Written by: go run ./test/fixtures/gen/fixturegen -fixture vite-react-50k
+src/generated/
+dist/
+node_modules/

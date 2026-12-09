@@ -134,15 +134,7 @@ func serverEntry(t *testing.T, files fs.FS) string {
 }
 
 func TestServerAppDeploysAndBrokenRolloutHalts(t *testing.T) {
-	var files fs.FS
-	for _, r := range fixtures.Repos() {
-		if r.Owner+"/"+r.Name == serverRepo {
-			files = r.Files
-		}
-	}
-	if files == nil {
-		t.Skip("the fake GitHub does not serve " + serverRepo + " (test/fixtures/express-app, WP-13 part a)")
-	}
+	files := fixtures.ExpressApp()
 	installChart(t)
 	api := e2eAPI(t)
 	gh := portForward(t, namespace, "svc/ployd-fake-github", 80)

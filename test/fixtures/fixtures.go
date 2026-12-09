@@ -24,10 +24,10 @@ type Repo struct {
 
 // Repos lists every fixture repository.
 func Repos() []Repo {
-	return []Repo{
+	return append([]Repo{
 		{Owner: "acme", Name: "vite-spa", Files: sub("vite-spa")},
 		{Owner: "acme", Name: "express-app", Files: sub("express-app")},
-	}
+	}, BenchRepos()...)
 }
 
 // ExpressApp is test/fixtures/express-app (WP-13), served as

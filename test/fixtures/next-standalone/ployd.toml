@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[build]
+framework = "nextjs"
+
+[server]
+port = 3000
+health_path = "/api/hello"
