@@ -1,0 +1,100 @@
+{{- /* SPDX-License-Identifier: AGPL-3.0-only */ -}}
+{{- /* The fake GitHub (cmd/fake-github) for kind and e2e only
+       (fakeGithub.enabled). It shares the App key, webhook secret and
+       OAuth client with ployd-api through the ployd-github Secret and sends
+       push webhooks to ployd-api. Point github.apiURL and github.webURL at
+       http://ployd-fake-github.<namespace>.svc to use it. */ -}}
+{{- if .Values.fakeGithub.enabled }}
+{{- $sel := dict "app.kubernetes.io/name" "ployd-fake-github" "app.kubernetes.io/instance" .Release.Name }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ployd-fake-github
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: fake-github
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- toYaml $sel | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- toYaml $sel | nindent 8 }}
+        app.kubernetes.io/component: fake-github
+      annotations:
+        # Restart when the GitHub values change.
+        checksum/github: {{ printf "%v" .Values.github | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: fake-github
+          image: {{ include "ployd.image" (dict "root" . "name" "fake-github") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: PLOYD_FAKE_ADDR
+              value: ":8080"
+            - name: PLOYD_FAKE_WEBHOOK_URL
+              value: {{ .Values.fakeGithub.webhookURL | default (printf "http://%s-api.%s.svc/api/v1/github/webhook" (include "ployd.fullname" .) .Release.Namespace) | quote }}
+            - name: PLOYD_FAKE_APP_ID
+              value: {{ .Values.github.appId | toString | quote }}
+            - name: PLOYD_FAKE_APP_SLUG
+              value: {{ .Values.github.appSlug | quote }}
+            - name: PLOYD_FAKE_OAUTH_CLIENT_ID
+              value: {{ .Values.github.clientId | quote }}
+            - name: PLOYD_FAKE_USER
+              value: {{ .Values.fakeGithub.user | quote }}
+            - name: PLOYD_FAKE_USER_ORGS
+              value: {{ join "," .Values.fakeGithub.userOrgs | quote }}
+            - name: PLOYD_FAKE_APP_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ployd.secret.github" . }}
+                  key: app-private-key
+            - name: PLOYD_FAKE_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ployd.secret.github" . }}
+                  key: webhook-secret
+            - name: PLOYD_FAKE_OAUTH_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ployd.secret.github" . }}
+                  key: client-secret
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ployd-fake-github
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: fake-github
+spec:
+  selector:
+    {{- toYaml $sel | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+{{- end }}

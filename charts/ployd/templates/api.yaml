@@ -20,6 +20,8 @@ spec:
         app.kubernetes.io/component: api
     spec:
       serviceAccountName: {{ include "ployd.serviceAccountName" . }}
+      # Reads (and, for PATCH /install, writes) the PloydConfig CR.
+      automountServiceAccountToken: true
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -31,10 +33,44 @@ spec:
           image: {{ include "ployd.image" (dict "root" . "name" "ployd-api") }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["--addr=:{{ .Values.api.port }}"]
+          env:
+            {{- include "ployd.commonEnv" . | nindent 12 }}
+            {{- include "ployd.env.githubWeb" . | nindent 12 }}
+            {{- include "ployd.env.edgeToken" . | nindent 12 }}
+            - name: PLOYD_INSTALL_CONFIG
+              value: kubernetes
+            - name: PLOYD_GRPC_ADDR
+              value: ":{{ .Values.api.grpcPort }}"
+            - name: PLOYD_BUILDER_URL
+              value: {{ printf "http://%s-build.%s:%v" (include "ployd.fullname" .) .Release.Namespace .Values.build.port | quote }}
+            {{- with .Values.api.publicURL }}
+            - name: PLOYD_PUBLIC_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.api.insecureCookies }}
+            - name: PLOYD_INSECURE_COOKIES
+              value: "true"
+            {{- end }}
+            {{- if .Values.dev.bootstrapToken }}
+            # Development only: a platform-admin user, team and API token
+            # (cmd/ployd-api). Never set dev.bootstrapToken in production.
+            - name: PLOYD_DEV_BOOTSTRAP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ployd.secret.devBootstrap" . }}
+                  key: token
+            {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.api.port }}
               protocol: TCP
+            - name: grpc
+              containerPort: {{ .Values.api.grpcPort }}
+              protocol: TCP
+          volumeMounts:
+            - name: install-key
+              mountPath: /var/run/ployd/install-key
+              readOnly: true
           readinessProbe:
             httpGet:
               path: /readyz
@@ -49,6 +85,11 @@ spec:
             {{- toYaml .Values.securityContext | nindent 12 }}
           resources:
             {{- toYaml .Values.api.resources | nindent 12 }}
+      volumes:
+        - name: install-key
+          secret:
+            secretName: ployd-install-key
+            optional: true
       {{- with .Values.api.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -78,4 +119,39 @@ spec:
       port: 80
       targetPort: http
       protocol: TCP
+    # Edge control stream (contracts/edge.proto), dialled by ployd-edge.
+    - name: grpc
+      port: {{ .Values.api.grpcPort }}
+      targetPort: grpc
+      protocol: TCP
+---
+# ployd-api reads the PloydConfig "ployd" (main domain, platform admins)
+# and writes its spec from PATCH /install (never platformAdmins).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "ployd.fullname" . }}-api
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+rules:
+  - apiGroups: ["ployd.dev"]
+    resources: ["ploydconfigs"]
+    verbs: ["get", "list", "watch", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "ployd.fullname" . }}-api
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "ployd.fullname" . }}-api
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "ployd.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
 {{- end }}

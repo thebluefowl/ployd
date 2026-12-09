@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# The e2e fixture states its framework and output directory, so the build
+# does not depend on detection.
+[build]
+framework = "vite"
+output = "dist"

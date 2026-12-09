@@ -89,6 +89,29 @@ jobs:
           go-version-file: go.mod
       - run: make test-envtest
 
+  operator:
+    name: ployd-operator (envtest + Postgres)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      PLOYD_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: make test-operator
+
   rust:
     name: Rust
     runs-on: ubuntu-latest
@@ -101,6 +124,36 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+
+  stream:
+    name: SSE and edge control stream (Postgres, SeaweedFS)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      PLOYD_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres?sslmode=disable
+      PLOYD_TEST_S3_ENDPOINT: http://127.0.0.1:8333
+      PLOYD_TEST_S3_BUCKET: ployd-edgeserver-test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Start SeaweedFS
+        run: |
+          docker run -d --name seaweedfs -p 8333:8333 chrislusf/seaweedfs:4.57 server -s3 -s3.port=8333
+          for _ in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:8333/ && break; sleep 1; done
+          curl -fsS -X PUT "http://127.0.0.1:8333/$PLOYD_TEST_S3_BUCKET"
+      - run: make test-stream
 
   sync-s3:
     name: ployd-sync against SeaweedFS
@@ -124,6 +177,45 @@ jobs:
       - name: SeaweedFS logs on failure
         if: failure()
         run: docker logs seaweedfs 2>&1 | tail -100
+
+  builder:
+    name: Builder (scheduler on Postgres, driver with ployd-sync on SeaweedFS)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      PLOYD_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres?sslmode=disable
+      PLOYD_TEST_S3_ENDPOINT: http://127.0.0.1:8333
+      PLOYD_TEST_S3_BUCKET: ployd-build-test
+      PLOYD_TEST_SYNC_BIN: ${{ github.workspace }}/target/release/ployd-sync
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          # The repo pins pnpm (packageManager); these jobs use npm only.
+          package-manager-cache: false
+      - name: Start SeaweedFS
+        run: |
+          docker run -d --name seaweedfs -p 8333:8333 chrislusf/seaweedfs:4.57 server -s3 -s3.port=8333
+          for _ in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:8333/ && break; sleep 1; done
+          curl -fsS -X PUT "http://127.0.0.1:8333/$PLOYD_TEST_S3_BUCKET"
+      - run: cargo build --release -p ployd-sync
+      - run: make test-build
 
   ts:
     name: TypeScript
@@ -150,13 +242,20 @@ jobs:
         with:
           version: ${{ env.HELM_VERSION }}
       - run: helm lint charts/ployd
-      - run: helm template ployd charts/ployd -n ployd-system --kube-version 1.34.0 > /dev/null
+      # ployd.platformAdmins is required (the chart refuses an empty list).
+      - run: helm template ployd charts/ployd -n ployd-system --kube-version 1.34.0 --set 'ployd.platformAdmins={ci@example.com}' > /dev/null
+      - run: helm lint charts/ployd -f charts/ployd/values-kind.yaml
+      - run: helm template ployd charts/ployd -n ployd-system --kube-version 1.34.0 -f charts/ployd/values-kind.yaml > /dev/null
       - run: hack/check-headers.sh
 
   e2e:
     name: e2e on kind
     runs-on: ubuntu-latest
     needs: [go]
+    # Wave 4: builds every image (Go, Rust, builder) and runs push-to-live.
+    timeout-minutes: 60
+    env:
+      PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -172,20 +271,57 @@ jobs:
           chmod +x "$RUNNER_TEMP/bin/kind"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           kind version
-      # WP-00 acceptance: kind-up and e2e pass on a clean runner in under
-      # 10 minutes, so both run in one step with that timeout.
-      - name: make kind-up && make e2e
+      # WP-00's 10-minute bound covered the chart skeleton; wave 4 builds
+      # every image (Go, Rust edge, builder) and a real Vite build in the
+      # cluster.
+      - name: make kind-up
         timeout-minutes: 10
+        run: make kind-up
+      - name: Build and load every image (Go, Rust, builder)
+        timeout-minutes: 25
         run: |
           start=$(date +%s)
-          make kind-up
-          make e2e
-          echo "kind-up + e2e took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+          make kind-load
+          echo "images built and loaded in $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: e2e suite (push to live URL)
+        timeout-minutes: 30
+        run: |
+          start=$(date +%s)
+          PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
+            go test -tags e2e -count=1 -timeout 28m -v ./test/e2e/...
+          echo "e2e took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Cluster state on failure
         if: failure()
         run: |
           kubectl get pods -A -o wide || true
           kubectl get events -A --sort-by=.lastTimestamp | tail -50 || true
+          mkdir -p "$PLOYD_E2E_ARTIFACTS"
+          kubectl get all -A -o wide > "$PLOYD_E2E_ARTIFACTS/all.txt" 2>&1 || true
+          kind export logs --name ployd "$PLOYD_E2E_ARTIFACTS/kind-logs" || true
+      - name: Upload e2e diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-diagnostics
+          path: ${{ env.PLOYD_E2E_ARTIFACTS }}
+          if-no-files-found: ignore
+
+  fixture:
+    name: e2e fixture builds (Vite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          # The repo pins pnpm (packageManager); these jobs use npm only.
+          package-manager-cache: false
+      - name: npm ci && npm run build
+        working-directory: test/fixtures/vite-spa
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          ls dist/assets/*.js dist/assets/*.css
 
   dashboard-e2e:
     name: Dashboard e2e (Playwright, mock API)

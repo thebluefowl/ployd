@@ -17,6 +17,14 @@ api:
   enabled: true
   replicas: 1
   port: 8080
+  # Edge control stream (gRPC) port; ployd-edge dials ployd-api:<grpcPort>.
+  grpcPort: 9090
+  # Where people reach the API and dashboard, e.g. https://ployd.example.com
+  # (the GitHub OAuth callback is <publicURL>/api/v1/auth/github/callback).
+  # Empty: taken from each request's Host.
+  publicURL: ""
+  # Drop the Secure attribute from cookies: plain-HTTP development only.
+  insecureCookies: false
   resources:
     requests:
       cpu: 10m
@@ -53,3 +61,240 @@ securityContext:
   readOnlyRootFilesystem: true
   capabilities:
     drop: ["ALL"]
+
+# ployd-operator (WP-04): projects Postgres into CRs and reconciles them.
+operator:
+  enabled: true
+  # Two replicas are safe: leader election picks one.
+  replicas: 1
+  leaderElect: true
+  # Releases kept per environment besides pinned ones and the one serving.
+  keepReleases: 20
+  metricsPort: 8080
+  healthPort: 8081
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ployd-build (WP-05): the build scheduler and the build pods it runs in the
+# builds namespace (one pod per build).
+build:
+  enabled: true
+  replicas: 1
+  # Build log endpoint: GET /builds/{id}/logs?follow=1.
+  port: 8080
+  # Builds this replica runs at once.
+  maxConcurrent: 4
+  timeout: 30m
+  # Builder image per Node.js major line ("24": "repo/ployd-builder:tag").
+  # Empty: <image.repository>/ployd-builder:<image.tag> for nodeVersion.
+  builderImages: {}
+  nodeVersion: "24"
+  # The builder image's digest (part of the build key); empty uses the
+  # image reference.
+  builderImageDigest: ""
+  builderPullPolicy: IfNotPresent
+  # Build pods. Memory request and limit come from each project's build
+  # memory setting (default 4096 MiB).
+  pod:
+    cpu: "1"
+    cpuLimit: "2"
+    # Builder nodes, e.g. { ployd.dev/builder: "true" }; with tolerations
+    # for their taint.
+    nodeSelector: {}
+    tolerations: []
+  # Per-project package manager cache: pvc (a claim per project; use a
+  # node-local NVMe storage class), hostPath (/var/lib/ployd/cache/<project>
+  # on the node: needs the builds namespace at PodSecurity "privileged") or
+  # emptyDir (no cache).
+  cache:
+    type: pvc
+    storageClass: ""
+    size: 20Gi
+  networkPolicy:
+    enabled: true
+    dns:
+      namespace: kube-system
+      podLabels:
+        k8s-app: kube-dns
+    # In-cluster services build pods may reach (all other cluster addresses
+    # are blocked): the object store, and in development the fake GitHub.
+    allow:
+      - name: object storage (bundled SeaweedFS)
+        namespace: seaweedfs
+        podLabels:
+          app.kubernetes.io/name: seaweedfs
+        ports: [8333]
+    # Internet egress minus these: the metadata address, private ranges
+    # (pod, service and node networks, so the Kubernetes API too) and
+    # loopback. Narrow them to your cluster's CIDRs if builds must reach a
+    # private registry.
+    blockedCIDRs:
+      - 169.254.0.0/16
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - 100.64.0.0/10
+      - 127.0.0.0/8
+    blockedCIDRsV6:
+      - fc00::/7
+      - fe80::/10
+      - ::1/128
+  # The scheduler's own pod.
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# The install-wide PloydConfig CR "ployd" (cluster-scoped), the single
+# source of the main domain for the API and the operator.
+ployd:
+  # Projects get <project>.<mainDomain>; empty means custom domains only
+  # and no previews.
+  mainDomain: ""
+  # Hosts previews instead of mainDomain when set.
+  previewDomain: ""
+  maxPreviews: 10
+  # Emails or GitHub logins. Required: the chart refuses an empty list, and
+  # there is no API that changes it.
+  platformAdmins: []
+
+# WP-08: the shared Gateway "ployd" (in this namespace), the wildcard
+# Certificate "ployd-wildcard" for *.<mainDomain> and one HTTPRoute per SPA
+# environment to the ployd-edge Service, all reconciled by the operator.
+gateway:
+  enabled: true
+  # GatewayClass (Envoy Gateway's).
+  className: ployd
+  # cert-manager issuer of the wildcard certificate. kind: ployd-dev-ca
+  # (hack/kind/issuers.yaml). Ignored when acme.enabled (acme.name is used).
+  issuer: ployd-dev-ca
+  issuerKind: ClusterIssuer
+  edgeService: ployd-edge
+  edgePort: 80
+  # Production: a ClusterIssuer with ACME DNS-01 on Cloudflare.
+  acme:
+    enabled: false
+    name: ployd-acme
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: ""
+    # A Cloudflare API token with Zone:DNS:Edit on the main (and preview)
+    # domain's zone, or the name of an existing Secret holding it under
+    # the key api-token in certManagerNamespace.
+    cloudflareApiToken: ""
+    existingSecret: ""
+    certManagerNamespace: cert-manager
+
+# ployd-edge (WP-07): serves every SPA environment from object storage.
+edge:
+  enabled: true
+  replicas: 2
+  # ployd-api's edge control stream; defaults to the chart's api Service on 9090.
+  apiGrpc: ""
+  # Shared with ployd-api (the kind harness creates it in dev).
+  tokenSecret:
+    name: ployd-edge-token
+    key: token
+  memoryCacheMB: 256
+  diskCacheMB: 2048
+  # The cluster's pod and service CIDRs: proxy rewrites never reach them,
+  # even when they are public ranges.
+  clusterCIDRs: []
+  # Host names proxy rewrites may reach despite the range checks.
+  egressAllowHosts: []
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  gc:
+    enabled: true
+    schedule: "17 3 * * *"
+    graceHours: 24
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 256Mi
+
+# --- Shared runtime configuration (wave 4, kind harness) -------------------
+# Read by every component through the "ployd.commonEnv" helper
+# (templates/_helpers.tpl) and the Secrets in templates/secrets.yaml.
+
+# Postgres. Set url (a DSN), or existingSecret (a Secret with key "url"),
+# or dev.enabled for an in-cluster Postgres 16 (kind only).
+postgres:
+  url: ""
+  existingSecret: ""
+  dev:
+    enabled: false
+    image: postgres:16
+    user: ployd
+    password: ployd
+    database: ployd
+
+# S3-compatible object storage (blobs/, manifests/, routes/, encodings/).
+storage:
+  endpoint: ""
+  bucket: ployd
+  region: us-east-1
+  # Credentials: stored in the ployd-s3 Secret, or bring existingSecret with
+  # keys access-key-id and secret-access-key.
+  accessKeyId: ""
+  secretAccessKey: ""
+  existingSecret: ""
+  # Create the bucket with a pre-install hook (kind's SeaweedFS).
+  createBucket: false
+  bucketJobImage: curlimages/curl:8.11.1
+
+# The GitHub App and OAuth app.
+github:
+  apiURL: https://api.github.com
+  webURL: https://github.com
+  appId: 0
+  appSlug: ""
+  clientId: ""
+  clientSecret: ""
+  # PEM; empty generates one (useful only with the fake GitHub).
+  privateKey: ""
+  # Empty generates one.
+  webhookSecret: ""
+  # A Secret with keys app-private-key, webhook-secret, client-secret.
+  existingSecret: ""
+
+secrets:
+  # Edge control stream token (Secret ployd-edge-token); empty generates one.
+  edgeToken: ""
+  # Install key for envelope encryption (Secret ployd-install-key, kept on
+  # uninstall): base64 of 32 bytes; empty generates one.
+  installKey: ""
+  installKeyId: k1
+
+dev:
+  # When set, ployd-api creates a platform-admin user, a default team and
+  # an API token with this value at start. Never set it in production.
+  bootstrapToken: ""
+
+# The fake GitHub (cmd/fake-github), for kind and e2e only.
+fakeGithub:
+  enabled: false
+  # Default: ployd-api's /api/v1/github/webhook in this release.
+  webhookURL: ""
+  user: e2e-admin
+  userOrgs: [acme]
