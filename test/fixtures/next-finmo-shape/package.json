@@ -1,0 +1,22 @@
+{
+  "name": "next-finmo-shape",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Synthetic Ployd fixture shaped like a Next.js 14 App Router server app on Vercel: ~170 force-dynamic route handlers, cookie-check middleware, waitUntil, 10 crons, a traced .pptx. No real logic or data.",
+  "scripts": {
+    "build": "next build",
+    "start": "node .next/standalone/server.js"
+  },
+  "dependencies": {
+    "@vercel/functions": "^3.9.11",
+    "next": "14.2.35",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.10",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "typescript": "^5.5.3"
+  }
+}

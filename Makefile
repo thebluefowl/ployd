@@ -185,6 +185,14 @@ e2e-restore: ## WP-32 restore drill (deletes and recreates the cluster; run KIND
 	  PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
 	  $(GO) test -tags e2e -count=1 -timeout 80m -run TestRestoreDrill -v ./test/e2e/...
 
+.PHONY: fixtures-build
+fixtures-build: ## Install and build every benchmark fixture (npm ci && npm run build)
+	hack/build-fixtures.sh
+
+.PHONY: bench
+bench: ## Run the build-speed benchmark against the installed chart (results in test/bench/out)
+	$(GO) test -tags bench -count=1 -timeout 230m -v ./test/bench/
+
 .PHONY: e2e
 e2e: kind-load ## Run the e2e suite against the kind cluster (run make kind-up first)
 	PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \

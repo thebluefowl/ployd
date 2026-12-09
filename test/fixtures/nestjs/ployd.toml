@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[build]
+framework = "nestjs"
+
+[server]
+start = "node dist/main.js"
+port = 3000
+health_path = "/health"
