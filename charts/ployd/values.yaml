@@ -233,6 +233,43 @@ edge:
       limits:
         memory: 256Mi
 
+# WP-31: the installer preflight, a pre-install/pre-upgrade hook Job
+# (ployd-preflight) that refuses to install on a cluster that cannot run
+# Ployd safely. Checks (names for skip): kubernetes-version, networkpolicy
+# (the CNI enforces NetworkPolicy: probe pods in a temporary namespace),
+# storage-class (a default StorageClass), builder-pool (nodes tainted for
+# builds with local NVMe: warns only), gateway-api (CRDs and version),
+# dns01 (the Cloudflare token, when gateway.acme.enabled), object-store
+# (HEAD on the bucket), postgres (external databases only). The report is
+# the Job's log and the ConfigMap ployd-preflight in this namespace.
+preflight:
+  enabled: true
+  # Warnings fail the install too.
+  strict: false
+  # Checks not to run, e.g. [builder-pool]. Skip one only when you know
+  # why it fails.
+  skip: []
+  minKubernetesVersion: "1.31"
+  gatewayAPIMinVersion: v1.2.0
+  builderPool:
+    # Builder nodes carry this taint (NoSchedule or NoExecute) ...
+    taintKey: ployd.dev/builder
+    # ... and this label set to "true" when they have local NVMe.
+    nvmeLabel: ployd.dev/local-nvme
+  # How long each NetworkPolicy probe pod tries to connect (or to be
+  # refused once the deny policy is in place).
+  probeTimeout: 90s
+  cloudflareAPIURL: https://api.cloudflare.com/client/v4
+  activeDeadlineSeconds: 900
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+  nodeSelector: {}
+  tolerations: []
+
 # --- Shared runtime configuration (wave 4, kind harness) -------------------
 # Read by every component through the "ployd.commonEnv" helper
 # (templates/_helpers.tpl) and the Secrets in templates/secrets.yaml.

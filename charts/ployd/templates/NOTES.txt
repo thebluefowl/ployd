@@ -4,3 +4,10 @@ This is the chart skeleton: only the API placeholder runs. Check it with
 
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ployd.fullname" . }}-api 8080:80
   curl localhost:8080/healthz
+{{- if .Values.preflight.enabled }}
+
+Preflight (every check it ran, and why one warned or failed):
+
+  kubectl -n {{ .Release.Namespace }} get configmap ployd-preflight -o jsonpath='{.data.report\.txt}'
+  kubectl -n {{ .Release.Namespace }} logs job/{{ include "ployd.fullname" . }}-preflight
+{{- end }}
