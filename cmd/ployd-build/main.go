@@ -25,6 +25,13 @@
 //	PLOYD_BUILD_CACHE_STORAGE_CLASS, PLOYD_BUILD_CACHE_SIZE
 //	PLOYD_BUILD_NODE_SELECTOR     "key=value,..." picks builder nodes
 //	PLOYD_BUILD_TOLERATIONS       JSON list of tolerations
+//	PLOYD_REGISTRY                server images: host[:port][/prefix] to push
+//	                              to (empty refuses server builds)
+//	PLOYD_REGISTRY_INSECURE       "true": push over plain HTTP (dev registry)
+//	PLOYD_REGISTRY_PUSH_SECRET    dockerconfigjson Secret in the builds
+//	                              namespace (external registry credentials)
+//	PLOYD_BUILDKIT_IMAGE          rootless BuildKit sidecar image
+//	PLOYD_RAILPACK_FRONTEND       Railpack BuildKit frontend image
 //	POD_IP                        this replica's address (log proxying)
 package main
 
@@ -132,6 +139,8 @@ func run(addr string) error {
 		Owner: owner, Images: images, BaseImageDigest: os.Getenv("PLOYD_BUILDER_IMAGE_DIGEST"),
 		BuilderVersion: version.String(), CPU: os.Getenv("PLOYD_BUILD_CPU"), CPULimit: os.Getenv("PLOYD_BUILD_CPU_LIMIT"),
 		Timeout: timeout, MaxConcurrent: maxc, S3: s3cfg,
+		Registry: os.Getenv("PLOYD_REGISTRY"), RegistryInsecure: os.Getenv("PLOYD_REGISTRY_INSECURE") == "true",
+		RegistryAuthSecret: os.Getenv("PLOYD_REGISTRY_PUSH_SECRET"),
 	})
 
 	srv := &http.Server{Addr: addr, Handler: sched.Handler(), ReadHeaderTimeout: 5 * time.Second}
@@ -217,6 +226,8 @@ func kubeRunner() (*pods.Kube, error) {
 		CacheSize:         os.Getenv("PLOYD_BUILD_CACHE_SIZE"),
 		ImagePullPolicy:   corev1.PullPolicy(os.Getenv("PLOYD_BUILDER_PULL_POLICY")),
 		NodeSelector:      map[string]string{},
+		BuildKitImage:     os.Getenv("PLOYD_BUILDKIT_IMAGE"),
+		RailpackFrontend:  os.Getenv("PLOYD_RAILPACK_FRONTEND"),
 	}
 	for _, kv := range splitList(os.Getenv("PLOYD_BUILD_NODE_SELECTOR")) {
 		if k, v, ok := strings.Cut(kv, "="); ok {

@@ -12,6 +12,9 @@ ENVOY_GATEWAY_VERSION=${ENVOY_GATEWAY_VERSION:-v1.10.0}
 CERT_MANAGER_VERSION=${CERT_MANAGER_VERSION:-v1.21.3}
 SEAWEEDFS_VERSION=${SEAWEEDFS_VERSION:-4.57}
 KIND_NODE_IMAGE=${KIND_NODE_IMAGE:-}
+# The bundled image registry (WP-13) as pods name it, and its ClusterIP.
+REGISTRY_HOST=${REGISTRY_HOST:-ployd-registry.ployd-system:5000}
+REGISTRY_IP=${REGISTRY_IP:-10.96.100.100}
 
 here=$(cd "$(dirname "$0")" && pwd)
 for tool in kind kubectl helm docker; do
@@ -40,6 +43,19 @@ else
   kind create cluster "${args[@]}"
 fi
 kubectl config use-context "kind-$CLUSTER" >/dev/null
+
+# WP-13: every node pulls the bundled registry's images
+# (ployd-registry.ployd-system:5000/<team>/<project>@sha256:...) over plain
+# HTTP from the registry Service's fixed ClusterIP (charts/ployd/
+# values-kind.yaml registry.dev.clusterIP), since node containerd does not
+# use cluster DNS. Idempotent; runs on a reused cluster too.
+step "Pointing node containerd at the bundled image registry ($REGISTRY_HOST -> $REGISTRY_IP)"
+for node in $(kind get nodes --name "$CLUSTER"); do
+  dir="/etc/containerd/certs.d/$REGISTRY_HOST"
+  docker exec "$node" mkdir -p "$dir"
+  printf 'server = "http://%s"\n\n[host."http://%s:5000"]\n  capabilities = ["pull", "resolve"]\n' \
+    "$REGISTRY_HOST" "$REGISTRY_IP" | docker exec -i "$node" cp /dev/stdin "$dir/hosts.toml"
+done
 
 # The three installs are independent, so run them side by side.
 step "Installing Envoy Gateway $ENVOY_GATEWAY_VERSION, cert-manager $CERT_MANAGER_VERSION and SeaweedFS $SEAWEEDFS_VERSION"
