@@ -34,8 +34,26 @@ for node in $(kind get nodes --name "$CLUSTER"); do
 done
 rm -rf "$tmp"
 
+# flannel exits unless the bridge netfilter hooks exist
+# (/proc/sys/net/bridge/bridge-nf-call-iptables), and kind nodes share the
+# host's kernel: load br_netfilter on the host (GitHub's runners do not).
+if [[ ! -e /proc/sys/net/bridge/bridge-nf-call-iptables ]]; then
+  if [[ $(id -u) -eq 0 ]]; then modprobe br_netfilter; else sudo -n modprobe br_netfilter; fi || {
+    echo "flannel-up: load the br_netfilter kernel module (modprobe br_netfilter): flannel needs it" >&2
+    exit 1
+  }
+fi
+
+diagnose() {
+  kubectl -n kube-flannel get pods -o wide || true
+  kubectl -n kube-flannel logs daemonset/kube-flannel-ds --all-containers --tail=50 || true
+  kubectl -n kube-flannel logs daemonset/kube-flannel-ds --previous --tail=50 || true
+}
+trap 'diagnose' ERR
+
 kubectl apply -f "https://github.com/flannel-io/flannel/releases/download/${FLANNEL_VERSION}/kube-flannel.yml"
 kubectl -n kube-flannel rollout status daemonset/kube-flannel-ds --timeout=180s
 kubectl wait --for=condition=Ready nodes --all --timeout=180s
 kubectl -n kube-system rollout status deployment/coredns --timeout=180s
+trap - ERR
 echo "kind cluster $CLUSTER is up with flannel (NetworkPolicy is not enforced)."
