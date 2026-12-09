@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The bundled object store: SeaweedFS in one process (master, volume, filer
+# and S3 gateway) on one volume, with S3 credentials from the Secret
+# seaweedfs-s3-config (made by hack/install-prereqs.sh). A single copy:
+# production data belongs in cloud object storage or a replicated
+# SeaweedFS. The label app.kubernetes.io/name=seaweedfs is what the build
+# pods' NetworkPolicy allows (build.networkPolicy.allow).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: seaweedfs
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: seaweedfs-data
+  namespace: seaweedfs
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: __SEAWEEDFS_STORAGE__
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: seaweedfs
+  namespace: seaweedfs
+  labels:
+    app.kubernetes.io/name: seaweedfs
+    app.kubernetes.io/part-of: ployd
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: seaweedfs
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: seaweedfs
+        app.kubernetes.io/part-of: ployd
+    spec:
+      containers:
+        - name: seaweedfs
+          image: chrislusf/seaweedfs:__SEAWEEDFS_VERSION__
+          args:
+            - server
+            - -dir=/data
+            - -s3
+            - -s3.port=8333
+            - -s3.config=/etc/seaweedfs/s3.json
+            - -master.volumeSizeLimitMB=1024
+            - -volume.max=0
+          ports:
+            - name: s3
+              containerPort: 8333
+          readinessProbe:
+            tcpSocket:
+              port: s3
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: __SEAWEEDFS_CPU__
+              memory: __SEAWEEDFS_MEMORY__
+            limits:
+              memory: 2Gi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: s3-config
+              mountPath: /etc/seaweedfs
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: seaweedfs-data
+        - name: s3-config
+          secret:
+            secretName: seaweedfs-s3-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: seaweedfs
+  namespace: seaweedfs
+spec:
+  selector:
+    app.kubernetes.io/name: seaweedfs
+  ports:
+    - name: s3
+      port: 8333
+      targetPort: s3

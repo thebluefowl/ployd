@@ -1,0 +1,24 @@
+{{- /* SPDX-License-Identifier: AGPL-3.0-only */ -}}
+{{- /* WP-10. Refuses values that cannot make a working install, with a
+     message naming the value to set. Renders nothing. */ -}}
+{{- $pm := include "ployd.postgres.mode" . }}
+{{- /* Bare chart values (no profile) stay lintable without a database. */ -}}
+{{- if and .Values.profile (eq $pm "external") (not .Values.postgres.url) (not .Values.postgres.existingSecret) (not .Values.postgres.external.existingSecret) }}
+{{- fail "postgres.mode external needs postgres.external.existingSecret (a Secret with the DSN under key uri) or postgres.url" }}
+{{- end }}
+{{- $o := .Values.observability }}
+{{- if not (has $o.level (list "off" "lite" "full" "external")) }}
+{{- fail (printf "observability.level must be off, lite, full or external, not %q" $o.level) }}
+{{- end }}
+{{- if and (eq $o.level "external") (not $o.lokiURL) (not $o.prometheusURL) }}
+{{- fail "observability.level external needs observability.lokiURL and/or observability.prometheusURL" }}
+{{- end }}
+{{- if not (has (.Values.profile | default "") (list "" "small" "standard")) }}
+{{- fail (printf "profile must be small or standard, not %q" .Values.profile) }}
+{{- end }}
+{{- if and .Values.profile (not .Values.storage.endpoint) }}
+{{- fail "storage.endpoint is required: the S3 endpoint of the object store (the bundled SeaweedFS is http://seaweedfs.seaweedfs.svc:8333)" }}
+{{- end }}
+{{- if and (eq (.Values.profile | default "") "standard") (eq $pm "dev") }}
+{{- fail "the standard profile cannot use postgres.mode dev (its data is lost with the pod): use cnpg or external" }}
+{{- end }}

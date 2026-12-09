@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The kind-only part of the small-profile e2e (TestInstallSmallProfile), on
+# top of charts/ployd/values-small.yaml: the images loaded with make
+# kind-load, the dev CA from hack/kind/issuers.yaml (install-prereqs.sh
+# --dev-ca) and the fake GitHub. Everything else is the profile as shipped.
+
+image:
+  repository: ployd.local
+  tag: e2e
+  pullPolicy: Never
+
+ployd:
+  mainDomain: ployd.test
+  platformAdmins: [ployd-dev-admin]
+
+gateway:
+  issuer: ployd-dev-ca
+
+github:
+  apiURL: http://ployd-fake-github.ployd-system.svc
+  webURL: http://ployd-fake-github.ployd-system.svc
+  appId: 1001
+  appSlug: ployd-test
+  clientId: ployd-dev-client
+  clientSecret: ployd-dev-client-secret
+  webhookSecret: ployd-dev-webhook-secret
+
+dev:
+  bootstrapToken: ployd-dev-bootstrap-token-e2e
+
+# Not part of the profile's footprint (the test leaves it out).
+fakeGithub:
+  enabled: true
+  user: ployd-dev-admin
+  userOrgs: [acme]
+
+build:
+  builderPullPolicy: Never
+  cache:
+    size: 1Gi
+  networkPolicy:
+    allow:
+      - name: object storage (bundled SeaweedFS)
+        namespace: seaweedfs
+        podLabels:
+          app.kubernetes.io/name: seaweedfs
+        ports: [8333]
+      - name: the fake GitHub (source tarballs)
+        namespace: ployd-system
+        podLabels:
+          app.kubernetes.io/name: ployd-fake-github
+        ports: [8080]
