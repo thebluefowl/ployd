@@ -1,0 +1,15 @@
+# kind cluster for the install-profile e2e (WP-10, CI job e2e-install-small):
+# three nodes, the smallest cluster the small profile is documented for.
+#
+#   kind create cluster --name ployd --config hack/kind/cluster-3node.yaml
+#   hack/install-prereqs.sh --profile small --dev-ca
+#
+# Keep node-level settings (such as the registry mirror) in step with
+# hack/kind/cluster.yaml.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: ployd
+nodes:
+  - role: control-plane
+  - role: worker
+  - role: worker
