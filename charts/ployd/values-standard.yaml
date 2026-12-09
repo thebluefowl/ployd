@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The "standard" install profile: two replicas of every control-plane
+# component, three Postgres instances, a tainted builder node pool and
+# production TLS (ACME DNS-01 on Cloudflare). Node drains cause no downtime.
+# Expects cloud object storage (or SeaweedFS with replication) and about
+# 2x the small profile's idle requests (charts/ployd/README.md, "Profiles").
+#
+#   hack/install-prereqs.sh --profile standard
+#   helm upgrade --install ployd charts/ployd -n ployd-system --create-namespace \
+#     -f charts/ployd/values-standard.yaml -f my-install.yaml
+#
+# my-install.yaml holds the install-time values: ployd.mainDomain,
+# ployd.platformAdmins, gateway.acme.email + cloudflareApiToken (or
+# existingSecret), github.*, storage.endpoint + credentials.
+
+profile: standard
+
+ployd:
+  maxPreviews: 20
+
+api:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+operator:
+  # Leader election picks one; the other takes over within seconds.
+  replicas: 2
+  leaderElect: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+build:
+  replicas: 2
+  maxConcurrent: 4
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  # Build pods go to the builder pool: nodes labelled and tainted
+  # ployd.dev/builder=true (local NVMe for the cache claims; the pool can
+  # scale to zero outside working hours).
+  pod:
+    nodeSelector:
+      ployd.dev/builder: "true"
+    tolerations:
+      - key: ployd.dev/builder
+        operator: Equal
+        value: "true"
+        effect: NoSchedule
+
+edge:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+postgres:
+  mode: cnpg
+  cnpg:
+    instances: 3
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+
+# Cloud object storage: set endpoint and credentials (or existingSecret).
+storage:
+  endpoint: ""
+  bucket: ployd
+
+gateway:
+  acme:
+    enabled: true
+
+# The bundled Loki and Prometheus with 14 days of logs and 30 of metrics.
+observability:
+  level: full
+
+workloads:
+  minReplicas: 2
+
+registry:
+  mode: dev

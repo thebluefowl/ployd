@@ -306,6 +306,78 @@ jobs:
           path: ${{ env.PLOYD_E2E_ARTIFACTS }}
           if-no-files-found: ignore
 
+  chart-profiles:
+    name: Chart install profiles and idle footprint
+    runs-on: ubuntu-latest
+    # WP-10: the small and standard profiles render and lint, and the small
+    # profile's idle requests stay within the floor and within 10% of
+    # charts/ployd/footprint/small.json.
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - run: helm lint charts/ployd -f charts/ployd/values-small.yaml --set 'ployd.platformAdmins={ci@example.com}'
+      - run: >-
+          helm lint charts/ployd -f charts/ployd/values-standard.yaml
+          --set 'ployd.platformAdmins={ci@example.com}' --set storage.endpoint=https://s3.example.com
+          --set gateway.acme.email=ops@example.com --set gateway.acme.cloudflareApiToken=token
+      - run: bash -n hack/install-prereqs.sh
+      - name: Idle footprint against the baseline
+        env:
+          PLOYD_REQUIRE_HELM: "1"
+        run: go test -count=1 -v ./test/footprint/...
+
+  e2e-install-small:
+    name: e2e install, small profile on 3-node kind
+    runs-on: ubuntu-latest
+    needs: [go]
+    timeout-minutes: 60
+    env:
+      PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install kind
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSLo "$RUNNER_TEMP/bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: 3-node kind cluster and the small profile's prerequisites
+        timeout-minutes: 15
+        run: make kind-up-small
+      - name: Build and load every image
+        timeout-minutes: 25
+        run: make kind-load
+      - name: helm install with the small profile (Ready < 5 min, footprint)
+        timeout-minutes: 15
+        run: |
+          PLOYD_E2E_PROFILE=small PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
+            go test -tags e2e -count=1 -timeout 12m -v -run 'TestInstallSmallProfile' ./test/e2e/...
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -50 || true
+          mkdir -p "$PLOYD_E2E_ARTIFACTS"
+          kind export logs --name ployd "$PLOYD_E2E_ARTIFACTS/kind-logs" || true
+      - name: Upload e2e diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-install-small
+          path: ${{ env.PLOYD_E2E_ARTIFACTS }}
+          if-no-files-found: ignore
+
   fixture:
     name: e2e fixture builds (Vite)
     runs-on: ubuntu-latest

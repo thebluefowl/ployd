@@ -56,8 +56,47 @@ app.kubernetes.io/component: {{ .component }}
 
 {{/* Names of the Secrets the chart creates (fixed: other components and
      the docs refer to them by name). */}}
+{{/* ployd.postgres.mode: dev | cnpg | external (postgres.mode; empty is
+     dev when postgres.dev.enabled, else external). */}}
+{{- define "ployd.postgres.mode" -}}
+{{- $m := .Values.postgres.mode | default "" -}}
+{{- if $m -}}
+{{- if not (has $m (list "dev" "cnpg" "external")) -}}
+{{- fail (printf "postgres.mode must be dev, cnpg or external, not %q" $m) -}}
+{{- end -}}
+{{- $m -}}
+{{- else if .Values.postgres.dev.enabled -}}dev
+{{- else -}}external
+{{- end -}}
+{{- end -}}
+
+{{/* The Secret and key every component reads PLOYD_DATABASE_URL from:
+       dev       ployd-database / url (made by the chart)
+       cnpg      ployd-pg-app / uri (made by CloudNativePG for Cluster ployd-pg)
+       external  postgres.external.existingSecret / postgres.external.key,
+                 else postgres.existingSecret / url, else ployd-database / url
+                 (made by the chart from postgres.url) */}}
 {{- define "ployd.secret.database" -}}
-{{- default "ployd-database" .Values.postgres.existingSecret -}}
+{{- $m := include "ployd.postgres.mode" . -}}
+{{- if eq $m "cnpg" -}}ployd-pg-app
+{{- else if and (eq $m "external") .Values.postgres.external.existingSecret -}}{{ .Values.postgres.external.existingSecret }}
+{{- else if and (eq $m "external") .Values.postgres.existingSecret -}}{{ .Values.postgres.existingSecret }}
+{{- else -}}ployd-database
+{{- end -}}
+{{- end -}}
+{{- define "ployd.secret.databaseKey" -}}
+{{- $m := include "ployd.postgres.mode" . -}}
+{{- if eq $m "cnpg" -}}uri
+{{- else if and (eq $m "external") .Values.postgres.external.existingSecret -}}{{ .Values.postgres.external.key | default "uri" }}
+{{- else -}}url
+{{- end -}}
+{{- end -}}
+{{/* Whether the chart makes the ployd-database Secret itself. */}}
+{{- define "ployd.postgres.chartSecret" -}}
+{{- $m := include "ployd.postgres.mode" . -}}
+{{- if eq $m "dev" -}}true
+{{- else if and (eq $m "external") (not .Values.postgres.external.existingSecret) (not .Values.postgres.existingSecret) .Values.postgres.url -}}true
+{{- end -}}
 {{- end -}}
 {{- define "ployd.secret.s3" -}}
 {{- default "ployd-s3" .Values.storage.existingSecret -}}
@@ -93,7 +132,30 @@ app.kubernetes.io/component: {{ .component }}
   valueFrom:
     secretKeyRef:
       name: {{ include "ployd.secret.database" . }}
-      key: url
+      key: {{ include "ployd.secret.databaseKey" . }}
+{{- end -}}
+
+{{/* Where logs and metrics are (observability.level): ployd-api reads them
+     for the dashboard; off leaves the URLs empty. */}}
+{{- define "ployd.observability.lokiURL" -}}
+{{- $o := .Values.observability -}}
+{{- if $o.lokiURL -}}{{ $o.lokiURL }}
+{{- else if has $o.level (list "lite" "full") -}}http://loki.ployd-observability.svc:3100
+{{- end -}}
+{{- end -}}
+{{- define "ployd.observability.prometheusURL" -}}
+{{- $o := .Values.observability -}}
+{{- if $o.prometheusURL -}}{{ $o.prometheusURL }}
+{{- else if has $o.level (list "lite" "full") -}}http://prometheus.ployd-observability.svc:9090
+{{- end -}}
+{{- end -}}
+{{- define "ployd.env.observability" -}}
+- name: PLOYD_OBSERVABILITY_LEVEL
+  value: {{ .Values.observability.level | quote }}
+- name: PLOYD_LOKI_URL
+  value: {{ include "ployd.observability.lokiURL" . | quote }}
+- name: PLOYD_PROMETHEUS_URL
+  value: {{ include "ployd.observability.prometheusURL" . | quote }}
 {{- end -}}
 
 {{- define "ployd.env.s3" -}}
@@ -169,6 +231,7 @@ app.kubernetes.io/component: {{ .component }}
 {{ include "ployd.env.database" . }}
 {{ include "ployd.env.s3" . }}
 {{ include "ployd.env.githubApp" . }}
+{{ include "ployd.env.observability" . }}
 - name: PLOYD_INSTALL_KEY_DIR
   value: /var/run/ployd/install-key
 {{- end -}}
