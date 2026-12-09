@@ -16,3 +16,4 @@ WARNING: postgres.mode is dev: the database lives in an emptyDir and is lost
 when its pod restarts. Use cnpg or external for anything you keep.
 {{- end }}
 
+{{- include "ployd.notes.installKey" . }}

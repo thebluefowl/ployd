@@ -179,6 +179,12 @@ e2e-install-small: kind-load ## helm install the small profile on the kind-up-sm
 footprint-baseline: ## Rewrite charts/ployd/footprint/small.json from the small profile (needs helm)
 	UPDATE_FOOTPRINT=1 PLOYD_REQUIRE_HELM=1 $(GO) test -count=1 -run TestSmallProfileFootprint ./test/footprint/...
 
+.PHONY: e2e-restore
+e2e-restore: ## WP-32 restore drill (deletes and recreates the cluster; run KIND_CNPG=1 KIND_S3_HOST=ployd-s3 make kind-up kind-load first)
+	PLOYD_E2E_RESTORE=1 KIND_CNPG=1 KIND_S3_HOST=$${KIND_S3_HOST:-ployd-s3} \
+	  PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
+	  $(GO) test -tags e2e -count=1 -timeout 80m -run TestRestoreDrill -v ./test/e2e/...
+
 .PHONY: e2e
 e2e: kind-load ## Run the e2e suite against the kind cluster (run make kind-up first)
 	PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \

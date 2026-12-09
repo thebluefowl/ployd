@@ -1,0 +1,166 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+# Backup and restore
+
+Postgres is Ployd's single source of truth: every Project, Environment and
+Release CR, every Gateway route and the edge's route map are rebuilt from
+it. An install is therefore three things, and you need **all three** to get
+it back after losing the cluster:
+
+| What | Holds | Backed up by |
+| --- | --- | --- |
+| Object store (S3 bucket) | SPA files (`blobs/`, `manifests/`), `routes/current.json`, caches, the Postgres archive (`backups/postgres/`) | Bucket versioning or replication (yours) |
+| Postgres | Teams, projects, builds, releases, env vars (sealed), audit | CloudNativePG: WAL archiving + scheduled base backups to the object store |
+| Install key | The key every env var is sealed with | You: exported once at install and kept outside the cluster |
+
+Without the install key a Postgres backup restores, but no secret env var can
+be decrypted (the drill checks this). Without the object store no SPA serves.
+
+## Setting it up
+
+### Postgres on CloudNativePG
+
+Install the CloudNativePG operator (1.26 or later) and its
+[barman-cloud plugin](https://github.com/cloudnative-pg/plugin-barman-cloud)
+(it needs cert-manager), then:
+
+```yaml
+# values
+postgres:
+  mode: cnpg            # Cluster "ployd-pg"; components read Secret ployd-pg-app (uri)
+  cnpg:
+    instances: 3        # production: 3 (one primary, two replicas)
+    storage: { size: 20Gi, storageClass: "" }
+backup:
+  enabled: true
+  schedule: "0 0 3 * * *"   # six fields, seconds first: 03:00 daily
+  retention: 30d            # base backups and WAL kept
+  serverName: ployd-pg      # the archive's folder
+  objectStore:
+    path: ""                # default s3://<storage.bucket>/backups/postgres
+    endpoint: ""            # default storage.endpoint
+    existingSecret: ""      # default the storage Secret; none: the pod's IAM role
+```
+
+The chart renders a barman-cloud `ObjectStore` (`ployd-pg-backup`), WAL
+archiving on the Cluster (`plugins[].isWALArchiver`) and a `ScheduledBackup`
+(`ployd-pg-scheduled`). The settings are mirrored into `PloydConfig`
+`spec.backup` for the admin area. On kind: `KIND_CNPG=1 make kind-up`.
+
+Prefer a bucket (or at least an account) other than the one Ployd serves
+from for `backup.objectStore.path` in production, so one leaked key or one
+bad lifecycle rule cannot take both. With an **external Postgres**
+(`postgres.url`) use that database's own backups; `backup.*` only fills
+`PloydConfig`.
+
+Check a backup by hand:
+
+```sh
+kubectl -n ployd-system get scheduledbackups,backups.postgresql.cnpg.io
+kubectl -n ployd-system get cluster ployd-pg -o jsonpath='{.status.conditions}'   # ContinuousArchiving=True
+```
+
+### The object store
+
+- **Versioning** (`storage.versioning: true`): a hook Job turns on bucket
+  versioning, so an overwritten or deleted object comes back from its
+  previous version. SeaweedFS 4.x and S3 implement it; for a store that
+  does not (the Job then fails the install), use its replication instead.
+  Add a lifecycle rule that expires noncurrent versions after your
+  retention, or the bucket grows with every garbage-collected blob.
+- **Replication**: the bundled single-node SeaweedFS (`small`) is one copy.
+  Production installs should use cloud object storage, or SeaweedFS with
+  replication (`-defaultReplication=001` or more) and its `filer.sync` to a
+  second site.
+
+### The install key
+
+At the first `helm install` the chart generates the key and NOTES tells you
+to export it. Do it once, and again after every key rotation:
+
+```sh
+hack/export-install-key.sh -n ployd-system -r ployd > ployd-install-key.yaml
+# store it in a password manager or vault, OUTSIDE the cluster, then:
+shred -u ployd-install-key.yaml
+```
+
+The file is a Secret manifest carrying Helm's ownership metadata, so a later
+install adopts it. Its header names the current key id.
+
+## Restoring into a new cluster
+
+Order matters: object store, Postgres, install key, then `helm install`.
+
+1. **Object store.** Make the bucket reachable from the new cluster with its
+   contents (it usually survived on its own; otherwise restore it from its
+   replica or versions). Nothing is written to it yet.
+2. **Cluster prerequisites.** Gateway API + Envoy Gateway, cert-manager and
+   your issuer, CloudNativePG and the barman-cloud plugin, as at install.
+3. **Install key.** Before the chart:
+
+   ```sh
+   kubectl create namespace ployd-system
+   kubectl create -f ployd-install-key.yaml   # not apply: it would copy the key into an annotation
+   ```
+
+4. **Postgres and Ployd: `helm install` with restore values.** Use the same
+   values as the lost install, plus:
+
+   ```yaml
+   restore:
+     enabled: true
+     serverName: ployd-pg          # the LOST install's backup.serverName
+     targetTime: ""                # or an RFC 3339 time for point-in-time
+   backup:
+     serverName: ployd-pg-2026-12  # NEW: CNPG refuses to archive into a non-empty folder
+   secrets:
+     installKeyId: k1              # the id in the exported file's header
+   ```
+
+   ```sh
+   helm install ployd charts/ployd -n ployd-system -f my-values.yaml -f restore-values.yaml
+   kubectl -n ployd-system wait cluster/ployd-pg --for=condition=Ready --timeout=15m
+   ```
+
+   CloudNativePG bootstraps `ployd-pg` by recovery from the archive (base
+   backup plus WAL up to the last archived segment or `targetTime`) and
+   creates `ployd-pg-app`; the components start once it exists. Keep the
+   restore values on later upgrades of this install (they only act when the
+   Cluster is created).
+5. **The reconciler rebuilds the CRs.** `ployd-operator` runs a full
+   Postgres-to-CR resync at start: Projects, Environments, Releases, the
+   Gateway, the wildcard Certificate and the HTTPRoutes come back without
+   any manual step. `ployd-api` serves the edge its route map from Postgres,
+   and the edge serves every SPA from the object store.
+6. **Check.**
+
+   ```sh
+   kubectl get projects.ployd.dev,environments.ployd.dev -A
+   curl -sI https://<project>.<main-domain>/
+   ```
+
+   Then point DNS at the new Gateway's address if it changed.
+
+### What is not restored
+
+- **Images** of server apps built into the bundled in-cluster registry
+  (`registry.mode: dev`) live on that registry's volume and are lost with
+  the cluster; redeploy those projects (or use an external registry, which
+  survives). SPAs are unaffected: they are in the object store.
+- Builds that were running are lost; push again.
+- Anything changed after the last archived WAL segment (normally seconds).
+
+## The drill
+
+`test/e2e/restore_test.go` (CI job `e2e-restore`, `make e2e-restore`)
+installs with `postgres.mode: cnpg`, backups and bucket versioning on, deploys
+the fixtures, sets env vars, exports the install key, takes a backup,
+**deletes the kind cluster**, creates a new one, restores in the order above
+and checks that every app serves, the CRs were rebuilt, the API can open
+every env var, the restored values match, and that a different install key
+opens none of them. SeaweedFS runs as a Docker container outside kind
+(`KIND_S3_HOST`, `hack/kind/s3-host.sh`) so its data survives the cluster.
+
+```sh
+KIND_CNPG=1 KIND_S3_HOST=ployd-s3 make kind-up kind-load
+make e2e-restore
+```

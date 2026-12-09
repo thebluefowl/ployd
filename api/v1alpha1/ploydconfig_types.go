@@ -39,6 +39,42 @@ type PloydConfigSpec struct {
 	// +kubebuilder:validation:Enum=sleep_lru;queue
 	// +kubebuilder:default=sleep_lru
 	PreviewWhenFull string `json:"previewWhenFull,omitempty"`
+	// Backup describes how the control-plane Postgres is backed up (WP-32).
+	// Mirrored from the chart's backup values; with postgres.mode cnpg the
+	// chart also renders the CloudNativePG backup objects from the same
+	// values. Informational for the API and the admin area.
+	// +optional
+	Backup *BackupSpec `json:"backup,omitempty"`
+}
+
+// BackupSpec is the control-plane Postgres backup configuration: base
+// backups on a schedule plus continuous WAL archiving to object storage.
+type BackupSpec struct {
+	// Enabled turns scheduled base backups and WAL archiving on.
+	Enabled bool `json:"enabled"`
+	// Schedule of base backups: a six-field cron expression with seconds
+	// first, as CloudNativePG's ScheduledBackup reads it (e.g. "0 0 3 * * *").
+	// +optional
+	// +kubebuilder:validation:Pattern=`^(\S+\s+){5}\S+$`
+	// +kubebuilder:default="0 0 3 * * *"
+	Schedule string `json:"schedule,omitempty"`
+	// Retention of base backups and WAL: a number and d (days), w (weeks)
+	// or m (months), as CloudNativePG's retentionPolicy reads it.
+	// +optional
+	// +kubebuilder:validation:Pattern=`^[1-9][0-9]*[dwm]$`
+	// +kubebuilder:default="30d"
+	Retention string `json:"retention,omitempty"`
+	// ObjectStore is where backups are written.
+	// +optional
+	ObjectStore BackupObjectStore `json:"objectStore,omitempty"`
+}
+
+// BackupObjectStore names the backup destination.
+type BackupObjectStore struct {
+	// Path is the destination, s3://<bucket>/<prefix>.
+	// +optional
+	// +kubebuilder:validation:Pattern=`^$|^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9](/.*)?$`
+	Path string `json:"path,omitempty"`
 }
 
 // PloydConfigStatus is the observed state of the PloydConfig.

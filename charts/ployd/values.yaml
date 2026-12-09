@@ -317,8 +317,10 @@ edge:
 #   dev      an in-cluster Postgres 16 with its data in an emptyDir (kind
 #            and throwaway installs only)
 #   cnpg     a CloudNativePG Cluster "ployd-pg" (templates/postgres-cnpg.yaml,
-#            WP-32); components read its Secret ployd-pg-app (key uri). Needs
-#            the CloudNativePG operator (hack/install-prereqs.sh).
+#            WP-32, with continuous backup when backup.enabled); components
+#            read its Secret ployd-pg-app (key uri). Needs the CloudNativePG
+#            operator and, for backups, its barman-cloud plugin
+#            (hack/install-prereqs.sh, or KIND_CNPG=1 hack/kind-up.sh).
 #   external a Postgres you run: external.existingSecret (key uri), or url
 #            (stored in the ployd-database Secret)
 # Empty: dev when dev.enabled (older values files), else external.
@@ -331,10 +333,18 @@ postgres:
     # A Secret in this namespace holding the DSN.
     existingSecret: ""
     key: uri
-  # Sizing of the CloudNativePG Cluster (mode cnpg). The Cluster itself is
-  # templates/postgres-cnpg.yaml (WP-32).
+  # The CloudNativePG Cluster (mode cnpg): templates/postgres-cnpg.yaml.
+  # The install profiles set instances and resources.
   cnpg:
     instances: 1
+    # Empty: the operator's default PostgreSQL image.
+    imageName: ""
+    database: ployd
+    owner: ployd
+    storage:
+      size: 10Gi
+      # Empty: the cluster's default StorageClass.
+      storageClass: ""
     resources:
       requests:
         cpu: 250m
@@ -365,6 +375,12 @@ storage:
   # Create the bucket with a pre-install hook (kind's SeaweedFS).
   createBucket: false
   bucketJobImage: curlimages/curl:8.11.1
+  # WP-32: turn on object versioning on the bucket with a hook Job, so an
+  # overwritten or deleted object (manifests, routes, blobs) can be brought
+  # back. Needs a store that implements PutBucketVersioning (SeaweedFS 4.x,
+  # S3, R2 does not: use its own replication). Add a lifecycle rule that
+  # expires noncurrent versions after your retention (docs/RESTORE.md).
+  versioning: false
 
 # The GitHub App and OAuth app.
 github:
@@ -380,6 +396,42 @@ github:
   webhookSecret: ""
   # A Secret with keys app-private-key, webhook-secret, client-secret.
   existingSecret: ""
+
+# WP-32: backups of the control-plane Postgres. Mirrored into PloydConfig
+# spec.backup; with postgres.mode cnpg the chart renders a barman-cloud
+# ObjectStore, WAL archiving on the Cluster and a ScheduledBackup. With an
+# external Postgres, use that database's own backups (docs/RESTORE.md).
+backup:
+  enabled: false
+  # Six fields, seconds first (CloudNativePG): 03:00 every day.
+  schedule: "0 0 3 * * *"
+  # Base backups and WAL older than this are deleted: <n>d, <n>w or <n>m.
+  retention: 30d
+  # Take a base backup as soon as the ScheduledBackup is created.
+  immediate: true
+  # The archive's folder under objectStore.path. A restored cluster must
+  # archive under a NEW name (restore.serverName is the old one).
+  serverName: ployd-pg
+  objectStore:
+    # s3://<bucket>/<prefix>; empty: s3://<storage.bucket>/backups/postgres.
+    path: ""
+    # Empty: storage.endpoint.
+    endpoint: ""
+    # A Secret in this namespace with keys access-key-id and
+    # secret-access-key; empty: the storage Secret (ployd-s3).
+    existingSecret: ""
+    # gzip, bzip2 or snappy.
+    compression: gzip
+
+# WP-32: install into a new cluster from a backup (docs/RESTORE.md). The
+# CNPG Cluster bootstraps by recovery from the archive restore.serverName
+# under backup.objectStore, replaying WAL up to targetTime (RFC 3339) or,
+# empty, the last archived WAL. Recovery runs only when the Cluster is
+# created; keep these values on later upgrades of the restored install.
+restore:
+  enabled: false
+  serverName: ployd-pg
+  targetTime: ""
 
 secrets:
   # Edge control stream token (Secret ployd-edge-token); empty generates one.
