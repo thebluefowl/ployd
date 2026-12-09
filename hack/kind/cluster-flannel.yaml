@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# A kind cluster whose CNI ignores NetworkPolicy: kind's kindnet (which
+# enforces it) is replaced by flannel (which has no NetworkPolicy support).
+# Used only by the e2e-preflight-flannel CI job to prove the installer
+# preflight refuses such a cluster. hack/kind/flannel-up.sh creates it.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: ployd-flannel
+networking:
+  disableDefaultCNI: true
+  # flannel's default network.
+  podSubnet: 10.244.0.0/16
+nodes:
+  - role: control-plane
