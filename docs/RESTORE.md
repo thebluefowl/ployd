@@ -8,7 +8,7 @@ it back after losing the cluster:
 
 | What | Holds | Backed up by |
 | --- | --- | --- |
-| Object store (S3 bucket) | SPA files (`blobs/`, `manifests/`), `routes/current.json`, caches, the Postgres archive (`backups/postgres/`) | Bucket versioning or replication (yours) |
+| Object store (S3 bucket) | SPA files (`blobs/`, `manifests/`), `routes/current.json`, caches, the Postgres archive (`backups/postgres/`), server-app images (`registry/`, with `registry.dev.storage.objectStore`) | Bucket versioning or replication (yours) |
 | Postgres | Teams, projects, builds, releases, env vars (sealed), audit | CloudNativePG: WAL archiving + scheduled base backups to the object store |
 | Install key | The key every env var is sealed with | You: exported once at install and kept outside the cluster |
 
@@ -85,6 +85,23 @@ shred -u ployd-install-key.yaml
 
 The file is a Secret manifest carrying Helm's ownership metadata, so a later
 install adopts it. Its header names the current key id.
+
+### Images
+
+Server apps (node-server) run images from the registry. The bundled
+registry (`registry.mode: dev`) keeps them on a PVC by default, which is
+lost with the cluster: a restored server app then has no image until it is
+deployed again. Keep them in the object store with the rest:
+
+```yaml
+registry:
+  dev:
+    storage:
+      objectStore: true   # images under s3://<storage.bucket>/registry/
+```
+
+An external registry (`registry.mode: external`) is backed up by its owner.
+The restore drill runs with images in the object store.
 
 ## Restoring into a new cluster
 

@@ -301,3 +301,33 @@ func TestBucketVersioningJob(t *testing.T) {
 		t.Errorf("URL env %v", envs)
 	}
 }
+
+// registry.dev.storage.objectStore keeps server-app images in the object
+// store (they outlive the cluster for a restore): a config file with the s3
+// driver, no PVC, and the store's credentials from its Secret.
+func TestRegistryImagesInObjectStore(t *testing.T) {
+	objs := mustRender(t, "registry.dev.storage.objectStore=true")
+	if find(objs, "PersistentVolumeClaim", "ployd-registry") != nil {
+		t.Error("registry PVC rendered with images in the object store")
+	}
+	cm := find(objs, "ConfigMap", "ployd-registry")
+	if cm == nil {
+		t.Fatal("no registry config")
+	}
+	data, _ := get(cm, "data").(map[string]any)
+	cfg, _ := data["config.yml"].(string)
+	for _, want := range []string{"s3:", "regionendpoint: \"http://seaweedfs.seaweedfs.svc:8333\"", "bucket: \"ployd\"",
+		"rootdirectory: /registry", "disable: true"} {
+		if !strings.Contains(cfg, want) {
+			t.Errorf("registry config lacks %q:\n%s", want, cfg)
+		}
+	}
+	d := find(objs, "Deployment", "ployd-registry")
+	expect(t, d, "spec.template.spec.containers[0].args[0]", "/etc/distribution/ployd/config.yml")
+	expect(t, d, "spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef.name", "ployd-s3")
+	expect(t, d, "spec.template.spec.volumes[0].configMap.name", "ployd-registry")
+
+	if find(mustRender(t), "PersistentVolumeClaim", "ployd-registry") == nil {
+		t.Error("the default keeps images on a PVC")
+	}
+}

@@ -209,6 +209,10 @@ registry:
     # Kubernetes pick one.
     clusterIP: ""
     storage:
+      # true: keep images in the object store (storage.*, under registry/)
+      # instead of a PVC, so they outlive the cluster and a restore
+      # (docs/RESTORE.md) brings server apps back without rebuilding.
+      objectStore: false
       size: 20Gi
       storageClass: ""
     resources:
