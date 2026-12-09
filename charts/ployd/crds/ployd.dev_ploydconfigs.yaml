@@ -54,6 +54,42 @@ spec:
               the API mirrors install_settings into it, except PlatformAdmins, which
               only Helm or kubectl change.
             properties:
+              backup:
+                description: |-
+                  Backup describes how the control-plane Postgres is backed up (WP-32).
+                  Mirrored from the chart's backup values; with postgres.mode cnpg the
+                  chart also renders the CloudNativePG backup objects from the same
+                  values. Informational for the API and the admin area.
+                properties:
+                  enabled:
+                    description: Enabled turns scheduled base backups and WAL archiving
+                      on.
+                    type: boolean
+                  objectStore:
+                    description: ObjectStore is where backups are written.
+                    properties:
+                      path:
+                        description: Path is the destination, s3://<bucket>/<prefix>.
+                        pattern: ^$|^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9](/.*)?$
+                        type: string
+                    type: object
+                  retention:
+                    default: 30d
+                    description: |-
+                      Retention of base backups and WAL: a number and d (days), w (weeks)
+                      or m (months), as CloudNativePG's retentionPolicy reads it.
+                    pattern: ^[1-9][0-9]*[dwm]$
+                    type: string
+                  schedule:
+                    default: 0 0 3 * * *
+                    description: |-
+                      Schedule of base backups: a six-field cron expression with seconds
+                      first, as CloudNativePG's ScheduledBackup reads it (e.g. "0 0 3 * * *").
+                    pattern: ^(\S+\s+){5}\S+$
+                    type: string
+                required:
+                - enabled
+                type: object
               mainDomain:
                 description: |-
                   MainDomain gives projects and previews hostnames (<project>.<domain>).
