@@ -150,10 +150,17 @@ func TestServesFixtureAndPushes(t *testing.T) {
 		t.Fatalf("healthz: %v %v", resp, err)
 	}
 	st := f.State()
-	if st.AppID != 4242 || len(st.Repos) != 1 || st.Repos[0].FullName != "acme/vite-spa" || st.Repos[0].InstallationID == 0 {
+	vite := -1
+	for i, r := range st.Repos {
+		if r.FullName == "acme/vite-spa" {
+			vite = i
+		}
+	}
+	// One repository per fixture (vite-spa, and express-app since WP-13).
+	if st.AppID != 4242 || len(st.Repos) != len(fixtures.Repos()) || vite < 0 || st.Repos[vite].InstallationID == 0 {
 		t.Fatalf("state %+v", st)
 	}
-	head := st.Repos[0].Heads["main"]
+	head := st.Repos[vite].Heads["main"]
 
 	// POST /__fake/push sends a signed push for the fixture's head.
 	resp, err := http.Post(f.URL+"/__fake/push", "application/json", strings.NewReader(`{"repo":"acme/vite-spa","branch":"main"}`))

@@ -117,6 +117,18 @@ build:
     type: pvc
     storageClass: ""
     size: 20Gi
+  # Server apps (WP-13): each server build pod gets a rootless BuildKit
+  # sidecar that builds the Railpack plan and pushes to the registry.
+  # Rootless BuildKit needs user namespaces, so that one container runs
+  # with Unconfined seccomp and AppArmor (still uid 1000, no added
+  # capabilities) and the builds namespace enforces PodSecurity
+  # "privileged" (warn and audit stay "baseline"). false: server builds
+  # are refused and the namespace stays "baseline".
+  serverImages:
+    enabled: true
+    buildkitImage: moby/buildkit:v0.35.1-rootless
+    # Must match the railpack in the builder image.
+    railpackFrontend: ghcr.io/railwayapp/railpack-frontend:v0.46.0
   networkPolicy:
     enabled: true
     dns:
@@ -156,6 +168,46 @@ build:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+
+# Server-app images (WP-13): the OCI registry build pods push node-server
+# images to and nodes pull them from. Images are
+# <registry>/<team-slug>/<project-slug>@sha256:...
+registry:
+  # dev: the bundled CNCF Distribution registry (a Deployment with a PVC
+  # behind Service ployd-registry:5000, plain HTTP, no auth: for kind and
+  # small installs; nodes' containerd must be told to pull it over HTTP,
+  # see hack/kind/cluster.yaml and hack/kind-up.sh). external: your own
+  # registry (Harbor, ECR, GCR, GHCR, ...).
+  mode: dev
+  dev:
+    image: registry:3.0.0
+    # Fixed ClusterIP for the Service, so node containerd (which does not
+    # use cluster DNS) can reach it through a mirror entry; empty lets
+    # Kubernetes pick one.
+    clusterIP: ""
+    storage:
+      size: 20Gi
+      storageClass: ""
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 256Mi
+    nodeSelector: {}
+    tolerations: []
+  external:
+    # host[:port][/prefix] images are pushed under, e.g. ghcr.io/acme/ployd.
+    url: ""
+    # Push over plain HTTP.
+    insecure: false
+    # A kubernetes.io/dockerconfigjson Secret in the builds namespace that
+    # build pods push with (mounted for buildctl only).
+    pushSecret: ""
+    # A kubernetes.io/dockerconfigjson Secret name app pods pull with; the
+    # operator's node-server driver (WP-13 part b) references it in team
+    # namespaces.
+    pullSecret: ""
 
 # The install-wide PloydConfig CR "ployd" (cluster-scoped), the single
 # source of the main domain for the API and the operator.

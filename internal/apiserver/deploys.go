@@ -167,6 +167,7 @@ func (s *Server) rollback(ctx context.Context, c *Caller, p db.Project, envID, t
 		origin := target.ManifestReleaseID()
 		rel, err := rp.Releases.Create(ctx, db.Release{EnvironmentID: env.ID, BuildID: target.BuildID, Source: "rollback",
 			RolledBackFrom: &origin, Workload: target.Workload, ResolvedConfig: target.ResolvedConfig,
+			ImageRef: target.ImageRef, Port: target.Port, HealthPath: target.HealthPath,
 			// UC1: a rollback keeps today's env values; only the artifact changes.
 			EnvSnapshotHash: prev.EnvSnapshotHash, CreatedBy: optString(c.ActorID())})
 		if err != nil {

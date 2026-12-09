@@ -5,6 +5,8 @@ package pods_test
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -276,5 +278,85 @@ func TestStateNodeGoneIsLost(t *testing.T) {
 	st, _ = k.State(context.Background(), "missing")
 	if st.Phase != pods.Lost {
 		t.Fatalf("deleted pod: %+v", st)
+	}
+}
+
+// WP-13: a server build pod has a rootless BuildKit native sidecar (the
+// build's resources, the cache volume for its state, the socket shared
+// with the agent); the agent gets the image reference and a small share;
+// build-time values stay in the per-build Secret (files), never in the
+// pod spec. SPA pods have no sidecar.
+func TestServerBuildPod(t *testing.T) {
+	k, _ := newKube(t)
+	s := spec()
+	s.ServerImage = &pods.ServerImage{Ref: "ployd-registry.ployd-system:5000/acme/api:rel_1", Insecure: true, AuthSecret: "push-creds"}
+	pod, sec, err := k.Objects(s, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pod.Spec.InitContainers) != 1 {
+		t.Fatalf("init containers %+v", pod.Spec.InitContainers)
+	}
+	bk := pod.Spec.InitContainers[0]
+	if bk.Name != pods.BuildKitContainer || bk.Image != pods.DefaultBuildKitImage || bk.RestartPolicy == nil ||
+		*bk.RestartPolicy != corev1.ContainerRestartPolicyAlways || bk.StartupProbe == nil {
+		t.Fatalf("sidecar %+v", bk)
+	}
+	if bk.SecurityContext.RunAsUser == nil || *bk.SecurityContext.RunAsUser != 1000 || bk.SecurityContext.Privileged != nil ||
+		bk.SecurityContext.Capabilities != nil {
+		t.Fatalf("sidecar security %+v", bk.SecurityContext)
+	}
+	if got := bk.Resources.Limits[corev1.ResourceMemory]; got.Cmp(resource.MustParse("2048Mi")) != 0 {
+		t.Errorf("BuildKit memory limit %s", got.String())
+	}
+	argStr := fmt.Sprint(bk.Args)
+	for _, want := range []string{pods.BuildKitAddr, pods.BuildKitRoot, "--oci-worker-no-process-sandbox"} {
+		if !strings.Contains(argStr, want) {
+			t.Errorf("sidecar args %v lack %s", bk.Args, want)
+		}
+	}
+	c := pod.Spec.Containers[0]
+	env := map[string]string{}
+	for _, e := range c.Env {
+		env[e.Name] = e.Value
+	}
+	if env["PLOYD_IMAGE_REF"] != s.ServerImage.Ref || env["PLOYD_BUILDKIT_ADDR"] != pods.BuildKitAddr ||
+		env["PLOYD_REGISTRY_INSECURE"] != "true" || env["PLOYD_DOCKER_CONFIG"] != pods.DockerConfigDir {
+		t.Fatalf("agent env %v", env)
+	}
+	if got := c.Resources.Limits[corev1.ResourceMemory]; got.Cmp(resource.MustParse("512Mi")) != 0 {
+		t.Errorf("agent memory %s", got.String())
+	}
+	if *c.SecurityContext.ReadOnlyRootFilesystem != true || *c.SecurityContext.AllowPrivilegeEscalation {
+		t.Error("the agent container lost its restricted context")
+	}
+	mounts := map[string]string{}
+	for _, m := range c.VolumeMounts {
+		mounts[m.Name] = m.MountPath
+	}
+	if mounts["buildkit-run"] != pods.BuildKitSocketDir || mounts["registry-auth"] != pods.DockerConfigDir {
+		t.Fatalf("agent mounts %v", mounts)
+	}
+	raw := fmt.Sprintf("%+v", pod.Spec)
+	if strings.Contains(raw, "secret-value") || string(sec.Data["env.VITE_KEY"]) != "secret-value" {
+		t.Fatal("build-time value must be in the Secret only")
+	}
+
+	spa, _, err := k.Objects(spec(), "")
+	if err != nil || len(spa.Spec.InitContainers) != 0 {
+		t.Fatalf("SPA pod has init containers: %+v %v", spa.Spec.InitContainers, err)
+	}
+	s.ServerImage = &pods.ServerImage{}
+	if _, _, err := k.Objects(s, ""); err == nil {
+		t.Error("a server build without an image reference")
+	}
+}
+
+func TestStateOfReadsResult(t *testing.T) {
+	pod := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodSucceeded, ContainerStatuses: []corev1.ContainerStatus{{
+		Name: pods.ContainerName, State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+			Message: `{"imageDigest":"sha256:ab"}` + "\n"}}}}}}
+	if st := pods.StateOf(pod); st.Phase != pods.Succeeded || st.Result != `{"imageDigest":"sha256:ab"}` {
+		t.Fatalf("%+v", st)
 	}
 }

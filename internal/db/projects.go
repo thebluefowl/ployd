@@ -270,7 +270,15 @@ type Release struct {
 	CreatedBy       *string        `db:"created_by"`
 	Pinned          bool           `db:"pinned"`
 	CreatedAt       time.Time      `db:"created_at"`
+	// node-server releases (migration 00050): the image by digest, the
+	// port and the readiness path (nil: a TCP check).
+	ImageRef   *string `db:"image_ref"`
+	Port       int     `db:"port"`
+	HealthPath *string `db:"health_path"`
 }
+
+// DefaultReleasePort is a release's port when none is given.
+const DefaultReleasePort = 3000
 
 // ReleaseRepo stores releases.
 type ReleaseRepo struct{ base }
@@ -280,10 +288,14 @@ func (r *ReleaseRepo) Create(ctx context.Context, rel Release) (Release, error) 
 	if rel.ResolvedConfig == nil {
 		rel.ResolvedConfig = map[string]any{}
 	}
+	if rel.Port == 0 {
+		rel.Port = DefaultReleasePort
+	}
 	return one[Release](ctx, r.db, insertSQL("releases", []string{"id", "environment_id", "build_id", "source",
-		"rolled_back_from", "workload", "resolved_config", "env_snapshot_hash", "created_by", "pinned"}, colsOf[Release]()),
+		"rolled_back_from", "workload", "resolved_config", "env_snapshot_hash", "created_by", "pinned",
+		"image_ref", "port", "health_path"}, colsOf[Release]()),
 		idOr(rel.ID, PrefixRelease), rel.EnvironmentID, rel.BuildID, rel.Source, rel.RolledBackFrom, rel.Workload,
-		rel.ResolvedConfig, rel.EnvSnapshotHash, rel.CreatedBy, rel.Pinned)
+		rel.ResolvedConfig, rel.EnvSnapshotHash, rel.CreatedBy, rel.Pinned, rel.ImageRef, rel.Port, rel.HealthPath)
 }
 
 // Get returns the release with id.
