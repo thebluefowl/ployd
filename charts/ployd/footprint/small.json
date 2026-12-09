@@ -8,7 +8,7 @@
   "nodes": 3,
   "components": [
     {
-      "name": "ployd-system/cluster/ployd-pg (postgres.cnpg sizing)",
+      "name": "ployd-system/cluster/ployd-pg",
       "replicas": 1,
       "cpuMilli": 250,
       "memoryMi": 512
@@ -36,6 +36,12 @@
       "replicas": 1,
       "cpuMilli": 100,
       "memoryMi": 128
+    },
+    {
+      "name": "ployd-system/deployment/ployd-registry",
+      "replicas": 1,
+      "cpuMilli": 10,
+      "memoryMi": 32
     },
     {
       "name": "prereq/cm_cainjector",
@@ -99,8 +105,8 @@
     }
   ],
   "total": {
-    "cpuMilli": 1360,
-    "memoryMi": 2720
+    "cpuMilli": 1370,
+    "memoryMi": 2752
   },
   "note": "Idle resource requests of the small profile: charts/ployd/values-small.yaml (helm template) plus hack/prereqs/small.env. test/footprint fails when the total grows more than tolerance over this, or passes the floor; the e2e job e2e-install-small checks the live pods the same way. Regenerate with make footprint-baseline."
 }

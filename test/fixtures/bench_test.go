@@ -75,7 +75,8 @@ func validatePloydToml(t *testing.T, src []byte) map[string]any {
 // Every benchmark fixture is a repository with a build script, a committed
 // lockfile and a valid ployd.toml, and nothing installed or built.
 func TestBenchFixtures(t *testing.T) {
-	if len(fixtures.Repos()) != 1+len(fixtures.BenchFixtures) {
+	// vite-spa, express-app (WP-13) and the benchmark fixtures.
+	if len(fixtures.Repos()) != 2+len(fixtures.BenchFixtures) {
 		t.Errorf("Repos() has %d repositories", len(fixtures.Repos()))
 	}
 	for _, name := range fixtures.BenchFixtures {

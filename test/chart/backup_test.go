@@ -223,12 +223,26 @@ func TestCNPGRestore(t *testing.T) {
 	}
 }
 
+// postgres.mode is the one switch (WP-10): cnpg wins over the older
+// postgres.dev.enabled, so no dev Postgres runs beside the Cluster.
+func TestCNPGModeWinsOverDevEnabled(t *testing.T) {
+	objs := mustRender(t, "postgres.mode=cnpg", "postgres.dev.enabled=true")
+	if find(objs, "Cluster", "ployd-pg") == nil {
+		t.Error("no Cluster ployd-pg with postgres.mode=cnpg")
+	}
+	for _, o := range objs {
+		name, _ := get(o, "metadata.name").(string)
+		if (o["kind"] == "Deployment" || o["kind"] == "StatefulSet") && strings.Contains(name, "postgres") {
+			t.Errorf("dev Postgres %v %s rendered with postgres.mode=cnpg", o["kind"], name)
+		}
+	}
+}
+
 func TestBackupValuesRefused(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string
 		sets       []string
 	}{
-		{"cnpg with the dev Postgres", "exclusive", []string{"postgres.mode=cnpg"}},
 		{"restore archiving into its source", "must differ", append(cnpg, "backup.enabled=true", "restore.enabled=true")},
 		{"restore without cnpg", "needs postgres.mode cnpg", []string{"restore.enabled=true"}},
 		{"path not s3://", "s3://<bucket>", append(cnpg, "backup.enabled=true", "backup.objectStore.path=/var/backups")},
