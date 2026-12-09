@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# The e2e fixture states its framework and server settings, so the build
+# does not depend on detection.
+[build]
+framework = "node"
+
+[server]
+port = 3000
+health_path = "/healthz"

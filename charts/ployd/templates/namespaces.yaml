@@ -5,7 +5,17 @@ metadata:
   name: {{ .Values.namespaces.builds }}
   labels:
     {{- include "ployd.labels" . | nindent 4 }}
+    {{- if .Values.build.serverImages.enabled }}
+    # Server builds' rootless BuildKit sidecar needs user namespaces, so it
+    # runs with Unconfined seccomp and AppArmor, which "baseline" refuses
+    # (internal/build/pods: buildKitSidecar). Every other container in a
+    # build pod keeps its restricted context; warn and audit stay baseline.
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/warn: baseline
+    pod-security.kubernetes.io/audit: baseline
+    {{- else }}
     pod-security.kubernetes.io/enforce: baseline
+    {{- end }}
   annotations:
     # Keep builds (and their caches) if the release is uninstalled by mistake.
     helm.sh/resource-policy: keep

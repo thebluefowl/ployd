@@ -159,6 +159,18 @@ spec:
               value: {{ include "ployd.build.kv" .Values.build.pod.nodeSelector | quote }}
             - name: PLOYD_BUILD_TOLERATIONS
               value: {{ toJson .Values.build.pod.tolerations | quote }}
+            # Server images (WP-13): where build pods push, and the
+            # BuildKit sidecar and Railpack frontend they use.
+            - name: PLOYD_REGISTRY
+              value: {{ include "ployd.registry.host" . | quote }}
+            - name: PLOYD_REGISTRY_INSECURE
+              value: {{ ternary "true" (toString .Values.registry.external.insecure) (eq (.Values.registry.mode | default "dev") "dev") | quote }}
+            - name: PLOYD_REGISTRY_PUSH_SECRET
+              value: {{ ternary "" .Values.registry.external.pushSecret (eq (.Values.registry.mode | default "dev") "dev") | quote }}
+            - name: PLOYD_BUILDKIT_IMAGE
+              value: {{ .Values.build.serverImages.buildkitImage | quote }}
+            - name: PLOYD_RAILPACK_FRONTEND
+              value: {{ .Values.build.serverImages.railpackFrontend | quote }}
           ports:
             - name: http
               containerPort: {{ .Values.build.port }}
@@ -252,6 +264,19 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+    {{- if and .Values.build.serverImages.enabled (eq (.Values.registry.mode | default "dev") "dev") }}
+    # the bundled image registry (server builds push here)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ployd-registry
+      ports:
+        - protocol: TCP
+          port: 5000
+    {{- end }}
     {{- range .Values.build.networkPolicy.allow }}
     # {{ .name }}
     - to:

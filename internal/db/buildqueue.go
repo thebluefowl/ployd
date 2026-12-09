@@ -117,11 +117,18 @@ func (r *BuildRepo) SetNode(ctx context.Context, id, node string) error {
 	return execOne(ctx, r.db, `UPDATE builds SET node_name = $2 WHERE id = $1`, id, node)
 }
 
-// MarkSucceeded ends a running build successfully. ErrNotFound when the
+// SetImageDigest records the image a server build pushed
+// (sha256:<hex>), on the build row.
+func (r *BuildRepo) SetImageDigest(ctx context.Context, id, digest string) error {
+	return execOne(ctx, r.db, `UPDATE builds SET image_digest = $2 WHERE id = $1`, id, digest)
+}
+
+// MarkSucceeded ends a running build successfully (an empty manifestKey,
+// a server build, stores NULL). ErrNotFound when the
 // build is no longer running (cancelled or superseded meanwhile), in which
 // case the caller must not publish its release.
 func (r *BuildRepo) MarkSucceeded(ctx context.Context, id string, at time.Time, manifestKey string, reusedReleaseID *string) (BuildJob, error) {
-	return one[BuildJob](ctx, r.db, `UPDATE builds SET status = 'succeeded', finished_at = $2, manifest_key = $3,
+	return one[BuildJob](ctx, r.db, `UPDATE builds SET status = 'succeeded', finished_at = $2, manifest_key = NULLIF($3, ''),
 		reused_release_id = $4 WHERE id = $1 AND status = 'running' RETURNING `+colsOf[BuildJob](),
 		id, at, manifestKey, reusedReleaseID)
 }

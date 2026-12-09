@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -64,6 +65,15 @@ type Config struct {
 	// before another replica adopts it.
 	StaleAfter time.Duration
 	S3         pods.S3
+	// Registry is where server images are pushed, host[:port][/prefix]
+	// (ployd-registry.ployd-system:5000); images are
+	// <Registry>/<team-slug>/<project-slug>. Empty refuses server builds.
+	Registry string
+	// RegistryInsecure pushes over plain HTTP (the bundled dev registry).
+	RegistryInsecure bool
+	// RegistryAuthSecret is a dockerconfigjson Secret in the builds
+	// namespace with push credentials (an external registry).
+	RegistryAuthSecret string
 }
 
 func (c Config) withDefaults() Config {
@@ -290,6 +300,8 @@ type prepared struct {
 	sourceURL  string
 	reusable   *db.Release
 	production bool
+	// imageRepo is <registry>/<team>/<project> for server builds.
+	imageRepo string
 }
 
 // failure is a build that ends as failed with an events.schema.json reason.
@@ -322,9 +334,10 @@ func (s *Scheduler) execute(ctx context.Context, j db.BuildJob, adopted bool) {
 		say("Build key %s matches release %s: reusing it, no build needed", prep.key, prep.reusable.ID)
 		err = s.finishReused(ctx, j, prep, started)
 	} else if err == nil {
-		err = s.runPods(ctx, j, prep, buf)
+		var st pods.State
+		st, err = s.runPods(ctx, j, prep, buf)
 		if err == nil {
-			err = s.finishSucceeded(ctx, j, prep, started)
+			err = s.finishSucceeded(ctx, j, prep, started, st)
 		}
 	}
 	bg := context.WithoutCancel(ctx)
@@ -390,9 +403,19 @@ func (s *Scheduler) prepare(ctx context.Context, j db.BuildJob, buf *logs.Buffer
 		NodeVersion: deref(p.project.NodeVersion)}); err != nil {
 		return nil, fail(pods.ReasonError, "%v", err)
 	}
-	if p.plan.Workload != plan.WorkloadSPA {
-		_, err := plan.NotImplementedServerBuilder{}.BuildImage(ctx, p.plan, "", "")
-		return nil, fail(pods.ReasonError, "%s is a server app: %v", p.plan.Framework, err)
+	switch p.plan.Workload {
+	case plan.WorkloadSPA:
+	case plan.WorkloadNodeServer:
+		if s.cfg.Registry == "" {
+			return nil, fail(pods.ReasonError, "%s is a server app and this install has no image registry (values registry)", p.plan.Framework)
+		}
+		team, err := s.Store.Teams.Get(ctx, p.project.TeamID)
+		if err != nil {
+			return nil, err
+		}
+		p.imageRepo = ImageRepo(s.cfg.Registry, team.Slug, p.project.Slug)
+	default:
+		return nil, fail(pods.ReasonError, "workload %q is not supported", p.plan.Workload)
 	}
 
 	// Fork builds never get the project's env (build-time secrets or
@@ -517,7 +540,7 @@ func deref(s *string) string {
 
 // runPods runs the build's pod, retrying once on another node when the
 // builder is lost. errStopped means the build was cancelled or superseded.
-func (s *Scheduler) runPods(ctx context.Context, j db.BuildJob, p *prepared, buf *logs.Buffer) error {
+func (s *Scheduler) runPods(ctx context.Context, j db.BuildJob, p *prepared, buf *logs.Buffer) (pods.State, error) {
 	attempt := j.Attempts
 	if attempt == 0 {
 		attempt = 1
@@ -538,15 +561,19 @@ func (s *Scheduler) runPods(ctx context.Context, j db.BuildJob, p *prepared, buf
 			BuildEnv: p.buildEnv, S3: s.cfg.S3, CPU: s.cfg.CPU, CPULimit: s.cfg.CPULimit, MemoryMiB: mem,
 			Timeout: s.cfg.Timeout, AvoidNodes: avoid,
 		}
+		if p.imageRepo != "" {
+			spec.ServerImage = &pods.ServerImage{Ref: p.imageRepo + ":" + *j.ReleaseID, Insecure: s.cfg.RegistryInsecure,
+				AuthSecret: s.cfg.RegistryAuthSecret}
+		}
 		pod, err := s.Runner.Start(ctx, spec)
 		if err != nil {
 			if ctx.Err() != nil {
-				return ctx.Err()
+				return pods.State{}, ctx.Err()
 			}
-			return fmt.Errorf("starting the build pod: %w", err)
+			return pods.State{}, fmt.Errorf("starting the build pod: %w", err)
 		}
 		if err := s.Store.Builds.SetPod(ctx, j.ID, pod, attempt); err != nil && !errors.Is(err, db.ErrNotFound) {
-			return err
+			return pods.State{}, err
 		}
 		st, err := s.watch(ctx, j, pod, buf)
 		cleanup := context.WithoutCancel(ctx)
@@ -554,15 +581,15 @@ func (s *Scheduler) runPods(ctx context.Context, j db.BuildJob, p *prepared, buf
 			if errors.Is(err, errStopped) {
 				_ = s.Runner.Delete(cleanup, j.ID)
 			}
-			return err
+			return pods.State{}, err
 		}
 		_ = s.Runner.Delete(cleanup, j.ID)
 		switch st.Phase {
 		case pods.Succeeded:
-			return nil
+			return st, nil
 		case pods.Lost:
 			if attempt >= MaxAttempts {
-				return fail(pods.ReasonLost, "%s (no retries left)", st.Message)
+				return st, fail(pods.ReasonLost, "%s (no retries left)", st.Message)
 			}
 			_, _ = fmt.Fprintf(buf, "==> Builder lost (%s); retrying on another node\n", st.Message)
 			if st.Node != "" {
@@ -574,7 +601,7 @@ func (s *Scheduler) runPods(ctx context.Context, j db.BuildJob, p *prepared, buf
 			if msg == "" {
 				msg = fmt.Sprintf("the build exited with code %d", st.ExitCode)
 			}
-			return fail(st.Reason, "%s", msg)
+			return st, fail(st.Reason, "%s", msg)
 		}
 	}
 }
@@ -695,8 +722,15 @@ func LogKey(buildID string) string { return "logs/" + buildID + ".txt" }
 // succeeded with its manifest key, the release row, the environment's
 // current release, outbox rows for the release and the environment, and
 // build.succeeded.
-func (s *Scheduler) finishSucceeded(ctx context.Context, j db.BuildJob, p *prepared, started time.Time) error {
+func (s *Scheduler) finishSucceeded(ctx context.Context, j db.BuildJob, p *prepared, started time.Time, st pods.State) error {
 	rel := *j.ReleaseID
+	if p.imageRepo != "" {
+		img, err := resultImage(p.imageRepo, st.Result)
+		if err != nil {
+			return err
+		}
+		return s.publish(ctx, j, p, started, "", rel, nil, img)
+	}
 	mk := ManifestKey(rel)
 	if s.Objects != nil {
 		ok, err := s.Objects.Exists(ctx, mk)
@@ -707,8 +741,32 @@ func (s *Scheduler) finishSucceeded(ctx context.Context, j db.BuildJob, p *prepa
 			return fail(pods.ReasonError, "the build finished but %s was not written", mk)
 		}
 	}
-	return s.publish(ctx, j, p, started, mk, rel, nil)
+	return s.publish(ctx, j, p, started, mk, rel, nil, nil)
 }
+
+// serverImage is a node-server release's image.
+type serverImage struct {
+	ref    string // <repo>@sha256:...
+	digest string // sha256:...
+}
+
+// ImageRepo is a project's image repository in the registry.
+func ImageRepo(registry, team, project string) string {
+	return strings.TrimSuffix(registry, "/") + "/" + strings.ToLower(team) + "/" + strings.ToLower(project)
+}
+
+// resultImage reads the pushed digest from the build pod's result.
+func resultImage(repo, result string) (*serverImage, error) {
+	var r struct {
+		ImageDigest string `json:"imageDigest"`
+	}
+	if err := json.Unmarshal([]byte(result), &r); err != nil || !digestRE.MatchString(r.ImageDigest) {
+		return nil, fail(pods.ReasonError, "the build finished but reported no image digest (%q)", truncate(result, 200))
+	}
+	return &serverImage{ref: repo + "@" + r.ImageDigest, digest: r.ImageDigest}, nil
+}
+
+var digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // finishReused ends a build whose key matched an earlier build. In the
 // same environment the earlier release becomes current again; in another
@@ -716,8 +774,24 @@ func (s *Scheduler) finishSucceeded(ctx context.Context, j db.BuildJob, p *prepa
 // edge finds manifests by release id).
 func (s *Scheduler) finishReused(ctx context.Context, j db.BuildJob, p *prepared, started time.Time) error {
 	old := p.reusable
+	var img *serverImage
+	if old.Workload == plan.WorkloadNodeServer {
+		if old.ImageRef == nil {
+			return fmt.Errorf("release %s has no image to reuse", old.ID)
+		}
+		_, d, _ := strings.Cut(*old.ImageRef, "@")
+		img = &serverImage{ref: *old.ImageRef, digest: d}
+	}
 	if p.env == nil || old.EnvironmentID == p.env.ID {
-		return s.publish(ctx, j, p, started, ManifestKey(old.ID), old.ID, &old.ID)
+		mk := ManifestKey(old.ID)
+		if img != nil {
+			mk = ""
+		}
+		return s.publish(ctx, j, p, started, mk, old.ID, &old.ID, img)
+	}
+	if img != nil {
+		// An image is addressed by digest: a new release just names it.
+		return s.publish(ctx, j, p, started, "", *j.ReleaseID, &old.ID, img)
 	}
 	if s.Objects == nil {
 		return errors.New("reusing a release in another environment needs object storage")
@@ -740,15 +814,21 @@ func (s *Scheduler) finishReused(ctx context.Context, j db.BuildJob, p *prepared
 	if err := s.Objects.Put(ctx, ManifestKey(rel), nb, "application/json"); err != nil {
 		return err
 	}
-	return s.publish(ctx, j, p, started, ManifestKey(rel), rel, &old.ID)
+	return s.publish(ctx, j, p, started, ManifestKey(rel), rel, &old.ID, nil)
 }
 
 // publish is the success transaction. current is the release the
 // environment points at afterwards; reused is set when no pod ran.
-func (s *Scheduler) publish(ctx context.Context, j db.BuildJob, p *prepared, started time.Time, manifestKey, current string, reused *string) error {
+func (s *Scheduler) publish(ctx context.Context, j db.BuildJob, p *prepared, started time.Time, manifestKey, current string,
+	reused *string, img *serverImage) error {
 	err := s.Store.WithTx(ctx, func(r *db.Repos) error {
 		if _, err := r.Builds.MarkSucceeded(ctx, j.ID, time.Now(), manifestKey, reused); err != nil {
 			return err
+		}
+		if img != nil {
+			if err := r.Builds.SetImageDigest(ctx, j.ID, img.digest); err != nil {
+				return err
+			}
 		}
 		var envID *string
 		if p.env != nil {
@@ -759,11 +839,24 @@ func (s *Scheduler) publish(ctx context.Context, j db.BuildJob, p *prepared, sta
 				if err := json.Unmarshal(p.planJSON, &cfg); err != nil {
 					return err
 				}
-				cfg["manifestKey"] = manifestKey
 				cfg["buildKey"] = p.key
-				if _, err := r.Releases.Create(ctx, db.Release{ID: current, EnvironmentID: p.env.ID, BuildID: &j.ID,
+				rel := db.Release{ID: current, EnvironmentID: p.env.ID, BuildID: &j.ID,
 					Source: "deploy", Workload: plan.WorkloadSPA, ResolvedConfig: cfg, EnvSnapshotHash: &p.envHash,
-					CreatedBy: j.TriggeredBy}); err != nil {
+					CreatedBy: j.TriggeredBy}
+				if img != nil {
+					rel.Workload = plan.WorkloadNodeServer
+					rel.ImageRef = &img.ref
+					cfg["imageRef"] = img.ref
+					if sv := p.plan.Server; sv != nil {
+						rel.Port = sv.Port
+						if sv.HealthPath != "" {
+							rel.HealthPath = &sv.HealthPath
+						}
+					}
+				} else {
+					cfg["manifestKey"] = manifestKey
+				}
+				if _, err := r.Releases.Create(ctx, rel); err != nil {
 					return err
 				}
 			}

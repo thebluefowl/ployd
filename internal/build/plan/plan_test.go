@@ -111,3 +111,71 @@ func TestProjectSettingsAndRefusals(t *testing.T) {
 		t.Fatalf("server builder: %v", err)
 	}
 }
+
+// WP-13: Node servers are detected by framework and start script.
+func TestServerDetection(t *testing.T) {
+	cases := []struct {
+		name      string
+		pkg       string
+		framework string
+		flavor    string
+		grace     int64
+	}{
+		{"express with a build script", `{"scripts":{"build":"tsc","start":"node dist/index.js"},"dependencies":{"express":"^5"}}`, "node", "express", 30},
+		{"fastify", `{"scripts":{"start":"node app.js"},"dependencies":{"fastify":"^5"}}`, "node", "fastify", 30},
+		{"generic node, start only", `{"scripts":{"start":"node index.js"}}`, "node", "node", 30},
+		{"next", `{"scripts":{"build":"next build","start":"next start"},"dependencies":{"next":"15","react":"19"}}`, "nextjs", "nextjs", 90},
+		{"nest", `{"scripts":{"build":"nest build","start":"node dist/main"},"dependencies":{"@nestjs/core":"11"}}`, "nestjs", "nestjs", 30},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := resolve(t, map[string]string{"package.json": c.pkg, "package-lock.json": `{}`}, plan.Project{})
+			if p.Framework != c.framework || p.Workload != plan.WorkloadNodeServer || p.Server == nil ||
+				p.Server.Flavor != c.flavor || p.Server.Port != 3000 || p.Server.HealthPath != "" ||
+				p.Server.ShutdownGraceSeconds != c.grace {
+				t.Fatalf("plan %+v server %+v", p, p.Server)
+			}
+		})
+	}
+	// SPA frameworks win over a dev server dependency; no start script is no server.
+	for _, pkg := range []string{
+		`{"scripts":{"build":"vite build","start":"node server.js"},"dependencies":{"express":"4"},"devDependencies":{"vite":"7"}}`,
+		`{"scripts":{"build":"tsc"},"dependencies":{"express":"4"}}`,
+	} {
+		if p := resolve(t, map[string]string{"package.json": pkg}, plan.Project{}); p.Workload != plan.WorkloadSPA || p.Server != nil {
+			t.Errorf("%s: %+v", pkg, p)
+		}
+	}
+}
+
+func TestServerToml(t *testing.T) {
+	p := resolve(t, map[string]string{
+		"package.json": `{"scripts":{"start":"node index.js"},"dependencies":{"express":"5"}}`,
+		"ployd.toml": `
+[build]
+install = "npm ci --omit=dev"
+command = "npm run compile"
+[server]
+start = "node build/index.js"
+port = 8080
+health_path = "/healthz"
+shutdown_grace = "45s"
+route_timeout = "2m"
+`}, plan.Project{})
+	want := &plan.Server{Flavor: "express", Start: "node build/index.js", Port: 8080, HealthPath: "/healthz",
+		ShutdownGraceSeconds: 45, RouteTimeoutSeconds: 120, InstallCommand: "npm ci --omit=dev", BuildCommand: "npm run compile"}
+	if !reflect.DeepEqual(p.Server, want) {
+		t.Fatalf("server %+v\nwant   %+v", p.Server, want)
+	}
+	// The framework can also be forced, and bad values are refused.
+	if p := resolve(t, map[string]string{"package.json": `{}`, "ployd.toml": "[build]\nframework = \"node\"\n"}, plan.Project{}); p.Workload != plan.WorkloadNodeServer {
+		t.Fatalf("forced node: %+v", p)
+	}
+	for _, bad := range []string{"port = 70000", `health_path = "healthz"`, `shutdown_grace = "soon"`, `route_timeout = "0s"`} {
+		s, _ := source.ReadSnapshot(bytes.NewReader(buildtest.TarGz(t, map[string]string{
+			"package.json": `{"scripts":{"start":"x"}}`, "ployd.toml": "[server]\n" + bad + "\n"})))
+		if _, err := plan.Resolve(s, plan.Project{}); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}

@@ -7,17 +7,20 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/thebluefowl/ployd/internal/build/agent"
 	"github.com/thebluefowl/ployd/internal/build/buildtest"
+	"github.com/thebluefowl/ployd/internal/build/image"
 	"github.com/thebluefowl/ployd/internal/build/objstore"
 	"github.com/thebluefowl/ployd/internal/build/plan"
 	"github.com/thebluefowl/ployd/internal/build/source"
@@ -183,14 +186,73 @@ func TestAgentBuildsFixture(t *testing.T) {
 	}
 }
 
-func TestAgentRefusesServerApps(t *testing.T) {
+// WP-13: a node-server build runs railpack prepare then buildctl (here
+// played by a recorder), reports the digest in the result file, and the
+// build-time secret is only in the commands' environment, never an
+// argument or the log.
+func TestAgentBuildsServerImage(t *testing.T) {
+	tgz := buildtest.TarGz(t, map[string]string{
+		"package.json":      `{"scripts":{"start":"node server.js"},"dependencies":{"express":"^5"}}`,
+		"package-lock.json": `{}`,
+		"server.js":         "require('express')().listen(process.env.PORT)",
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(tgz) }))
+	defer srv.Close()
+	const digest = "sha256:abababababababababababababababababababababababababababababababab"
+	var cmds []image.Cmd
+	run := func(_ context.Context, c image.Cmd) error {
+		cmds = append(cmds, c)
+		_, _ = fmt.Fprintf(c.Out, "%s %s\n", c.Name, strings.Join(c.Args, " "))
+		_, _ = fmt.Fprintln(c.Out, "echo very-secret-build-value")
+		for i, a := range c.Args {
+			if a == "--metadata-file" {
+				return os.WriteFile(c.Args[i+1], []byte(`{"containerimage.digest":"`+digest+`"}`), 0o600)
+			}
+		}
+		return nil
+	}
+	work := t.TempDir()
+	result := filepath.Join(work, "termination-log")
+	var log bytes.Buffer
+	err := agent.Run(context.Background(), agent.Config{ReleaseID: releaseID, SourceURL: srv.URL, Workspace: filepath.Join(work, "ws"),
+		CacheDir: filepath.Join(work, "c"), SecretsDir: secrets(t, map[string]string{"FIXTURE_SECRET": "very-secret-build-value"}),
+		Out: &log, ImageRef: "ployd-registry.ployd-system:5000/acme/api:" + releaseID, RegistryInsecure: true,
+		ResultFile: result, ImageRun: run})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log.String())
+	}
+	raw, _ := os.ReadFile(result)
+	var res agent.Result
+	if json.Unmarshal(raw, &res) != nil || res.ImageDigest != digest {
+		t.Fatalf("result %s", raw)
+	}
+	if len(cmds) < 3 || cmds[0].Name != "railpack" || cmds[len(cmds)-1].Name != "buildctl" {
+		t.Fatalf("commands %+v", cmds)
+	}
+	for _, c := range cmds {
+		if strings.Contains(strings.Join(c.Args, " "), "very-secret-build-value") {
+			t.Errorf("secret value in %s args", c.Name)
+		}
+	}
+	last := cmds[len(cmds)-1]
+	if !slices.Contains(last.Env, "FIXTURE_SECRET=very-secret-build-value") ||
+		!slices.Contains(last.Args, "id=FIXTURE_SECRET,env=FIXTURE_SECRET") {
+		t.Errorf("buildctl env %q args %q", last.Env, last.Args)
+	}
+	out := log.String()
+	if strings.Contains(out, "very-secret-build-value") || !strings.Contains(out, digest) || !strings.Contains(out, "express") {
+		t.Fatalf("log:\n%s", out)
+	}
+}
+
+func TestAgentServerBuildNeedsImageRef(t *testing.T) {
 	tgz := buildtest.TarGz(t, map[string]string{"package.json": `{"dependencies":{"next":"15"}}`})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(tgz) }))
 	defer srv.Close()
 	work := t.TempDir()
 	err := agent.Run(context.Background(), agent.Config{ReleaseID: releaseID, SourceURL: srv.URL, Workspace: work,
 		CacheDir: filepath.Join(work, "c"), SecretsDir: filepath.Join(work, "s"), Out: &bytes.Buffer{}})
-	if err == nil || !strings.Contains(err.Error(), "not implemented") {
+	if err == nil || !strings.Contains(err.Error(), "PLOYD_IMAGE_REF") {
 		t.Fatalf("err = %v", err)
 	}
 }

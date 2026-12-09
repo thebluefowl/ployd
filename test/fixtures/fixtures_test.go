@@ -14,6 +14,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/thebluefowl/ployd/contracts"
+	"github.com/thebluefowl/ployd/internal/build/plan"
 	"github.com/thebluefowl/ployd/test/fixtures"
 )
 
@@ -97,5 +98,46 @@ func TestViteSPAPloydToml(t *testing.T) {
 	}
 	if err := s.Validate(doc); err != nil {
 		t.Error(err)
+	}
+}
+
+// The express-app fixture (WP-13): a repository with a lockfile, Express
+// as its only dependency, a start script, and a ployd.toml that plans a
+// node-server with a health path.
+func TestExpressAppFixture(t *testing.T) {
+	fsys := fixtures.ExpressApp()
+	for _, want := range []string{"package.json", "package-lock.json", "ployd.toml", "server.js"} {
+		if _, err := fs.Stat(fsys, want); err != nil {
+			t.Errorf("%s missing: %v", want, err)
+		}
+	}
+	b, _ := fs.ReadFile(fsys, "package.json")
+	var pkg struct {
+		Dependencies map[string]string `json:"dependencies"`
+		Scripts      map[string]string `json:"scripts"`
+	}
+	if err := json.Unmarshal(b, &pkg); err != nil {
+		t.Fatal(err)
+	}
+	if len(pkg.Dependencies) != 1 || pkg.Dependencies["express"] == "" || pkg.Scripts["start"] == "" {
+		t.Errorf("package.json %s", b)
+	}
+	srv, _ := fs.ReadFile(fsys, "server.js")
+	if !strings.Contains(string(srv), fixtures.ExpressAppText) || !strings.Contains(string(srv), "/healthz") {
+		t.Error("server.js does not answer the fixture text and /healthz")
+	}
+	p, err := plan.Resolve(plan.Dir("express-app"), plan.Project{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Workload != plan.WorkloadNodeServer || p.Server.HealthPath != "/healthz" || p.Server.Port != 3000 || p.Node != "24" {
+		t.Fatalf("plan %+v %+v", p, p.Server)
+	}
+	found := false
+	for _, r := range fixtures.Repos() {
+		found = found || r.Name == "express-app"
+	}
+	if !found {
+		t.Error("the fake GitHub does not serve acme/express-app")
 	}
 }

@@ -9,8 +9,11 @@
 // it, and resolves it itself when started without one.
 //
 // Detection is minimal for Phase 1: the SPA path (Vite and other static
-// frameworks). Server workloads resolve but are built by ServerImageBuilder,
-// which is not implemented yet (WP-13).
+// frameworks) and Node.js servers (Express and other generic Node apps,
+// WP-13), whose image ServerImageBuilder builds (internal/build/image:
+// Railpack plan + rootless BuildKit). Server frameworks are a list
+// (serverFrameworks, server.go) so Next.js standalone and NestJS (WP-15)
+// are added as cases there.
 package plan
 
 import (
@@ -87,24 +90,29 @@ type Plan struct {
 	// Sync is ployd-sync's --config: routes, headers, redirects, fallback
 	// and publicEnv (manifest.schema.json field names).
 	Sync map[string]any `json:"sync"`
+	// Server is set for node-server workloads: how the image starts and
+	// is probed (ployd.toml [server] over the framework's defaults).
+	Server *Server `json:"server,omitempty"`
 }
 
 // ErrNotImplemented is returned for builds Phase 1 cannot do yet.
 var ErrNotImplemented = errors.New("not implemented")
 
-// ServerImageBuilder builds a container image for server workloads
-// (Railpack plan + rootless BuildKit, pushed to the registry). WP-13
-// implements it; until then NotImplementedServerBuilder refuses.
+// ServerImageBuilder builds a container image for server workloads and
+// pushes it to imageRef (a repository:tag); it returns the pushed
+// manifest's digest ("sha256:..."). internal/build/image.BuildKit is the
+// implementation (Railpack plan + rootless BuildKit in the build pod).
 type ServerImageBuilder interface {
 	BuildImage(ctx context.Context, p Plan, srcDir string, imageRef string) (digest string, err error)
 }
 
-// NotImplementedServerBuilder is the Phase 1 ServerImageBuilder.
+// NotImplementedServerBuilder refuses every server build (a builder
+// without BuildKit).
 type NotImplementedServerBuilder struct{}
 
 // BuildImage always fails with ErrNotImplemented.
 func (NotImplementedServerBuilder) BuildImage(context.Context, Plan, string, string) (string, error) {
-	return "", fmt.Errorf("server image builds (Railpack/BuildKit) are %w yet (WP-13)", ErrNotImplemented)
+	return "", fmt.Errorf("server image builds are %w in this builder", ErrNotImplemented)
 }
 
 // tomlFile is the subset of ployd.toml (contracts/ployd.schema.json) the
@@ -135,6 +143,7 @@ type tomlFile struct {
 		Cache  string            `toml:"cache"`
 		Values map[string]string `toml:"values"`
 	} `toml:"headers"`
+	Server tomlServer `toml:"server"`
 }
 
 type packageJSON struct {
@@ -199,11 +208,14 @@ func Resolve(files Files, proj Project) (Plan, error) {
 	}
 
 	p.Framework = firstNonEmpty(cfg.Build.Framework, proj.Framework, detectFramework(hasPkg, pkg))
-	switch p.Framework {
-	case "nextjs", "nestjs", "node":
+	p.Workload = WorkloadSPA
+	if sf, ok := serverFramework(p.Framework); ok {
 		p.Workload = WorkloadNodeServer
-	default:
-		p.Workload = WorkloadSPA
+		if p.Server, err = resolveServer(sf, cfg.Server, pkg); err != nil {
+			return Plan{}, err
+		}
+		p.Server.InstallCommand = cfg.Build.Install
+		p.Server.BuildCommand = cfg.Build.Command
 	}
 
 	p.PackageManager, p.InstallDir = detectPackageManager(files, root, hasPkg, pkg)
@@ -242,13 +254,16 @@ func firstNonEmpty(s ...string) string {
 }
 
 func detectFramework(hasPkg bool, pkg packageJSON) string {
-	switch {
-	case !hasPkg:
+	if !hasPkg {
 		return "static"
-	case pkg.has("next"):
-		return "nextjs"
-	case pkg.has("@nestjs/core"):
-		return "nestjs"
+	}
+	// Server frameworks that win over everything (Next.js, NestJS).
+	for _, sf := range serverFrameworks {
+		if sf.First && sf.Detect(pkg) {
+			return sf.Name
+		}
+	}
+	switch {
 	case pkg.has("astro"):
 		return "astro"
 	case pkg.has("@angular/core"):
@@ -264,8 +279,13 @@ func detectFramework(hasPkg bool, pkg packageJSON) string {
 		return "vite"
 	case pkg.has("vue") || pkg.has("@vue/cli-service"):
 		return "vue"
-	case pkg.Scripts["build"] == "" && pkg.Scripts["start"] != "":
-		return "node"
+	}
+	// Then generic Node servers (Express and the like) after the SPA
+	// frameworks, so a Vite app with an Express dev server stays an SPA.
+	for _, sf := range serverFrameworks {
+		if !sf.First && sf.Detect(pkg) {
+			return sf.Name
+		}
 	}
 	return "static"
 }
