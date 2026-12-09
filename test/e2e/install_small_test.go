@@ -54,14 +54,6 @@ func TestInstallSmallProfile(t *testing.T) {
 		"--set", "image.repository=" + env("PLOYD_IMAGE_REPO", "ployd.local"),
 		"--set", "image.tag=" + env("PLOYD_IMAGE_TAG", "e2e"),
 		"--set", "image.pullPolicy=Never"}
-	// The CloudNativePG Cluster is WP-32's template; until it is in the
-	// chart, the small profile runs on the dev Postgres here.
-	rendered := run(t, time.Minute, "helm", append([]string{"template", release, chart}, args...)...)
-	if !strings.Contains(rendered, "apiVersion: postgresql.cnpg.io/") {
-		t.Log("the chart renders no CloudNativePG Cluster (templates/postgres-cnpg.yaml): installing with postgres.mode=dev")
-		args = append(args, "--set", "postgres.mode=dev")
-	}
-
 	start := time.Now()
 	out, err := runE(installDeadline+time.Minute, "helm", append([]string{"upgrade", "--install", release, chart,
 		"--create-namespace", "--wait", "--timeout", installDeadline.String()}, args...)...)

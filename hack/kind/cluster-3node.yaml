@@ -9,6 +9,13 @@
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 name: ployd
+# WP-13: node containerd reads registry hosts from /etc/containerd/certs.d,
+# where hack/kind/registry-mirror.sh writes the bundled registry's mirror
+# (same as hack/kind/cluster.yaml).
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"
 nodes:
   - role: control-plane
   - role: worker

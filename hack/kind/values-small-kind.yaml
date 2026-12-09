@@ -35,6 +35,12 @@ fakeGithub:
   user: ployd-dev-admin
   userOrgs: [acme]
 
+# Nodes pull server-app images through hack/kind/registry-mirror.sh, which
+# points at this fixed ClusterIP.
+registry:
+  dev:
+    clusterIP: 10.96.100.100
+
 build:
   builderPullPolicy: Never
   cache:

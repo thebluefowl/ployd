@@ -41,9 +41,9 @@ import (
 //	PLOYD_E2E_RESTORE=1 KIND_CNPG=1 KIND_S3_HOST=ployd-s3 \
 //	  go test -tags e2e -run TestRestoreDrill -timeout 80m ./test/e2e/
 //
-// PLOYD_E2E_RESTORE_EXPRESS=0 leaves the Express fixture out even when the
-// fake GitHub serves it (its image lives in the in-cluster registry; see
-// docs/RESTORE.md, "Images").
+// The Express fixture's image is kept in the object store
+// (registry.dev.storage.objectStore), so it is served again after the
+// restore without a rebuild.
 func TestRestoreDrill(t *testing.T) {
 	if os.Getenv("PLOYD_E2E_RESTORE") != "1" {
 		t.Skip("PLOYD_E2E_RESTORE=1 runs the restore drill (it deletes the kind cluster)")
@@ -74,6 +74,9 @@ func TestRestoreDrill(t *testing.T) {
 		"postgres.dev.enabled=false", "postgres.mode=cnpg",
 		"backup.enabled=true", "backup.immediate=false",
 		"storage.versioning=true",
+		// Server-app images in the object store too, so they outlive the
+		// cluster with everything else (docs/RESTORE.md, "Images").
+		"registry.dev.storage.objectStore=true",
 		// Build pods reach the object store through a NetworkPolicy that
 		// allows the in-cluster SeaweedFS pods only; here the store is a
 		// container on the kind network (a blocked private address).

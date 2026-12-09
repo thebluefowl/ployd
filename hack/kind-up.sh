@@ -55,18 +55,10 @@ else
 fi
 kubectl config use-context "kind-$CLUSTER" >/dev/null
 
-# WP-13: every node pulls the bundled registry's images
-# (ployd-registry.ployd-system:5000/<team>/<project>@sha256:...) over plain
-# HTTP from the registry Service's fixed ClusterIP (charts/ployd/
-# values-kind.yaml registry.dev.clusterIP), since node containerd does not
-# use cluster DNS. Idempotent; runs on a reused cluster too.
+# WP-13: node containerd pulls the bundled registry's images from its
+# fixed ClusterIP (hack/kind/registry-mirror.sh).
 step "Pointing node containerd at the bundled image registry ($REGISTRY_HOST -> $REGISTRY_IP)"
-for node in $(kind get nodes --name "$CLUSTER"); do
-  dir="/etc/containerd/certs.d/$REGISTRY_HOST"
-  docker exec "$node" mkdir -p "$dir"
-  printf 'server = "http://%s"\n\n[host."http://%s:5000"]\n  capabilities = ["pull", "resolve"]\n' \
-    "$REGISTRY_HOST" "$REGISTRY_IP" | docker exec -i "$node" cp /dev/stdin "$dir/hosts.toml"
-done
+REGISTRY_HOST=$REGISTRY_HOST REGISTRY_IP=$REGISTRY_IP "$here/kind/registry-mirror.sh" "$CLUSTER"
 
 # The three installs are independent, so run them side by side.
 step "Installing Envoy Gateway $ENVOY_GATEWAY_VERSION, cert-manager $CERT_MANAGER_VERSION and SeaweedFS $SEAWEEDFS_VERSION"

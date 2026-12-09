@@ -529,10 +529,6 @@ jobs:
       PLOYD_E2E_RESTORE: "1"
       KIND_CNPG: "1"
       KIND_S3_HOST: ployd-s3
-      # The Express fixture's image lives in the in-cluster registry, which
-      # does not survive the cluster (docs/RESTORE.md, "Images"); turn it on
-      # once the registry stores images in the object store.
-      PLOYD_E2E_RESTORE_EXPRESS: "0"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6

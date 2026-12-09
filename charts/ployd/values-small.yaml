@@ -71,8 +71,10 @@ edge:
     limits:
       memory: 384Mi
 
-# One CloudNativePG instance (templates/postgres-cnpg.yaml, WP-32), backed up
-# to the object store. Use mode external to bring your own.
+# One CloudNativePG instance (templates/postgres-cnpg.yaml, WP-32). Turn on
+# continuous backup to the object store with backup.enabled (needs the
+# CloudNativePG barman-cloud plugin: docs/RESTORE.md). Use mode external to
+# bring your own.
 postgres:
   mode: cnpg
   cnpg:

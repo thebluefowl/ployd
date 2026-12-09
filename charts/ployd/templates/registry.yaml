@@ -11,8 +11,48 @@
 {{- if and (eq $mode "external") .Values.build.serverImages.enabled (not .Values.registry.external.url) }}
 {{- fail "registry.mode is external: set registry.external.url" }}
 {{- end }}
+{{- $inStore := and (eq $mode "dev") .Values.registry.dev.storage.objectStore }}
+{{- if and $inStore (not .Values.storage.endpoint) }}
+{{- fail "registry.dev.storage.objectStore needs storage.endpoint (the object store the images go to)" }}
+{{- end }}
 {{- if eq $mode "dev" }}
 {{- $sel := dict "app.kubernetes.io/name" "ployd-registry" "app.kubernetes.io/instance" .Release.Name }}
+{{- if $inStore }}
+# The registry keeps images in the object store under registry/ (WP-32:
+# they outlive the cluster, like the Postgres archive and the SPA files).
+# Credentials come from the storage Secret as environment variables.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ployd-registry
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: registry
+data:
+  config.yml: |
+    version: 0.1
+    log:
+      level: info
+    http:
+      addr: :5000
+    storage:
+      s3:
+        regionendpoint: {{ .Values.storage.endpoint | quote }}
+        region: {{ .Values.storage.region | default "us-east-1" | quote }}
+        bucket: {{ .Values.storage.bucket | quote }}
+        rootdirectory: /registry
+        forcepathstyle: true
+        secure: {{ hasPrefix "https://" .Values.storage.endpoint }}
+      delete:
+        enabled: true
+      # Nodes pull through this registry; they cannot reach the store.
+      redirect:
+        disable: true
+      cache:
+        blobdescriptor: inmemory
+---
+{{- else }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -33,6 +73,7 @@ spec:
     requests:
       storage: {{ .Values.registry.dev.storage.size | quote }}
 ---
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -69,11 +110,28 @@ spec:
         - name: registry
           image: {{ .Values.registry.dev.image | quote }}
           imagePullPolicy: IfNotPresent
+          {{- if $inStore }}
+          args: ["/etc/distribution/ployd/config.yml"]
+          env:
+            - name: REGISTRY_STORAGE_S3_ACCESSKEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ployd.secret.s3" . }}
+                  key: access-key-id
+                  optional: true
+            - name: REGISTRY_STORAGE_S3_SECRETKEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ployd.secret.s3" . }}
+                  key: secret-access-key
+                  optional: true
+          {{- else }}
           env:
             - name: REGISTRY_HTTP_ADDR
               value: ":5000"
             - name: REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY
               value: /var/lib/registry
+          {{- end }}
             # Release GC removes manifests it no longer needs.
             - name: REGISTRY_STORAGE_DELETE_ENABLED
               value: "true"
@@ -100,12 +158,24 @@ spec:
           resources:
             {{- toYaml .Values.registry.dev.resources | nindent 12 }}
           volumeMounts:
+            {{- if $inStore }}
+            - name: config
+              mountPath: /etc/distribution/ployd
+              readOnly: true
+            {{- else }}
             - name: data
               mountPath: /var/lib/registry
+            {{- end }}
       volumes:
+        {{- if $inStore }}
+        - name: config
+          configMap:
+            name: ployd-registry
+        {{- else }}
         - name: data
           persistentVolumeClaim:
             claimName: ployd-registry
+        {{- end }}
       {{- with .Values.registry.dev.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

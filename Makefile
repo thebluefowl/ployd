@@ -168,6 +168,7 @@ kind-up-small: ## Create a 3-node kind cluster with the small profile's prerequi
 	  $(KIND) create cluster --name $(KIND_CLUSTER) --config hack/kind/cluster-3node.yaml --wait 120s; \
 	fi
 	kubectl config use-context kind-$(KIND_CLUSTER)
+	hack/kind/registry-mirror.sh $(KIND_CLUSTER)
 	hack/install-prereqs.sh --profile small --dev-ca
 
 .PHONY: e2e-install-small
