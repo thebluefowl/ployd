@@ -95,15 +95,11 @@ func TestRestoreDrill(t *testing.T) {
 	api, gh := drillClients(t)
 	team := firstTeam(t, api)
 	apps := []drillApp{{repo: fixtureRepo, slug: projectSlug, text: fixtures.ViteSPAText}}
-	if os.Getenv("PLOYD_E2E_RESTORE_EXPRESS") != "0" && fakeHasRepo(t, gh, "acme/express-app") {
-		apps = append(apps, drillApp{repo: "acme/express-app", slug: "express-app"})
-	} else {
-		t.Log("Express fixture not deployed (not served by the fake GitHub, or PLOYD_E2E_RESTORE_EXPRESS=0)")
-	}
+	apps = append(apps, drillApp{repo: serverRepo, slug: serverSlug, text: fixtures.ExpressAppText})
 	client := edgeClient(t)
 	for i := range apps {
 		a := &apps[i]
-		a.project = createProject(t, api, gh, team, a.repo, a.slug)
+		a.project = ensureProject(t, api, gh, team, a.repo, a.slug)
 		sha := fakePush(t, gh, map[string]any{"repo": a.repo, "branch": "main"})
 		waitForBuild(t, api, a.project.ID, sha)
 		a.page = waitForPage(t, client, "https://"+a.slug+"."+mainDomain+"/", a.text)
@@ -321,46 +317,6 @@ func drillClients(t *testing.T) (*apiClient, *forward) {
 		return nil
 	})
 	return api, gh
-}
-
-func firstTeam(t *testing.T, api *apiClient) string {
-	t.Helper()
-	var teams struct {
-		Items []struct {
-			ID string `json:"id"`
-		} `json:"items"`
-	}
-	api.must(t, http.StatusOK, http.MethodGet, "/api/v1/teams", nil, &teams)
-	if len(teams.Items) == 0 {
-		t.Fatal("the bootstrap user has no team")
-	}
-	return teams.Items[0].ID
-}
-
-func createProject(t *testing.T, api *apiClient, gh *forward, team, repo, slug string) project {
-	t.Helper()
-	owner, name, _ := strings.Cut(repo, "/")
-	var p project
-	code, body, err := api.do(http.MethodPost, "/api/v1/teams/"+team+"/projects", map[string]any{
-		"name": slug, "slug": slug,
-		"repo": map[string]any{"owner": owner, "name": name, "installationId": fakeInstallation(t, gh, repo)},
-	}, &p)
-	switch {
-	case err == nil && code == http.StatusCreated:
-		return p
-	case err == nil && code == http.StatusConflict:
-		return findProject(t, api, team, slug)
-	}
-	t.Fatalf("create project %s: %d %v\n%s", slug, code, err, body)
-	return p
-}
-
-// fakeHasRepo says whether the fake GitHub serves repo (a fixture another
-// package adds may not be merged yet).
-func fakeHasRepo(t *testing.T, gh *forward, repo string) bool {
-	t.Helper()
-	b := httpGet(t, "http://"+gh.addr()+"/__fake/state")
-	return strings.Contains(b, `"fullName":"`+repo+`"`)
 }
 
 func httpGet(t *testing.T, u string) string {
