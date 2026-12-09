@@ -17,7 +17,7 @@ IMAGE_TAG  ?= e2e
 VERSION   ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT    ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 # Go commands that ship as images. Later packages add theirs.
-GO_IMAGES ?= ployd-api ployd-operator ployd-build fake-github
+GO_IMAGES ?= ployd-api ployd-operator ployd-build fake-github ployd-preflight
 # Rust crates that ship as images (build/rust.Dockerfile).
 RUST_IMAGES ?= ployd-edge
 # The build pod image (Node.js + ployd-sync + ployd-build-agent).
