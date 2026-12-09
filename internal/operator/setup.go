@@ -20,6 +20,14 @@
 //     RouteUpdate). It also garbage-collects releases beyond the newest 20
 //     per environment, keeping pinned ones and the one serving: the CR goes,
 //     the Postgres row stays with pruned_at set.
+//   - Server apps (node-server, WP-13) run through workload drivers
+//     (internal/operator/workload): the Environment controller renders the
+//     release with its driver (Deployment, Service, HTTPRoute straight to
+//     the Service, HPA in production), materialises the runtime env from
+//     Postgres into a per-Environment Secret, judges the rollout (a failed
+//     one keeps the old pods serving and writes deploy.failed once) and
+//     scales previews to zero and back (Environment.spec.asleep). Team
+//     namespaces get default-deny NetworkPolicies.
 //   - The PloydConfig controller owns the shared Gateway "ployd", its
 //     HTTP-to-HTTPS redirect and the wildcard Certificate "ployd-wildcard".
 package operator
@@ -49,6 +57,8 @@ type Config struct {
 	Gateway GatewayConfig
 	// KeepReleases per environment (default 20).
 	KeepReleases int
+	// Workloads configures server apps (WP-13).
+	Workloads WorkloadConfig
 	// OutboxPoll and Resync: see Outbox.
 	OutboxPoll time.Duration
 	Resync     time.Duration
@@ -56,7 +66,7 @@ type Config struct {
 
 // Setup adds the controllers and the outbox reconciler to mgr.
 func Setup(mgr ctrl.Manager, store *Store, cfg Config) error {
-	p := &Projector{Client: mgr.GetClient(), Store: store}
+	p := &Projector{Client: mgr.GetClient(), Store: store, Network: cfg.Workloads.Network}
 	if err := setupControllers(mgr, store, p, cfg); err != nil {
 		return err
 	}

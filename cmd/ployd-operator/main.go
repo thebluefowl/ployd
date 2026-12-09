@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -24,8 +25,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	"github.com/thebluefowl/ployd/internal/crypto/envelope"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/operator"
+	"github.com/thebluefowl/ployd/internal/operator/workload"
 	"github.com/thebluefowl/ployd/internal/version"
 )
 
@@ -38,7 +41,15 @@ func main() {
 		gw          = operator.GatewayConfig{}
 		keep        = flag.Int("keep-releases", operator.KeepReleases, "releases kept per environment besides pinned ones")
 		showVersion = flag.Bool("version", false, "print the version and exit")
+		wl          = operator.WorkloadConfig{}
+		minRep      = flag.Int("min-replicas", 1, "pods of a production server app at least (2 in the standard profile, 1 in small)")
+		maxRep      = flag.Int("max-replicas", 4, "pod ceiling of one environment when the team's settings name none")
+		netpol      = flag.Bool("network-policies", true, "default-deny NetworkPolicies in team namespaces")
+		ingressNS   = flag.String("ingress-namespaces", "envoy-gateway-system", "comma-separated namespaces that may connect to app pods")
+		blocked     = flag.String("blocked-cidrs", "", "comma-separated ranges app pods never reach (default: private, link-local and loopback ranges)")
+		keyDir      = flag.String("install-key-dir", envOr("PLOYD_INSTALL_KEY_DIR", "/var/run/ployd/install-key"), "install key directory (decrypts runtime env)")
 	)
+	flag.DurationVar(&wl.RolloutTimeout, "rollout-timeout", 5*time.Minute, "how long new pods may take to become ready before the deploy fails")
 	flag.BoolVar(&gw.Enabled, "gateway", false, "own the shared Gateway, the wildcard Certificate and the SPA HTTPRoutes")
 	flag.StringVar(&gw.ClassName, "gateway-class", "ployd", "GatewayClass of the shared Gateway")
 	flag.StringVar(&gw.Issuer, "issuer", "ployd-dev-ca", "cert-manager issuer of the wildcard certificate")
@@ -51,21 +62,35 @@ func main() {
 		return
 	}
 	gw.Namespace = *namespace
+	wl.MinReplicas, wl.MaxReplicas = clamp32(*minRep), clamp32(*maxRep)
+	if *netpol {
+		wl.Network = &workload.NetworkRules{IngressNamespaces: split(*ingressNS), BlockedCIDRs: split(*blocked)}
+	}
 	logger := logr.FromSlogHandler(slog.NewJSONHandler(os.Stderr, nil))
 	ctrl.SetLogger(logger)
-	if err := run(logger, *metricsAddr, *probeAddr, *leaderElect, operator.Config{Gateway: gw, KeepReleases: *keep}); err != nil {
+	if err := run(logger, *metricsAddr, *probeAddr, *leaderElect, *keyDir,
+		operator.Config{Gateway: gw, KeepReleases: *keep, Workloads: wl}); err != nil {
 		logger.Error(err, "ployd-operator stopped")
 		os.Exit(1)
 	}
 }
 
-func run(logger logr.Logger, metricsAddr, probeAddr string, leaderElect bool, cfg operator.Config) error {
+func run(logger logr.Logger, metricsAddr, probeAddr string, leaderElect bool, keyDir string, cfg operator.Config) error {
 	ctx := ctrl.SetupSignalHandler()
 	url := os.Getenv("PLOYD_DATABASE_URL")
 	if url == "" {
 		return errors.New("PLOYD_DATABASE_URL is not set")
 	}
-	store, err := waitForSchema(ctx, logger, url)
+	// The install key decrypts env vars into each server app's runtime
+	// Secret. Without it SPAs still deploy; a server app with env vars
+	// fails to reconcile until the key is mounted.
+	var env *envelope.Envelope
+	if keys, err := envelope.KeysFromDir(keyDir); err == nil {
+		env = envelope.NewLocal(keys)
+	} else {
+		logger.Info("no install key: server apps with env vars cannot deploy", "dir", keyDir, "err", err.Error())
+	}
+	store, err := waitForSchema(ctx, logger, url, env)
 	if err != nil {
 		return err
 	}
@@ -98,9 +123,9 @@ func run(logger logr.Logger, metricsAddr, probeAddr string, leaderElect bool, cf
 
 // waitForSchema connects to Postgres and waits until ployd-api has run the
 // migrations the operator needs.
-func waitForSchema(ctx context.Context, logger logr.Logger, url string) (*operator.Store, error) {
+func waitForSchema(ctx context.Context, logger logr.Logger, url string, env *envelope.Envelope) (*operator.Store, error) {
 	for {
-		s, err := db.Open(ctx, url, nil)
+		s, err := db.Open(ctx, url, env)
 		if err == nil {
 			store := &operator.Store{DB: s}
 			var ok bool
@@ -128,3 +153,17 @@ func envOr(k, def string) string {
 	}
 	return def
 }
+
+// split parses a comma-separated flag, dropping empty items.
+func split(v string) []string {
+	var out []string
+	for _, s := range strings.Split(v, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// clamp32 converts a replica flag, capped to what a Deployment takes.
+func clamp32(n int) int32 { return int32(max(0, min(n, 1<<20))) } //nolint:gosec // bounded above

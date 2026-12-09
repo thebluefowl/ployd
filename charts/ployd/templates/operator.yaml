@@ -45,6 +45,24 @@ rules:
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["create", "patch"]
+  # WP-13: server apps in team namespaces (Deployment, Service, HPA, the
+  # per-Environment env Secret), the team namespaces' NetworkPolicies, and
+  # pods read to judge a rollout.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["services", "secrets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   {{- if .Values.gateway.enabled }}
   # WP-08: the shared Gateway, SPA HTTPRoutes and the edge ReferenceGrants.
   - apiGroups: ["gateway.networking.k8s.io"]
@@ -145,6 +163,14 @@ spec:
             - --issuer-kind={{ $issuerKind }}
             - --edge-service={{ .Values.gateway.edgeService }}
             - --edge-port={{ .Values.gateway.edgePort }}
+            - --min-replicas={{ .Values.workloads.minReplicas }}
+            - --max-replicas={{ .Values.workloads.maxReplicas }}
+            - --rollout-timeout={{ .Values.workloads.rolloutTimeout }}
+            - --network-policies={{ .Values.workloads.networkPolicies.enabled }}
+            - --ingress-namespaces={{ join "," (prepend .Values.workloads.networkPolicies.ingressNamespaces .Release.Namespace) }}
+            {{- with .Values.workloads.networkPolicies.blockedCIDRs }}
+            - --blocked-cidrs={{ join "," . }}
+            {{- end }}
           env:
             - name: POD_NAMESPACE
               valueFrom:
@@ -172,6 +198,16 @@ spec:
             {{- toYaml .Values.securityContext | nindent 12 }}
           resources:
             {{- toYaml .Values.operator.resources | nindent 12 }}
+          volumeMounts:
+            # Decrypts env vars into each environment's runtime Secret.
+            - name: install-key
+              mountPath: /var/run/ployd/install-key
+              readOnly: true
+      volumes:
+        - name: install-key
+          secret:
+            secretName: ployd-install-key
+            optional: true
       {{- with .Values.operator.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
