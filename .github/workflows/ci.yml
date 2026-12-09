@@ -274,6 +274,11 @@ jobs:
       # WP-00's 10-minute bound covered the chart skeleton; wave 4 builds
       # every image (Go, Rust edge, builder) and a real Vite build in the
       # cluster.
+      # WP-13: server builds run rootless BuildKit in the build pod, which
+      # creates a user namespace; Ubuntu 24.04 runners forbid that to
+      # unconfined processes unless this AppArmor restriction is off.
+      - name: Allow unprivileged user namespaces (rootless BuildKit)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: make kind-up
         timeout-minutes: 10
         run: make kind-up
@@ -322,6 +327,14 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
           ls dist/assets/*.js dist/assets/*.css
+      - name: express-app installs and serves (WP-13)
+        working-directory: test/fixtures/express-app
+        run: |
+          npm ci --no-audit --no-fund
+          PORT=3123 node server.js & pid=$!
+          for i in $(seq 1 20); do curl -fsS localhost:3123/healthz && break; sleep 0.5; done
+          curl -fsS localhost:3123/ | grep -q "Hello from the Ployd express-app fixture"
+          kill $pid
 
   dashboard-e2e:
     name: Dashboard e2e (Playwright, mock API)

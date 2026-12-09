@@ -82,11 +82,14 @@ type ReleaseRow struct {
 	Pinned          bool           `db:"pinned"`
 	PrunedAt        *time.Time     `db:"pruned_at"`
 	CommitSHA       *string        `db:"commit_sha"`
-	ImageDigest     *string        `db:"image_digest"`
+	// ImageDigest is the release's image by digest: releases.image_ref
+	// (migration 00050, <repo>@sha256:...), else the build's digest.
+	ImageDigest *string `db:"image_digest"`
 }
 
 const releaseSelect = `SELECT r.id, r.environment_id, r.build_id, r.source, r.workload, r.resolved_config,
-	r.env_snapshot_hash, r.pinned, r.pruned_at, b.commit_sha, b.image_digest
+	r.env_snapshot_hash, r.pinned, r.pruned_at, b.commit_sha,
+	COALESCE(r.image_ref, b.image_digest) AS image_digest
 	FROM releases r LEFT JOIN builds b ON b.id = r.build_id`
 
 func get[T any](ctx context.Context, q db.DBTX, sql string, args ...any) (T, error) {

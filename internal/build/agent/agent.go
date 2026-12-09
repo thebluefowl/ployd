@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/thebluefowl/ployd/internal/build/image"
 	"github.com/thebluefowl/ployd/internal/build/logs"
 	"github.com/thebluefowl/ployd/internal/build/plan"
 	"github.com/thebluefowl/ployd/internal/build/source"
@@ -55,6 +56,30 @@ type Config struct {
 	HTTP *http.Client
 	// Out receives the build log (default os.Stdout).
 	Out io.Writer
+
+	// Server images (node-server workloads, WP-13).
+	// ImageRef is the repository:tag to push to.
+	ImageRef string
+	// BuildKitAddr is the pod's BuildKit sidecar (image.DefaultAddr).
+	BuildKitAddr string
+	// Frontend is the Railpack frontend image (image.DefaultFrontend).
+	Frontend string
+	// RegistryInsecure pushes over plain HTTP (the bundled dev registry).
+	RegistryInsecure bool
+	// DockerConfig is a directory holding registry credentials
+	// (config.json); empty means none.
+	DockerConfig string
+	// ResultFile receives the build's result as JSON (Result); the pod's
+	// termination message, read by the scheduler. Empty writes none.
+	ResultFile string
+	// ImageRun replaces how railpack and buildctl are run (tests).
+	ImageRun image.Runner
+}
+
+// Result is what a successful build reports through ResultFile.
+type Result struct {
+	// ImageDigest is the pushed image's digest (server builds).
+	ImageDigest string `json:"imageDigest,omitempty"`
 }
 
 // FromEnv reads the build pod's environment (see pods.Kube.Objects).
@@ -70,6 +95,13 @@ func FromEnv() (Config, error) {
 		S3Bucket:   envOr("PLOYD_S3_BUCKET", "ployd"),
 		S3Region:   envOr("PLOYD_S3_REGION", "us-east-1"),
 		SyncBin:    envOr("PLOYD_SYNC_BIN", "ployd-sync"),
+
+		ImageRef:         os.Getenv("PLOYD_IMAGE_REF"),
+		BuildKitAddr:     os.Getenv("PLOYD_BUILDKIT_ADDR"),
+		Frontend:         os.Getenv("PLOYD_RAILPACK_FRONTEND"),
+		RegistryInsecure: os.Getenv("PLOYD_REGISTRY_INSECURE") == "true",
+		DockerConfig:     os.Getenv("PLOYD_DOCKER_CONFIG"),
+		ResultFile:       envOr("PLOYD_RESULT_FILE", "/dev/termination-log"),
 	}
 	if raw := os.Getenv("PLOYD_BUILD_PLAN"); raw != "" {
 		var p plan.Plan
@@ -171,9 +203,11 @@ func Run(ctx context.Context, c Config) error {
 		p = &rp
 	}
 	say("Framework %s, %s, Node.js %s (%s)", p.Framework, p.PackageManager, p.Node, nodeVersion(ctx))
+	if p.Workload == plan.WorkloadNodeServer {
+		return buildServer(ctx, c, *p, src, env, w, say, start)
+	}
 	if p.Workload != plan.WorkloadSPA {
-		_, err := plan.NotImplementedServerBuilder{}.BuildImage(ctx, *p, src, "")
-		return err
+		return fmt.Errorf("workload %q is not supported", p.Workload)
 	}
 
 	cmdEnv := commandEnv(c, env)
@@ -220,6 +254,63 @@ func Run(ctx context.Context, c Config) error {
 	}
 	say("Build finished in %s", time.Since(start).Round(100*time.Millisecond))
 	return nil
+}
+
+// buildServer builds and pushes the image (Railpack + the pod's BuildKit)
+// and reports its digest in the result file.
+func buildServer(ctx context.Context, c Config, p plan.Plan, src string, env map[string]string, w io.Writer,
+	say func(string, ...any), start time.Time) error {
+	if c.ImageRef == "" {
+		return errors.New("no image reference (PLOYD_IMAGE_REF) for a server build")
+	}
+	flavor := ""
+	if p.Server != nil {
+		flavor = p.Server.Flavor
+	}
+	say("Building the %s server image with Railpack %s and BuildKit", firstOf(flavor, p.Framework), image.RailpackVersion)
+	home := filepath.Join(c.Workspace, "home")
+	_ = os.MkdirAll(home, 0o750)
+	base := []string{"PATH=" + pathOf(c), "HOME=" + home, "TMPDIR=" + os.TempDir(), "DO_NOT_TRACK=1"}
+	if c.DockerConfig != "" {
+		base = append(base, "DOCKER_CONFIG="+c.DockerConfig)
+	}
+	b := &image.BuildKit{Addr: c.BuildKitAddr, Frontend: c.Frontend, Secrets: env, CacheKey: cacheKey(c),
+		Insecure: c.RegistryInsecure, WorkDir: filepath.Join(c.Workspace, "railpack"), BaseEnv: base, Out: w, Run: c.ImageRun}
+	digest, err := b.BuildImage(ctx, p, src, c.ImageRef)
+	if err != nil {
+		return err
+	}
+	if !image.ValidDigest(digest) {
+		return fmt.Errorf("the image build returned no digest (%q)", digest)
+	}
+	say("Pushed %s (%s)", c.ImageRef, digest)
+	if c.ResultFile != "" {
+		res, err := json.Marshal(Result{ImageDigest: digest})
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(c.ResultFile, res, 0o600); err != nil {
+			return fmt.Errorf("writing the build result: %w", err)
+		}
+	}
+	say("Build finished in %s", time.Since(start).Round(100*time.Millisecond))
+	return nil
+}
+
+// cacheKey isolates BuildKit's mount caches per project: the cache volume
+// is the project's already, the key keeps a shared BuildKit honest too.
+func cacheKey(c Config) string {
+	if v := os.Getenv("PLOYD_PROJECT_ID"); v != "" {
+		return v
+	}
+	return c.BuildID
+}
+
+func firstOf(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 func defaultStr(s, d string) string {

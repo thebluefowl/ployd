@@ -4,6 +4,11 @@
 # The builder pod image (WP-05): Node.js 24 with corepack (npm, pnpm, Yarn),
 # ployd-sync built from crates/ployd-sync, and ployd-build-agent, the
 # in-pod driver (fetch tarball, detect, install, build, ployd-sync).
+# For server apps (WP-13) it also carries railpack (build plans, no
+# Dockerfile) and buildctl, the client of the build pod's rootless BuildKit
+# sidecar (moby/buildkit:<BUILDKIT_VERSION>-rootless, run by ployd-build).
+# RAILPACK_VERSION must match internal/build/image.RailpackVersion (the
+# frontend image is the same version).
 #
 #   docker build -f build/builder.Dockerfile -t ployd.local/ployd-builder:e2e .
 #
@@ -13,6 +18,9 @@
 # /tmp or the project's /cache volume.
 
 ARG NODE_IMAGE=node:24-slim
+ARG BUILDKIT_VERSION=v0.35.1
+
+FROM moby/buildkit:${BUILDKIT_VERSION} AS buildkit
 
 FROM rust:1-bookworm AS sync
 WORKDIR /src
@@ -35,6 +43,12 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     CGO_ENABLED=0 go build -trimpath \
       -ldflags "-s -w -X github.com/thebluefowl/ployd/internal/version.Version=${VERSION} -X github.com/thebluefowl/ployd/internal/version.Commit=${COMMIT}" \
       -o /out/ployd-build-agent ./cmd/ployd-build-agent
+ARG RAILPACK_VERSION=v0.46.0
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOBIN=/out go install -trimpath \
+      -ldflags "-s -w -X github.com/railwayapp/railpack/cli.Version=${RAILPACK_VERSION}" \
+      github.com/railwayapp/railpack/cmd/cli@${RAILPACK_VERSION} && \
+    mv /out/cli /out/railpack
 
 FROM ${NODE_IMAGE}
 RUN apt-get update && \
@@ -43,6 +57,8 @@ RUN apt-get update && \
     corepack enable
 COPY --from=sync /out/ployd-sync /usr/local/bin/ployd-sync
 COPY --from=agent /out/ployd-build-agent /usr/local/bin/ployd-build-agent
+COPY --from=agent /out/railpack /usr/local/bin/railpack
+COPY --from=buildkit /usr/bin/buildctl /usr/local/bin/buildctl
 ENV PLOYD_SYNC_BIN=/usr/local/bin/ployd-sync \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 USER 1000:1000
