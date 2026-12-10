@@ -173,16 +173,43 @@ type cnpgCluster struct {
 	Spec struct {
 		Instances int64                       `json:"instances"`
 		Resources corev1.ResourceRequirements `json:"resources"`
+		// Plugins: barman-cloud adds a sidecar to every instance pod.
+		Plugins []struct {
+			Name       string            `json:"name"`
+			Parameters map[string]string `json:"parameters"`
+		} `json:"plugins"`
+	} `json:"spec"`
+}
+
+// barmanObjectStore is the part of a barman-cloud ObjectStore that sizes
+// the sidecar the plugin injects into the instance pods of a Cluster that
+// uses it.
+type barmanObjectStore struct {
+	Spec struct {
+		InstanceSidecarConfiguration struct {
+			Resources corev1.ResourceRequirements `json:"resources"`
+		} `json:"instanceSidecarConfiguration"`
 	} `json:"spec"`
 }
 
 // Rendered adds up the workloads in a stream of YAML documents (helm
 // template output): Deployments, StatefulSets and ReplicaSets times their
 // replicas, DaemonSets times nodes, bare Pods, and CloudNativePG Clusters
-// times their instances. Helm hooks, Jobs and CronJobs are not idle and
-// are left out.
+// times their instances, each instance with the barman-cloud sidecar of
+// the ObjectStore its plugin names (backup.sidecar.resources). Helm hooks,
+// Jobs and CronJobs are not idle and are left out.
 func Rendered(r io.Reader, nodes int64) (Footprint, error) {
 	var f Footprint
+	// Sidecar requests by namespace/ObjectStore, and the Clusters waiting
+	// for them (the two can come in either order).
+	sidecars := map[string]Requests{}
+	type pending struct {
+		c     Component
+		pod   Requests
+		ns    string
+		store []string
+	}
+	var clusters []pending
 	dec := utilyaml.NewYAMLReader(bufio.NewReader(r))
 	for {
 		doc, err := dec.Read()
@@ -258,16 +285,45 @@ func Rendered(r io.Reader, nodes int64) (Footprint, error) {
 				continue
 			}
 			replicas = max(o.Spec.Instances, 1)
-			f.add(Component{Name: name, Replicas: replicas, Requests: fromList(o.Spec.Resources.Requests).Times(replicas)})
+			p := pending{c: Component{Name: name, Replicas: replicas}, pod: fromList(o.Spec.Resources.Requests), ns: m.Metadata.Namespace}
+			for _, pl := range o.Spec.Plugins {
+				if pl.Name == barmanPlugin && pl.Parameters["barmanObjectName"] != "" {
+					p.store = append(p.store, pl.Parameters["barmanObjectName"])
+				}
+			}
+			clusters = append(clusters, p)
+			continue
+		case "ObjectStore":
+			if !strings.HasPrefix(m.APIVersion, "barmancloud.cnpg.io/") {
+				continue
+			}
+			var o barmanObjectStore
+			if err := yaml.Unmarshal(doc, &o); err != nil {
+				return f, fmt.Errorf("%s: %w", name, err)
+			}
+			sidecars[m.Metadata.Namespace+"/"+m.Metadata.Name] = fromList(o.Spec.InstanceSidecarConfiguration.Resources.Requests)
 			continue
 		default:
 			continue
 		}
 		f.add(Component{Name: name, Replicas: replicas, Requests: PodRequests(*spec).Times(replicas)})
 	}
+	for _, p := range clusters {
+		pod := p.pod
+		// One sidecar a pod, whichever ObjectStores the plugin names.
+		var side Requests
+		for _, s := range p.store {
+			side = maxReq(side, sidecars[p.ns+"/"+s])
+		}
+		p.c.Requests = pod.Add(side).Times(p.c.Replicas)
+		f.add(p.c)
+	}
 	f.sort()
 	return f, nil
 }
+
+// barmanPlugin is the CNPG-I plugin name of plugin-barman-cloud.
+const barmanPlugin = "barman-cloud.cloudnative-pg.io"
 
 // Live adds up the pods of a `kubectl get pods -A -o json` list that are
 // running or about to (Succeeded and Failed pods hold nothing), one
@@ -328,7 +384,8 @@ func Env(path string) (map[string]string, error) {
 // Components the profile does not install are left out: SEAWEEDFS when
 // INSTALL_SEAWEEDFS is 0, LOKI and PROMETHEUS unless OBSERVABILITY is lite
 // or full, and likewise for INSTALL_ENVOY_GATEWAY (EG_*, ENVOY_*),
-// INSTALL_CERT_MANAGER (CM_*) and INSTALL_CNPG (CNPG_*).
+// INSTALL_CERT_MANAGER (CM_*), INSTALL_CNPG (CNPG_*) and
+// INSTALL_BARMAN_PLUGIN (BARMAN_*).
 func Prereqs(env map[string]string) (Footprint, error) {
 	var f Footprint
 	for k := range env {
@@ -363,6 +420,7 @@ var installFlag = map[string]string{
 	"ENVOY":     "INSTALL_ENVOY_GATEWAY",
 	"CM":        "INSTALL_CERT_MANAGER",
 	"CNPG":      "INSTALL_CNPG",
+	"BARMAN":    "INSTALL_BARMAN_PLUGIN",
 	"SEAWEEDFS": "INSTALL_SEAWEEDFS",
 }
 

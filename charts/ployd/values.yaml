@@ -335,7 +335,8 @@ edge:
 # storage-class (a default StorageClass), builder-pool (nodes tainted for
 # builds with local NVMe: warns only), gateway-api (CRDs and version),
 # dns01 (the Cloudflare token, when gateway.acme.enabled), object-store
-# (HEAD on the bucket), postgres (external databases only). The report is
+# (HEAD on the bucket), postgres (external databases only), backup-plugin
+# (with backup.enabled: CloudNativePG's barman-cloud plugin). The report is
 # the Job's log and the ConfigMap ployd-preflight in this namespace.
 preflight:
   enabled: true
@@ -458,6 +459,9 @@ github:
 # spec.backup; with postgres.mode cnpg the chart renders a barman-cloud
 # ObjectStore, WAL archiving on the Cluster and a ScheduledBackup. With an
 # external Postgres, use that database's own backups (docs/RESTORE.md).
+# Off here (the dev database cannot be backed up); ON in values-small.yaml
+# and values-standard.yaml, which need the barman-cloud plugin
+# (hack/install-prereqs.sh installs it; the preflight checks for it).
 backup:
   enabled: false
   # Six fields, seconds first (CloudNativePG): 03:00 every day.
@@ -479,6 +483,10 @@ backup:
     existingSecret: ""
     # gzip, bzip2 or snappy.
     compression: gzip
+  # The plugin's sidecar in every Postgres instance pod (WAL archiving,
+  # base backups); ObjectStore spec.instanceSidecarConfiguration.
+  sidecar:
+    resources: {}
 
 # WP-32: install into a new cluster from a backup (docs/RESTORE.md). The
 # CNPG Cluster bootstraps by recovery from the archive restore.serverName

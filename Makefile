@@ -174,7 +174,7 @@ kind-up-small: ## Create a 3-node kind cluster with the small profile's prerequi
 .PHONY: e2e-install-small
 e2e-install-small: kind-load ## helm install the small profile on the kind-up-small cluster: Ready < 5 min, idle footprint
 	PLOYD_E2E_PROFILE=small PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
-	  $(GO) test -tags e2e -count=1 -timeout 12m -v -run TestInstallSmallProfile ./test/e2e/...
+	  $(GO) test -tags e2e -count=1 -timeout 20m -v -run TestInstallSmallProfile ./test/e2e/...
 
 .PHONY: footprint-baseline
 footprint-baseline: ## Rewrite charts/ployd/footprint/small.json from the small profile (needs helm)

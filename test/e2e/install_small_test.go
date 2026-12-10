@@ -7,9 +7,11 @@ package e2e
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -84,6 +86,9 @@ func TestInstallSmallProfile(t *testing.T) {
 		}
 	}
 
+	// Backups are on in the profile (w6bak).
+	checkBackupsOn(t)
+
 	// Idle footprint of the live pods.
 	pods := run(t, time.Minute, "kubectl", "get", "pods", "-A", "-o", "json")
 	live, err := footprint.Live([]byte(pods), func(p corev1.Pod) bool {
@@ -128,4 +133,48 @@ func summary(t *testing.T, line string) {
 	}
 	defer f.Close()
 	_, _ = fmt.Fprintln(f, line)
+}
+
+// walSegmentDir is a folder of barman-cloud's WAL archive: the first 16
+// hex digits of a segment name (timeline and log).
+var walSegmentDir = regexp.MustCompile(`\b[0-9A-F]{16}\b`)
+
+// checkBackupsOn (w6bak): the small profile installs with backups on: the
+// ScheduledBackup exists, CloudNativePG reports continuous archiving, and
+// the first WAL segment is in the bundled object store under
+// backups/postgres/ployd-pg/wals/ (seen through SeaweedFS's filer, where
+// the bucket is /buckets/<bucket>).
+func checkBackupsOn(t *testing.T) {
+	t.Helper()
+	start := time.Now()
+	got := run(t, 30*time.Second, "kubectl", "-n", namespace, "get", "scheduledbackups.postgresql.cnpg.io", "ployd-pg-scheduled",
+		"-o", "jsonpath={.spec.schedule} {.spec.method} {.spec.cluster.name}")
+	if got != "0 0 3 * * * plugin ployd-pg" {
+		t.Errorf("ScheduledBackup ployd-pg-scheduled: %q", got)
+	}
+	waitFor(t, 5*time.Minute, "CloudNativePG to report ContinuousArchiving", func() error {
+		out, err := runE(30*time.Second, "kubectl", "-n", namespace, "get", "clusters.postgresql.cnpg.io", "ployd-pg",
+			"-o", `jsonpath={.status.conditions[?(@.type=="ContinuousArchiving")].status} {.status.conditions[?(@.type=="ContinuousArchiving")].message}`)
+		if err != nil {
+			return fmt.Errorf("%w: %s", err, out)
+		}
+		if !strings.HasPrefix(out, "True") {
+			return fmt.Errorf("ContinuousArchiving %q", out)
+		}
+		return nil
+	})
+	dir := "/buckets/ployd/backups/postgres/ployd-pg/wals/"
+	waitFor(t, 3*time.Minute, "the first WAL archive in object storage", func() error {
+		out, err := runE(time.Minute, "kubectl", "-n", "seaweedfs", "exec", "deploy/seaweedfs", "--",
+			"sh", "-c", "echo 'fs.ls "+dir+"' | weed shell")
+		if err != nil {
+			return fmt.Errorf("%w: %s", err, out)
+		}
+		if !walSegmentDir.MatchString(out) {
+			return errors.New("no WAL folder under " + dir + " yet: " + strings.TrimSpace(out))
+		}
+		return nil
+	})
+	summary(t, fmt.Sprintf("backups on: ScheduledBackup present, WAL archiving to s3://ployd/backups/postgres/ployd-pg (first segment seen %s after Ready)",
+		time.Since(start).Round(time.Second)))
 }

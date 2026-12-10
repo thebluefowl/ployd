@@ -27,7 +27,7 @@ func TestCheckNames(t *testing.T) {
 		names = append(names, c.Name())
 	}
 	want := []string{"kubernetes-version", "networkpolicy", "storage-class", "builder-pool",
-		"gateway-api", "dns01", "object-store", "postgres"}
+		"gateway-api", "dns01", "object-store", "postgres", "backup-plugin"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("checks %v, want %v", names, want)
 	}
