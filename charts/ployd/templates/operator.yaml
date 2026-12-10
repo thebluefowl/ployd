@@ -10,6 +10,17 @@
 {{- $issuer = .Values.gateway.acme.name }}
 {{- $issuerKind = "ClusterIssuer" }}
 {{- end }}
+{{- /* WP-17: custom-domain certificates (HTTP-01). */ -}}
+{{- $domainIssuer := .Values.domains.issuer }}
+{{- $domainIssuerKind := .Values.domains.issuerKind }}
+{{- if not $domainIssuer }}
+{{- $domainIssuer = $issuer }}
+{{- $domainIssuerKind = $issuerKind }}
+{{- if .Values.gateway.acme.enabled }}
+{{- $domainIssuer = printf "%s-http01" .Values.gateway.acme.name }}
+{{- $domainIssuerKind = "ClusterIssuer" }}
+{{- end }}
+{{- end }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -74,7 +85,7 @@ rules:
   {{- if .Values.gateway.enabled }}
   # WP-08: the shared Gateway, SPA HTTPRoutes and the edge ReferenceGrants.
   - apiGroups: ["gateway.networking.k8s.io"]
-    resources: ["gateways", "httproutes", "referencegrants"]
+    resources: ["gateways", "httproutes", "referencegrants", "listenersets"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["cert-manager.io"]
     resources: ["certificates"]
@@ -171,6 +182,8 @@ spec:
             - --issuer-kind={{ $issuerKind }}
             - --edge-service={{ .Values.gateway.edgeService }}
             - --edge-port={{ .Values.gateway.edgePort }}
+            - --domain-issuer={{ $domainIssuer }}
+            - --domain-issuer-kind={{ $domainIssuerKind }}
             - --min-replicas={{ .Values.workloads.minReplicas }}
             - --max-replicas={{ .Values.workloads.maxReplicas }}
             - --rollout-timeout={{ .Values.workloads.rolloutTimeout }}

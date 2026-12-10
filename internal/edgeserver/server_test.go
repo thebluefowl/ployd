@@ -335,23 +335,26 @@ func recvUpdate(t *testing.T, st edgev1.EdgeControlService_SessionClient) *edgev
 }
 
 // A rollback release serves the manifest of the release it reuses; a
-// verified custom domain routes like the environment's own hostname.
+// verified custom domain with its certificate issued routes like the
+// environment's own hostname (WP-17: verified but no certificate yet does
+// not).
 func TestLoadRoutesRollbackAndDomains(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	r1 := f.deploy(t, db.Release{})
 	r2 := f.deploy(t, db.Release{})
 	r3 := f.deploy(t, db.Release{Source: "rollback", RolledBackFrom: &r1.ID})
-	if _, err := f.store.Pool.Exec(ctx, `INSERT INTO domains (id, project_id, environment_id, hostname, verification_state, ownership_value)
-		VALUES ($1, $2, $3, 'www.acme.test', 'verified', 'x'), ($4, $2, $3, 'pending.acme.test', 'pending_dns', 'y')`,
-		db.NewID(db.PrefixDomain), f.project.ID, f.env.ID, db.NewID(db.PrefixDomain)); err != nil {
+	if _, err := f.store.Pool.Exec(ctx, `INSERT INTO domains (id, project_id, environment_id, hostname, verification_state, tls_state, ownership_value)
+		VALUES ($1, $2, $3, 'www.acme.test', 'verified', 'issued', 'x'), ($4, $2, $3, 'pending.acme.test', 'pending_dns', 'pending', 'y'),
+		($5, $2, $3, 'nocert.acme.test', 'verified', 'pending', 'z')`,
+		db.NewID(db.PrefixDomain), f.project.ID, f.env.ID, db.NewID(db.PrefixDomain), db.NewID(db.PrefixDomain)); err != nil {
 		t.Fatal(err)
 	}
 	routes, err := edgeserver.LoadRoutes(ctx, f.store.Pool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(routes) != 2 || routes["www.acme.test"] == nil || routes["pending.acme.test"] != nil {
+	if len(routes) != 2 || routes["www.acme.test"] == nil || routes["pending.acme.test"] != nil || routes["nocert.acme.test"] != nil {
 		t.Fatalf("routes: %v", routes)
 	}
 	r := routes["web.apps.test"]

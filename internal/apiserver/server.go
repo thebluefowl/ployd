@@ -25,6 +25,7 @@ import (
 
 	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
 	"github.com/thebluefowl/ployd/internal/db"
+	"github.com/thebluefowl/ployd/internal/domains"
 )
 
 // BasePath is where the API is served (openapi.yaml servers).
@@ -63,6 +64,10 @@ type Config struct {
 	Logger     *slog.Logger
 	// Now is the clock (tests).
 	Now func() time.Time
+	// DomainTarget is where custom domains must point (WP-17);
+	// DomainResolver answers the DNS check (nil: the system resolver).
+	DomainTarget   domains.TargetConfig
+	DomainResolver domains.Resolver
 }
 
 // Server implements apiv1.ServerInterface.
@@ -73,6 +78,8 @@ type Server struct {
 	log   *slog.Logger
 	now   func() time.Time
 	ops   map[string]opInfo // by "METHOD /api/v1/path"
+	// domains is the custom-domain DNS checker (WP-17).
+	domains *domains.Checker
 }
 
 var _ apiv1.ServerInterface = (*Server)(nil)
@@ -101,7 +108,8 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Server{cfg: cfg, store: cfg.Store, gh: cfg.GitHub, log: cfg.Logger, now: cfg.Now, ops: ops}, nil
+	return &Server{cfg: cfg, store: cfg.Store, gh: cfg.GitHub, log: cfg.Logger, now: cfg.Now, ops: ops,
+		domains: newDomainChecker(cfg)}, nil
 }
 
 // Handler returns the API under BasePath. Anything else under BasePath

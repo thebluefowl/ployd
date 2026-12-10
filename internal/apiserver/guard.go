@@ -46,9 +46,6 @@ var notYet = map[string]string{
 	// WP-12 previews, cap and promote
 	"approveBuild": "WP-12", "deleteEnvironment": "WP-12", "wakeEnvironment": "WP-12",
 	"createShareLink": "WP-12", "promoteRelease": "WP-12",
-	// WP-17 custom domains
-	"listDomains": "WP-17", "createDomain": "WP-17", "getDomain": "WP-17",
-	"deleteDomain": "WP-17", "verifyDomain": "WP-17",
 	// WP-18 teams, roles, OIDC, tokens, break-glass
 	"createTeam": "WP-18", "updateTeam": "WP-18", "deleteTeam": "WP-18",
 	"setMember": "WP-18", "removeMember": "WP-18",
@@ -145,6 +142,7 @@ type Target struct {
 	EnvVar  *db.EnvVar
 	Job     *db.Job
 	JobRun  *db.JobRun
+	Domain  *db.Domain
 	// EnvKind is the environment kind an env-dependent permission was
 	// resolved for ("production" or "preview", or an env var scope).
 	EnvKind string
@@ -329,6 +327,15 @@ func (s *Server) resolve(ctx context.Context, op opInfo, r *http.Request) (*Targ
 		}
 		t.Job = &j
 		if err := setProject(j.ProjectID); err != nil {
+			return nil, err
+		}
+	case r.PathValue("domain") != "":
+		d, err := st.Domains.Get(ctx, r.PathValue("domain"))
+		if err != nil {
+			return nil, notFound(err)
+		}
+		t.Domain = &d
+		if err := setProject(d.ProjectID); err != nil {
 			return nil, err
 		}
 	case r.PathValue("environment") != "":

@@ -23,6 +23,7 @@ import (
 
 	"github.com/thebluefowl/ployd/internal/apiserver"
 	"github.com/thebluefowl/ployd/internal/db"
+	"github.com/thebluefowl/ployd/internal/domains"
 	"github.com/thebluefowl/ployd/internal/jobs"
 	"github.com/thebluefowl/ployd/internal/version"
 	"github.com/thebluefowl/ployd/migrations"
@@ -83,7 +84,8 @@ func run(addr string) error {
 	deps := streamDeps{Store: store, Install: install, Logger: log, GRPCAddr: cfg.GRPCAddr,
 		EdgeToken: cfg.EdgeToken, BuilderURL: cfg.BuilderURL, S3: cfg.S3}
 	apiCfg := apiserver.Config{Store: store, GitHub: gh, Install: install, Streams: newStreams(deps),
-		WebhookSecret: cfg.WebhookSecret, PublicURL: cfg.PublicURL, InsecureCookies: cfg.InsecureCookies, Logger: log}
+		WebhookSecret: cfg.WebhookSecret, PublicURL: cfg.PublicURL, InsecureCookies: cfg.InsecureCookies, Logger: log,
+		DomainTarget: cfg.DomainTarget, DomainResolver: domains.NewResolver(cfg.DomainNameserver)}
 	if runner != nil {
 		apiCfg.Jobs = runner
 	}
@@ -113,6 +115,8 @@ func run(addr string) error {
 		}
 	}()
 	go func() { _ = sweepSessions(ctx, store, log) }()
+	// WP-17: every custom domain's DNS and TXT check, each minute.
+	go api.DomainChecker().Run(ctx, cfg.DomainInterval)
 	if runner != nil {
 		sched, err := jobs.New(jobs.Config{Store: store, Runner: runner, HistoryDays: cfg.JobHistoryDays,
 			ImportOnStart: true, Log: log.With("component", "jobs")})

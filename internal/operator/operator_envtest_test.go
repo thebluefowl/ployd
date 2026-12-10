@@ -127,7 +127,8 @@ func run(m *testing.M) int {
 	}
 	err = operator.Setup(mgr, &operator.Store{DB: store}, operator.Config{
 		Gateway: operator.GatewayConfig{Enabled: true, Namespace: systemNS, ClassName: "ployd",
-			IssuerKind: "ClusterIssuer", Issuer: "ployd-dev-ca", EdgeService: "ployd-edge", EdgePort: 80},
+			IssuerKind: "ClusterIssuer", Issuer: "ployd-dev-ca", EdgeService: "ployd-edge", EdgePort: 80,
+			DomainIssuer: "ployd-http01", DomainIssuerKind: "ClusterIssuer"},
 		OutboxPoll: 200 * time.Millisecond, Resync: -1,
 		PreDeploy: operator.PreDeployConfig{PodLogs: preLogs, Logs: preStore}, // predeploy_envtest_test.go
 		Workloads: operator.WorkloadConfig{MinReplicas: 2, MaxReplicas: 4, RolloutTimeout: 2 * time.Minute,
@@ -492,7 +493,7 @@ func TestGatewayCertificateAndHTTPRoute(t *testing.T) {
 			return err
 		}
 		ls, _, _ := unstructured.NestedSlice(u.Object, "spec", "listeners")
-		if len(ls) != 2 {
+		if len(ls) != 3 || ls[2].(map[string]any)["name"] != operator.ListenerDomainsHTTP {
 			return fmt.Errorf("listeners = %v", ls)
 		}
 		http, https := ls[0].(map[string]any), ls[1].(map[string]any)

@@ -250,6 +250,13 @@ func setupControllers(mgr ctrl.Manager, store *Store, p *Projector, cfg Config) 
 	if err != nil {
 		return err
 	}
+	domB := ctrl.NewControllerManagedBy(mgr).Named("domain").For(&v1alpha1.Domain{})
+	if cfg.Gateway.Enabled {
+		domB = domB.Owns(unstructuredOf(CertificateGVK))
+	}
+	if err := domB.Complete(&DomainReconciler{Client: c, Store: store, Projector: p, Gateway: cfg.Gateway}); err != nil {
+		return err
+	}
 	if err := envB.Complete(&EnvironmentReconciler{Client: c, Reader: mgr.GetAPIReader(), Store: store, Projector: p,
 		Gateway: cfg.Gateway, Drivers: drivers, Workloads: cfg.Workloads, Keep: cfg.KeepReleases}); err != nil {
 		return err

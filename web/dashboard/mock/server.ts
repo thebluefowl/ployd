@@ -6,6 +6,7 @@
 // pagination, the build log SSE stream). Plus /__mock/* controls for tests.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { MockDomains } from "./domains.ts";
 import { MockError, MockStore, OWNER_PERMISSIONS } from "./store.ts";
 
 const SESSION = "ployd_session";
@@ -208,11 +209,27 @@ export function createMockHandler(store: MockStore) {
   });
   route("GET", "/job-runs/{run}", ({ params }) => store.jobRun(params.run));
 
+  // custom domains (WP-17)
+  const domains = new MockDomains(store);
+  route("GET", "/projects/{project}/domains", ({ params }) => domains.list(params.project));
+  route("POST", "/projects/{project}/domains", (ctx) => {
+    const d = domains.create(ctx.params.project, body(ctx));
+    ctx.res.statusCode = 201;
+    return d;
+  });
+  route("GET", "/domains/{domain}", ({ params }) => domains.get(params.domain));
+  route("DELETE", "/domains/{domain}", ({ params, res }) => {
+    domains.delete(params.domain);
+    json(res, 204);
+  });
+  route("POST", "/domains/{domain}/verify", ({ params }) => domains.verify(params.domain));
+
   async function handle(req: IncomingMessage, res: ServerResponse, next?: () => void): Promise<void> {
     const url = new URL(req.url ?? "/", "http://mock");
     try {
       if (url.pathname === "/__mock/reset" && req.method === "POST") {
         store.reset();
+        domains.clear();
         return json(res, 204);
       }
       if (url.pathname === "/__mock/permissions" && req.method === "PUT") {

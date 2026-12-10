@@ -1439,6 +1439,8 @@ export interface components {
                 /** @example _ployd-challenge.www.acme.com */
                 ownershipRecord: string;
                 ownershipValue: string;
+                /** @description Gateway IP addresses for an A record (an apex name cannot be a CNAME); absent when the install names none. */
+                addresses?: string[];
             };
             /** @description What is wrong, when state is error. */
             message?: string;

@@ -52,6 +52,8 @@ func (p *Projector) Apply(ctx context.Context, kind, id string) error {
 		return p.ApplyRelease(ctx, id)
 	case "job":
 		return p.ApplyJob(ctx, id)
+	case "domain":
+		return p.ApplyDomain(ctx, id)
 	}
 	return fmt.Errorf("%w: %q", errUnknownKind, kind)
 }
@@ -440,6 +442,10 @@ func metaItems(list client.ObjectList) ([]client.Object, error) {
 			out = append(out, &l.Items[i])
 		}
 	case *v1alpha1.JobList:
+		for i := range l.Items {
+			out = append(out, &l.Items[i])
+		}
+	case *v1alpha1.DomainList:
 		for i := range l.Items {
 			out = append(out, &l.Items[i])
 		}

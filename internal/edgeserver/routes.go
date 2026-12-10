@@ -48,7 +48,7 @@ SELECT e.id, e.kind, e.hostname, p.id, p.team_id, p.protect_production, p.protec
                        ORDER BY created_at DESC, id DESC LIMIT 8) pr
                  JOIN artifact pa ON pa.release_id = pr.id), '{}'),
        COALESCE((SELECT array_agg(d.hostname ORDER BY d.hostname) FROM domains d
-                 WHERE d.environment_id = e.id AND d.verification_state = 'verified'), '{}')
+                 WHERE d.environment_id = e.id AND d.verification_state = 'verified' AND d.tls_state = 'issued'), '{}')
 FROM environments e
 JOIN projects p ON p.id = e.project_id
 JOIN releases r ON r.id = e.current_release_id
@@ -64,7 +64,7 @@ const serverRoutesSQL = `
 SELECT e.id, e.kind, e.hostname, p.id, p.team_id, t.namespace, r.id, r.static_manifest_key,
        COALESCE(r.route_timeout_seconds, 0), COALESCE(r.resolved_config -> 'staticPaths', '[]'::jsonb),
        COALESCE((SELECT array_agg(d.hostname ORDER BY d.hostname) FROM domains d
-                 WHERE d.environment_id = e.id AND d.verification_state = 'verified'), '{}')
+                 WHERE d.environment_id = e.id AND d.verification_state = 'verified' AND d.tls_state = 'issued'), '{}')
 FROM environments e
 JOIN projects p ON p.id = e.project_id
 JOIN teams t ON t.id = p.team_id
