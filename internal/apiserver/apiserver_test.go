@@ -5,6 +5,7 @@ package apiserver_test
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"net/http"
 	"strings"
 	"testing"
@@ -626,7 +627,9 @@ func TestGuard(t *testing.T) {
 }
 
 // PLOYD_DEV_BOOTSTRAP_TOKEN: the token works as the default team's Owner
-// and can create a project (the kind e2e harness relies on this).
+// and can create a project, and as the platform admin it was made for, so
+// it can create a team (the kind e2e harness relies on both). A team API
+// token left with the same secret by an earlier Bootstrap is replaced.
 func TestBootstrapToken(t *testing.T) {
 	e := newEnv(t)
 	for range 2 { // idempotent
@@ -634,11 +637,21 @@ func TestBootstrapToken(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n := e.count(`SELECT count(*) FROM api_tokens`); n != 1 {
-		t.Fatalf("%d tokens", n)
+	if n := e.count(`SELECT count(*) FROM user_tokens`); n != 1 {
+		t.Fatalf("%d personal tokens", n)
+	}
+	if n := e.count(`SELECT count(*) FROM api_tokens`); n != 0 {
+		t.Fatalf("%d team tokens", n)
 	}
 	c := e.bearer("pld_dev_bootstrap")
+	var me apiv1.Me
+	if code, b := c.do("GET", "/me", nil, &me); code != http.StatusOK || !me.PlatformAdmin {
+		t.Fatalf("GET /me: %d %s", code, b)
+	}
 	team := defaultTeam(t, c)
+	if code, b := c.do("POST", "/teams", apiv1.TeamCreate{Slug: "second", Name: "Second"}, nil); code != http.StatusCreated {
+		t.Fatalf("create team: %d %s", code, b)
+	}
 	repo := e.gh.AddRepo("acme", "spa")
 	inst := e.gh.AddInstallation("acme", repo)
 	p := e.createProject(c, team.Id, repo, inst)
@@ -648,6 +661,42 @@ func TestBootstrapToken(t *testing.T) {
 	u, err := e.store.Users.GetByGithubLogin(e.ctx, "ployd-dev-admin")
 	if err != nil || !u.IsInstallAdmin {
 		t.Fatalf("bootstrap user: %+v %v", u, err)
+	}
+}
+
+// An install bootstrapped before the token became personal kept a team
+// token with the secret: the next Bootstrap replaces it, so the secret
+// carries the admin's platform-admin standing.
+func TestBootstrapReplacesTeamToken(t *testing.T) {
+	e := newEnv(t)
+	if err := e.api.Bootstrap(e.ctx, "pld_dev_bootstrap", "ployd-dev-admin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.store.Pool.Exec(e.ctx, `DELETE FROM user_tokens`); err != nil {
+		t.Fatal(err)
+	}
+	team, err := e.store.Teams.GetBySlug(e.ctx, apiserver.DefaultTeamSlug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := e.store.Roles.GetByTemplate(e.ctx, team.ID, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("pld_dev_bootstrap"))
+	if _, err := e.store.Tokens.Create(e.ctx, db.APIToken{TeamID: team.ID, Name: "dev-bootstrap", Prefix: "pld_dev_",
+		Hash: sum[:], RoleID: owner.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.api.Bootstrap(e.ctx, "pld_dev_bootstrap", "ployd-dev-admin"); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(`SELECT count(*) FROM api_tokens`); n != 0 {
+		t.Fatalf("%d team tokens", n)
+	}
+	var me apiv1.Me
+	if code, b := e.bearer("pld_dev_bootstrap").do("GET", "/me", nil, &me); code != http.StatusOK || !me.PlatformAdmin {
+		t.Fatalf("GET /me: %d %s", code, b)
 	}
 }
 

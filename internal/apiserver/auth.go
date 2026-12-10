@@ -229,8 +229,13 @@ func (s *Server) ensureDefaultTeam(ctx context.Context) (db.Team, error) {
 
 // Bootstrap is the dev-only PLOYD_DEV_BOOTSTRAP_TOKEN: it makes (once) a
 // platform-admin user with GitHub login `login`, the default team with
-// that user as Owner, and an API token with secret `token` and the Owner
-// role in the default team. Running it again changes nothing.
+// that user as Owner, and a personal API token of that user with secret
+// `token`, limited to no team, so it acts as the user: Owner of the
+// default team and platform admin (the kind e2e jobs create teams with
+// it). A team API token would not do: it acts only in its own team with
+// its role and never has platform-admin standing (WP-18b). A team token
+// with the same secret, left by an earlier Bootstrap, is replaced.
+// Running it again changes nothing.
 func (s *Server) Bootstrap(ctx context.Context, token, login string) error {
 	if token == "" {
 		return errors.New("apiserver: empty bootstrap token")
@@ -258,7 +263,16 @@ func (s *Server) Bootstrap(ctx context.Context, token, login string) error {
 		} else if err != nil {
 			return err
 		}
-		if _, err := rp.Tokens.GetByHash(ctx, hashSecret(token)); err == nil {
+		// The team token lookup comes first in tokenCaller, so an old
+		// team token with this secret would shadow the personal one.
+		if old, err := rp.Tokens.GetByHash(ctx, hashSecret(token)); err == nil {
+			if err := rp.Tokens.Delete(ctx, old.ID); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, db.ErrNotFound) {
+			return err
+		}
+		if _, err := rp.UserTokens().GetByHash(ctx, hashSecret(token)); err == nil {
 			return nil
 		} else if !errors.Is(err, db.ErrNotFound) {
 			return err
@@ -267,8 +281,8 @@ func (s *Server) Bootstrap(ctx context.Context, token, login string) error {
 		if len(prefix) > 8 {
 			prefix = prefix[:8]
 		}
-		_, err = rp.Tokens.Create(ctx, db.APIToken{TeamID: team.ID, Name: "dev-bootstrap", Prefix: prefix,
-			Hash: hashSecret(token), RoleID: owner.ID, CreatedBy: &u.ID})
+		_, err = rp.UserTokens().Create(ctx, db.UserToken{UserID: u.ID, Name: "dev-bootstrap", Prefix: prefix,
+			Hash: hashSecret(token)})
 		return err
 	})
 }
