@@ -232,6 +232,9 @@ func TestUsersAndTeamQuota(t *testing.T) {
 	if code, _ := root.do("PUT", "/teams/team_00000000000000000000000000/quota", q, nil); code != http.StatusNotFound {
 		t.Fatalf("unknown team: %d", code)
 	}
+	// Creating the team queued its own row (WP-18 rbac); the quota change
+	// queues one more.
+	before := e.count(`SELECT count(*) FROM outbox WHERE kind = 'team' AND object_id = $1`, team.Id)
 	var out apiv1.Team
 	if code, b := root.do("PUT", "/teams/"+team.Id+"/quota", q, &out); code != http.StatusOK {
 		t.Fatalf("PUT quota: %d %s", code, b)
@@ -243,8 +246,8 @@ func TestUsersAndTeamQuota(t *testing.T) {
 	if got := teamquota.FromMap(tm.Quota); got.Memory != "4Gi" || got.MaxReplicas != 3 {
 		t.Fatalf("stored: %v", tm.Quota)
 	}
-	if n := e.count(`SELECT count(*) FROM outbox WHERE kind = 'team' AND object_id = $1`, team.Id); n != 1 {
-		t.Fatalf("team outbox rows %d", n)
+	if n := e.count(`SELECT count(*) FROM outbox WHERE kind = 'team' AND object_id = $1`, team.Id); n != before+1 {
+		t.Fatalf("team outbox rows %d, want %d", n, before+1)
 	}
 	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'team.quota.update' AND team_id = $1`, team.Id); n != 1 {
 		t.Fatalf("audit %d", n)
