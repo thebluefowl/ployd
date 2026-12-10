@@ -69,7 +69,7 @@ func ImportRepoJobs(ctx context.Context, store *db.Store, projectID string) (Imp
 			return res, fmt.Errorf("release %s: jobs: %w", rel.ID, err)
 		}
 	}
-	routeTimeout := RouteTimeoutSeconds(rel.ResolvedConfig)
+	routeTimeout := RouteTimeoutSeconds(rel)
 	hasHTTP := false
 	err = store.WithTx(ctx, func(r *db.Repos) error {
 		res.Upserted, res.Deleted = nil, nil

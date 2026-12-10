@@ -36,14 +36,14 @@ const (
 	drainGrace = 90 * time.Second
 )
 
-// podLogs follows the logs of pods until they exit, collecting the lines.
-type podLogs struct {
+// drainLogs follows the logs of pods until they exit, collecting the lines.
+type drainLogs struct {
 	mu    sync.Mutex
 	lines []string
 	wg    sync.WaitGroup
 }
 
-func (l *podLogs) follow(ctx context.Context, ns, pod string) error {
+func (l *drainLogs) follow(ctx context.Context, ns, pod string) error {
 	cmd := exec.CommandContext(ctx, "kubectl", "-n", ns, "logs", "-f", "-c", "app", pod) //nolint:gosec // test
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -66,7 +66,7 @@ func (l *podLogs) follow(ctx context.Context, ns, pod string) error {
 	return nil
 }
 
-func (l *podLogs) text() string {
+func (l *drainLogs) text() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return strings.Join(l.lines, "\n")
@@ -98,11 +98,11 @@ func setRuntimeEnv(t *testing.T, api *apiClient, projectID, key, value string) {
 	t.Fatalf("setting %s: %d %v %s", key, code, err, b)
 }
 
-// Run with PLOYD_E2E_DRAIN=1 (or in the Phase 1 job, PLOYD_E2E_PHASE1=1):
-// it builds the Next.js fixture twice and waits out a 50 s task, too long
-// for the default e2e job.
+// Run with PLOYD_E2E_DRAIN=1 (CI job e2e-drain-jobs): it builds the
+// Next.js fixture twice and waits out a 50 s task, too long for the
+// default e2e job. The Phase 1 gate checks the same on its own project.
 func TestWaitUntilSurvivesADeploy(t *testing.T) {
-	if env("PLOYD_E2E_DRAIN", "") != "1" && env("PLOYD_E2E_PHASE1", "") != "1" {
+	if env("PLOYD_E2E_DRAIN", "") != "1" {
 		t.Skip("set PLOYD_E2E_DRAIN=1 to run (Next.js builds and a 50 s waitUntil task)")
 	}
 	installChart(t)
@@ -114,7 +114,7 @@ func TestWaitUntilSurvivesADeploy(t *testing.T) {
 	ns := teamNamespace(t, team)
 	secret := "e2e-tldv-secret-" + fmt.Sprint(time.Now().UnixNano())
 	setRuntimeEnv(t, api, p.ID, "TLDV_WEBHOOK_SECRET", secret)
-	logs := &podLogs{}
+	logs := &drainLogs{}
 	t.Cleanup(func() {
 		if t.Failed() {
 			out, _ := runE(30*time.Second, "kubectl", "-n", ns, "get", "deploy,rs,pods,penv,prel", "-o", "wide")

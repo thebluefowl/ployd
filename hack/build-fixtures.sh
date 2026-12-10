@@ -22,7 +22,11 @@ fi
 smoke_finmo() {
   local dir=$1 port=3917 base
   base=http://127.0.0.1:$port
-  (cd "$dir/.next/standalone" && PORT=$port HOSTNAME=127.0.0.1 CRON_SECRET=smoke-secret exec node server.js) &
+  # Under the @ployd/functions preload, as every Ployd server image runs
+  # (WP-16): waitUntil is tracked and /__ployd/inflight answers.
+  local preload=$PWD/packages/functions/preload/index.cjs inflight=3918
+  (cd "$dir/.next/standalone" && PORT=$port HOSTNAME=127.0.0.1 CRON_SECRET=smoke-secret \
+    AGENT_API_TOKEN=smoke-agent-token PLOYD_INFLIGHT_PORT=$inflight NODE_OPTIONS="--require $preload" exec node server.js) &
   local pid=$!
   trap 'kill $pid 2>/dev/null || true' RETURN
   for _ in $(seq 1 50); do curl -fs "$base/api/health" >/dev/null && break; sleep 0.2; done
@@ -32,6 +36,15 @@ smoke_finmo() {
   [[ $(curl -s -o /dev/null -w '%{http_code}' "$base/api/dashboard/overview-01") == 401 ]]
   curl -fs -b ph_session=smoke@example.com "$base/api/analytics/board-deck" | grep -q '"zip":true'
   curl -fs -b ph_session=smoke@example.com -X POST -d '{"delayMs":0}' "$base/api/ingest/notes" | grep -q '"queued"'
+  # A 3 s waitUntil task is pending on the preload's listener, then done.
+  curl -fs -b ph_session=smoke@example.com -X POST -d '{"delayMs":3000}' "$base/api/ingest/notes" | grep -q '"queued"'
+  curl -fs "http://127.0.0.1:$inflight/__ployd/inflight" | grep -Eq '"waitUntil":[1-9]'
+  # An unmodified @vercel/functions waitUntil is tracked the same way.
+  for _ in $(seq 1 50); do curl -fs "http://127.0.0.1:$inflight/__ployd/inflight" | grep -q '"inflight":0' && break; sleep 0.2; done
+  curl -fs -H 'Authorization: Bearer smoke-agent-token' -X POST -d '{"delayMs":3000}' "$base/api/agent/proposals/p1/assign" | grep -q '"queued":"assign"'
+  curl -fs "http://127.0.0.1:$inflight/__ployd/inflight" | grep -Eq '"waitUntil":[1-9]'
+  for _ in $(seq 1 50); do curl -fs "http://127.0.0.1:$inflight/__ployd/inflight" | grep -q '"inflight":0' && break; sleep 0.2; done
+  curl -fs "http://127.0.0.1:$inflight/__ployd/inflight" | grep -q '"inflight":0'
   echo "next-finmo-shape standalone server answered every smoke check"
 }
 

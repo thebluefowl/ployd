@@ -208,3 +208,8 @@ e2e: kind-load ## Run the e2e suite against the kind cluster (run make kind-up f
 e2e-next: kind-load ## WP-15 Next.js and NestJS e2e on the kind cluster (run make kind-up first)
 	PLOYD_E2E_NEXT=1 PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
 	  $(GO) test -tags e2e -count=1 -timeout 38m -v -run 'TestNextISR|TestNestJSRollingUpdate|TestNextFinmoShape' ./test/e2e/...
+
+.PHONY: e2e-drain-jobs
+e2e-drain-jobs: kind-load ## WP-16 waitUntil drain and WP-19a HTTP jobs e2e on the kind cluster (run make kind-up first)
+	PLOYD_E2E_DRAIN=1 PLOYD_E2E_JOBS=1 PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
+	  $(GO) test -tags e2e -count=1 -timeout 38m -v -run 'TestWaitUntilSurvivesADeploy|TestHTTPJobs' ./test/e2e/...

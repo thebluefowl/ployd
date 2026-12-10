@@ -36,6 +36,7 @@ import (
 	"github.com/thebluefowl/ployd/internal/build/pods"
 	"github.com/thebluefowl/ployd/internal/build/source"
 	"github.com/thebluefowl/ployd/internal/db"
+	"github.com/thebluefowl/ployd/internal/jobs"
 )
 
 // MaxAttempts is how many pods a build may use: the first and one retry on
@@ -878,6 +879,16 @@ func (s *Scheduler) finishReused(ctx context.Context, j db.BuildJob, p *prepared
 // environment points at afterwards; reused is set when no pod ran.
 func (s *Scheduler) publish(ctx context.Context, j db.BuildJob, p *prepared, started time.Time, manifestKey, current string,
 	reused *string, img *serverImage) error {
+	// A production release with ployd.toml HTTP jobs needs the
+	// project's CRON_SECRET in the env the operator renders for its first
+	// rollout: make it before the release exists, not when the jobs are
+	// imported after build.succeeded (that would roll the pods a second
+	// time and leave the first ones without it).
+	if p.env != nil && p.env.Kind == "production" && hasHTTPJobs(p.plan.Jobs) {
+		if _, _, err := jobs.CronSecret(ctx, s.Store, j.ProjectID); err != nil {
+			return fmt.Errorf("CRON_SECRET for the HTTP jobs: %w", err)
+		}
+	}
 	err := s.Store.WithTx(ctx, func(r *db.Repos) error {
 		if _, err := r.Builds.MarkSucceeded(ctx, j.ID, time.Now(), manifestKey, reused); err != nil {
 			return err
@@ -949,6 +960,16 @@ func (s *Scheduler) publish(ctx context.Context, j db.BuildJob, p *prepared, sta
 		return errStopped // cancelled while finishing: publish nothing
 	}
 	return err
+}
+
+// hasHTTPJobs says whether ployd.toml declares an HTTP job.
+func hasHTTPJobs(js []plan.Job) bool {
+	for _, j := range js {
+		if j.Path != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Scheduler) finishFailed(ctx context.Context, j db.BuildJob, f *failure, started time.Time) {

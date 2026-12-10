@@ -553,7 +553,7 @@ func firstPodCreated(t *testing.T, ns, release string) time.Time {
 
 // --------------------------------------------------------- static split
 
-var nextStaticRE = regexp.MustCompile(`(?:src|href)="(/_next/static/[^"]+\.js)"`)
+var gateStaticRE = regexp.MustCompile(`(?:src|href)="(/_next/static/[^"]+\.js)"`)
 
 // checkStaticSplit: the release's HTTPRoute sends /_next/static and the
 // public files to ployd-edge and the rest to the app, and both answer.
@@ -622,7 +622,7 @@ func checkStaticSplit(t *testing.T, ns, projectID string, client *http.Client, b
 	if page.code != http.StatusOK {
 		t.Fatalf("GET / with the cookie: %d %.300s", page.code, page.body)
 	}
-	m := nextStaticRE.FindStringSubmatch(page.body)
+	m := gateStaticRE.FindStringSubmatch(page.body)
 	if m == nil {
 		t.Fatalf("no /_next/static script in the page:\n%.2000s", page.body)
 	}

@@ -1,7 +1,7 @@
 {
   "name": "@ployd/functions",
   "version": "0.0.0",
-  "description": "Drop-in for @vercel/functions on Ployd (waitUntil, graceful drain). Placeholder until WP-16.",
+  "description": "Drop-in for @vercel/functions on Ployd: waitUntil that survives deploys (graceful drain), ipAddress, geolocation.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
@@ -10,7 +10,8 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./preload": "./preload/index.cjs"
   },
   "engines": {
     "node": ">=22"

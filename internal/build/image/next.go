@@ -88,10 +88,19 @@ func cacheEnv(pm string) []string {
 	return env
 }
 
+// NextPreloadContext is the BuildKit named context holding the
+// @ployd/functions preload (preload.go) for a Next.js image: its files are
+// written to a directory of the build's work dir, never into the source.
+const NextPreloadContext = "ployd-preload"
+
 // NextDockerfile is the Dockerfile for p (a Next.js node-server plan).
 // names are the build-time env vars, mounted as secrets on install and
-// build; cacheID keys the package manager cache (the project).
-func NextDockerfile(p plan.Plan, names []string, cacheID string) (string, error) {
+// build; cacheID keys the package manager cache (the project). With
+// preload, the runtime stage carries the @ployd/functions preload and
+// loads it through NODE_OPTIONS, as every Railpack server image does, so
+// waitUntil (from @ployd/functions or an unmodified @vercel/functions) is
+// tracked and the pod answers /__ployd/inflight for the preStop drain.
+func NextDockerfile(p plan.Plan, names []string, cacheID string, preload bool) (string, error) {
 	if p.Node == "" {
 		return "", errors.New("image: the plan names no Node.js line")
 	}
@@ -132,9 +141,32 @@ func NextDockerfile(p plan.Plan, names []string, cacheID string) (string, error)
 	b.WriteString("\nFROM scratch AS assets\nCOPY --from=build /out/static/ /\n")
 	fmt.Fprintf(&b, "\nFROM %s AS runtime\n", base)
 	b.WriteString("ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0\n")
-	b.WriteString("WORKDIR /app\nCOPY --from=build --chown=1000:1000 /out/app/ /app/\nUSER 1000:1000\n")
+	b.WriteString("WORKDIR /app\nCOPY --from=build --chown=1000:1000 /out/app/ /app/\n")
+	if preload {
+		fmt.Fprintf(&b, "COPY --from=%s --chown=1000:1000 / /app/%s/\n", NextPreloadContext, PreloadDir)
+		fmt.Fprintf(&b, "ENV NODE_OPTIONS=%q\n", PreloadOption)
+	}
+	b.WriteString("USER 1000:1000\n")
+	// The working directory is the app's own directory in the standalone
+	// output (where Next.js puts server.js for an app under the workspace
+	// root), so ployd.toml's [deploy] pre (`node scripts/x.mjs`), which the
+	// operator runs on this image without a working directory of its own,
+	// finds the app's traced files as it would in the repository.
+	if rel := appRelDir(p); rel != "." {
+		fmt.Fprintf(&b, "WORKDIR /app/%s\n", rel)
+	}
 	fmt.Fprintf(&b, "CMD [\"node\", \"/app/%s\"]\n", NextLauncher)
 	return b.String(), nil
+}
+
+// appRelDir is the app's directory relative to the workspace root (the
+// install directory), "." when they are the same.
+func appRelDir(p plan.Plan) string {
+	root, install := path.Clean("/"+p.Root), path.Clean("/"+p.InstallDir)
+	if root == install || !strings.HasPrefix(root, strings.TrimSuffix(install, "/")+"/") {
+		return "."
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(root, install), "/")
 }
 
 // shellJSON is a RUN's exec form running command with sh -c.
@@ -249,7 +281,7 @@ func (b *BuildKit) BuildNext(ctx context.Context, p plan.Plan, srcDir, imageRef,
 		secrets[k] = v
 	}
 	names := Names(secrets)
-	df, err := NextDockerfile(p, names, b.CacheKey)
+	df, err := NextDockerfile(p, names, b.CacheKey, !b.NoPreload)
 	if err != nil {
 		return "", err
 	}
@@ -259,6 +291,15 @@ func (b *BuildKit) BuildNext(ctx context.Context, p plan.Plan, srcDir, imageRef,
 	}
 	if err := os.MkdirAll(work, 0o750); err != nil {
 		return "", err
+	}
+	preloadDir := ""
+	if !b.NoPreload {
+		// InstallPreload writes under <dir>/.ployd/functions; the named
+		// context is that directory itself.
+		if err := InstallPreload(work); err != nil {
+			return "", err
+		}
+		preloadDir = filepath.Join(work, filepath.FromSlash(PreloadDir))
 	}
 	if err := os.WriteFile(filepath.Join(work, NextDockerfileName), []byte(df), 0o600); err != nil {
 		return "", err
@@ -276,7 +317,7 @@ func (b *BuildKit) BuildNext(ctx context.Context, p plan.Plan, srcDir, imageRef,
 		return "", err
 	}
 	o := NextBuildOptions{Addr: def(b.Addr, DefaultAddr), Context: srcDir, WorkDir: work, ImageRef: imageRef,
-		Names: names, Insecure: b.Insecure, AssetsDir: assetsDir, SecretsHash: SecretsHash(secrets)}
+		Names: names, Insecure: b.Insecure, AssetsDir: assetsDir, SecretsHash: SecretsHash(secrets), PreloadDir: preloadDir}
 	if err := run(ctx, Cmd{Name: def(b.Buildctl, "buildctl"), Args: NextBuildctlArgs(o, "assets"), Env: procEnv, Dir: work, Out: out}); err != nil {
 		return "", fmt.Errorf("next build failed: %w", err)
 	}
@@ -289,8 +330,11 @@ func (b *BuildKit) BuildNext(ctx context.Context, p plan.Plan, srcDir, imageRef,
 // NextBuildOptions are the two buildctl runs of a Next.js build.
 type NextBuildOptions struct {
 	Addr, Context, WorkDir, ImageRef, AssetsDir, SecretsHash string
-	Names                                                    []string
-	Insecure                                                 bool
+	// PreloadDir is the directory of the preload's files, given to the
+	// Dockerfile as the named context NextPreloadContext ("" for none).
+	PreloadDir string
+	Names      []string
+	Insecure   bool
 }
 
 // NextBuildctlArgs are buildctl's arguments for one target of the
@@ -301,6 +345,10 @@ func NextBuildctlArgs(o NextBuildOptions, target string) []string {
 		"--frontend", "dockerfile.v0",
 		"--local", "context=" + o.Context, "--local", "dockerfile=" + o.WorkDir,
 		"--opt", "filename=" + NextDockerfileName, "--opt", "target=" + target}
+	if o.PreloadDir != "" {
+		args = append(args, "--local", NextPreloadContext+"="+o.PreloadDir,
+			"--opt", "context:"+NextPreloadContext+"=local:"+NextPreloadContext)
+	}
 	if o.SecretsHash != "" {
 		// A changed value rebuilds (secret mounts are not part of the
 		// cache key on their own).
