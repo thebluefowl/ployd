@@ -840,3 +840,71 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+func nextTree(t *testing.T, v string) []byte {
+	return buildtest.TarGz(t, map[string]string{
+		"package.json":          `{"scripts":{"build":"next build"},"dependencies":{"next":"14.2.35","react":"18","react-dom":"18"},"engines":{"node":"^26"}}`,
+		"package-lock.json":     `{}`,
+		"app/api/slow/route.ts": "export const maxDuration = 120; // " + v + "\n",
+		"app/api/fast/route.ts": "export const maxDuration = 10;\n",
+		"public/favicon.ico":    "x",
+	})
+}
+
+// WP-15: a Next.js server build records the static manifest the pod
+// uploaded, public/'s paths, the route timeout from maxDuration and the
+// framework on the release; a reuse keeps them. Node.js 26 builds on the
+// only builder image (the image's Node.js comes from its base image).
+func TestNextBuildRecordsStaticManifest(t *testing.T) {
+	f := serverFx(t)
+	ctx := context.Background()
+	f.runner.outcome = func(pods.Spec) pods.State {
+		return pods.State{Phase: pods.Succeeded, Node: "node-a", Result: `{"imageDigest":"` + testDigest +
+			`","staticManifest":true,"staticPaths":["/favicon.ico","/bad path","/robots.txt"]}`}
+	}
+	b := f.queue("main", nil, 1, nextTree(t, "a"), false)
+	f.tick()
+	j := f.job(b.ID)
+	if j.Status != "succeeded" {
+		t.Fatalf("build %+v", j)
+	}
+	specs := f.runner.started()
+	if len(specs) != 1 || specs[0].Image != "ployd.local/ployd-builder:e2e" || !strings.Contains(specs[0].Plan, `"node":"26"`) ||
+		!strings.Contains(specs[0].Plan, `"builder":"next-standalone"`) {
+		t.Fatalf("spec %+v", specs)
+	}
+	rel, err := f.store.Releases.Get(ctx, *j.ReleaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantKey := scheduler.ManifestKey(rel.ID)
+	if rel.StaticManifestKey == nil || *rel.StaticManifestKey != wantKey || rel.RouteTimeoutSeconds == nil ||
+		*rel.RouteTimeoutSeconds != 120 || rel.Framework == nil || *rel.Framework != "nextjs" ||
+		rel.ResolvedConfig["staticManifestKey"] != wantKey {
+		t.Fatalf("release %+v", rel)
+	}
+	if sp, _ := rel.ResolvedConfig["staticPaths"].([]any); len(sp) != 2 || sp[0] != "/favicon.ico" || sp[1] != "/robots.txt" {
+		t.Fatalf("static paths %v", rel.ResolvedConfig["staticPaths"])
+	}
+	// A preview of the same tree reuses the image and the static manifest.
+	if _, err := f.store.Environments.Create(ctx, db.Environment{ProjectID: f.project.ID, Kind: "preview", RefPR: ptr(9),
+		Hostname: "web-pr-9.ployd.test"}); err != nil {
+		t.Fatal(err)
+	}
+	pr := f.queue("feature", ptr(9), 2, nextTree(t, "a"), false)
+	f.tick()
+	p := f.job(pr.ID)
+	rp, err := f.store.Releases.Get(ctx, *p.ReleaseID)
+	if err != nil || len(f.runner.started()) != 1 || rp.StaticManifestKey == nil || *rp.StaticManifestKey != wantKey ||
+		rp.Framework == nil || *rp.Framework != "nextjs" {
+		t.Fatalf("reused release %+v %v", rp, err)
+	}
+	// An SPA release records its framework and no static manifest.
+	f2 := newFx(t)
+	sb := f2.queue("main", nil, 1, viteTree(t, "1"), false)
+	f2.tick()
+	sr, err := f2.store.Releases.Get(ctx, *f2.job(sb.ID).ReleaseID)
+	if err != nil || sr.Framework == nil || *sr.Framework != "vite" || sr.StaticManifestKey != nil || sr.RouteTimeoutSeconds != nil {
+		t.Fatalf("spa release %+v %v", sr, err)
+	}
+}

@@ -152,10 +152,9 @@ impl Edge {
         }
         let mut resp = match &route.target {
             Some(pb::route::Target::Spa(_)) => self.spa(req, &route, &raw_path, &path).await,
-            Some(pb::route::Target::Server(_)) => text(
-                StatusCode::BAD_GATEWAY,
-                "This app is not served by the edge yet.\n",
-            ),
+            Some(pb::route::Target::Server(t)) => {
+                self.server_static(&req, t, &raw_path, &path).await
+            }
             None => text(
                 StatusCode::NOT_FOUND,
                 "No app is deployed at this address.\n",
@@ -410,6 +409,36 @@ impl Edge {
             return self.file(&req, &m, raw_path, f, StatusCode::OK).await;
         }
         self.not_found(&req, &m, raw_path).await
+    }
+
+    /// A server app's static mounts (WP-15: Next.js `_next/static` and
+    /// `public/`, uploaded by ployd-sync). The Gateway sends only these
+    /// paths here; the pods serve everything else. A mount whose prefix
+    /// ends in `/` is a directory, any other is one file.
+    async fn server_static(
+        &self,
+        req: &Request<Body>,
+        t: &pb::ServerTarget,
+        raw_path: &str,
+        path: &str,
+    ) -> Response<Body> {
+        let Some(mount) = static_mount(t, path) else {
+            return text(
+                StatusCode::NOT_FOUND,
+                "This path is served by the app, not the edge.\n",
+            );
+        };
+        if !is_read(req.method()) {
+            return method_not_allowed();
+        }
+        let m = match self.content.manifest(&mount.manifest_key).await {
+            Ok(m) => m,
+            Err(e) => return unavailable(&e),
+        };
+        match m.files.get(path) {
+            Some(f) => self.file(req, &m, raw_path, f, StatusCode::OK).await,
+            None => text(StatusCode::NOT_FOUND, "Not found\n"),
+        }
     }
 
     async fn not_found(&self, req: &Request<Body>, m: &Manifest, raw_path: &str) -> Response<Body> {
@@ -668,6 +697,21 @@ pub fn inject_env(html: &[u8]) -> Bytes {
     out.extend_from_slice(ENV_TAG.as_bytes());
     out.extend_from_slice(&html[at..]);
     Bytes::from(out)
+}
+
+/// The static mount of a server target serving `path`: the longest
+/// directory prefix (ending in `/`) or an exact file.
+pub(crate) fn static_mount<'a>(t: &'a pb::ServerTarget, path: &str) -> Option<&'a pb::StaticMount> {
+    t.static_mounts
+        .iter()
+        .filter(|m| {
+            if m.path_prefix.ends_with('/') {
+                path.starts_with(&m.path_prefix)
+            } else {
+                path == m.path_prefix
+            }
+        })
+        .max_by_key(|m| m.path_prefix.len())
 }
 
 #[cfg(test)]

@@ -141,3 +141,57 @@ func TestExpressAppFixture(t *testing.T) {
 		t.Error("the fake GitHub does not serve acme/express-app")
 	}
 }
+
+// WP-15: next-isr is a repository (no build output), a Next.js server
+// whose config does not say standalone (the builder adds it), with a
+// public file and maxDuration on its health route.
+func TestNextISRFixture(t *testing.T) {
+	fsys := fixtures.NextISR()
+	for _, want := range []string{"package.json", "package-lock.json", "ployd.toml", "next.config.mjs", "app/isr/page.tsx",
+		"app/api/revalidate/route.ts", "app/api/health/route.ts", "public/robots.txt"} {
+		if _, err := fs.Stat(fsys, want); err != nil {
+			t.Errorf("%s missing: %v", want, err)
+		}
+	}
+	_ = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && (strings.HasPrefix(p, "node_modules") || strings.HasPrefix(p, ".next")) {
+			t.Errorf("embedded %s", p)
+		}
+		return err
+	})
+	files := map[string]string{}
+	_ = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			b, _ := fs.ReadFile(fsys, p)
+			files[p] = string(b)
+		}
+		return err
+	})
+	p, err := plan.Resolve(mapFiles(files), plan.Project{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Framework != "nextjs" || p.Server == nil || p.Server.Builder != plan.BuilderNextStandalone || p.Next.Standalone ||
+		p.Server.HealthPath != "/api/health" || p.Server.RouteTimeoutSeconds != 45 || p.Install != "npm ci" {
+		t.Fatalf("plan %+v server %+v next %+v", p, p.Server, p.Next)
+	}
+}
+
+// mapFiles is plan.Files (and plan.Lister) over a map.
+type mapFiles map[string]string
+
+func (m mapFiles) Has(p string) bool { _, ok := m[p]; return ok }
+func (m mapFiles) Read(p string) ([]byte, error) {
+	v, ok := m[strings.TrimPrefix(p, "./")]
+	if !ok {
+		return nil, fs.ErrNotExist
+	}
+	return []byte(v), nil
+}
+func (m mapFiles) Paths() []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}

@@ -362,3 +362,68 @@ func TestLoadRoutesRollbackAndDomains(t *testing.T) {
 		t.Fatalf("previous manifests %v", prev)
 	}
 }
+
+// WP-15: a node-server release with a static manifest (Next.js) is in the
+// route map as a server target whose static mounts are /_next/static/ and
+// the public files the build listed; one without is not; an SPA after it
+// replaces it.
+func TestLoadRoutesNodeServerStatic(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	img := "reg/acme/web@sha256:" + strings.Repeat("a", 64)
+	create := func(key *string) db.Release {
+		var out db.Release
+		if err := f.store.WithTx(ctx, func(r *db.Repos) error {
+			to := int32(120)
+			var err error
+			out, err = r.Releases.Create(ctx, db.Release{EnvironmentID: f.env.ID, Source: "deploy", Workload: "node-server",
+				ImageRef: &img, StaticManifestKey: key, RouteTimeoutSeconds: &to,
+				ResolvedConfig: map[string]any{"staticPaths": []any{"/favicon.ico", "/robots.txt"}}})
+			if err != nil {
+				return err
+			}
+			return r.Environments.SetCurrentRelease(ctx, f.env.ID, out.ID)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	plain := create(nil)
+	routes, err := edgeserver.LoadRoutes(ctx, f.store.Pool)
+	if err != nil || len(routes) != 0 {
+		t.Fatalf("a node-server release without static files: %v %v", routes, err)
+	}
+	_ = plain
+	key := "manifests/rel_static.json"
+	rel := create(&key)
+	routes, err = edgeserver.LoadRoutes(ctx, f.store.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := routes["web.apps.test"]
+	srv := r.GetServer()
+	if r == nil || r.GetReleaseId() != rel.ID || srv == nil || srv.GetRouteTimeoutSeconds() != 120 ||
+		srv.GetServiceHost() != strings.ReplaceAll(f.env.ID, "_", "-")+"."+f.team.Namespace+".svc.cluster.local" ||
+		srv.GetState() != edgev1.ServerState_SERVER_STATE_RUNNING || r.GetProtection() != nil {
+		t.Fatalf("route %v", r)
+	}
+	var mounts []string
+	for _, m := range srv.GetStaticMounts() {
+		if m.GetManifestKey() != key {
+			t.Fatalf("mount %v", m)
+		}
+		mounts = append(mounts, m.GetPathPrefix())
+	}
+	if strings.Join(mounts, ",") != "/_next/static/,/favicon.ico,/robots.txt" {
+		t.Fatalf("mounts %v", mounts)
+	}
+	snap, err := edgeserver.SnapshotJSON(&edgev1.RouteSnapshot{Routes: []*edgev1.Route{r}})
+	if err != nil || !strings.Contains(string(snap), `"staticMounts"`) {
+		t.Fatalf("snapshot %s %v", snap, err)
+	}
+	spa := f.deploy(t, db.Release{})
+	if routes, _ := edgeserver.LoadRoutes(ctx, f.store.Pool); routes["web.apps.test"].GetSpa() == nil ||
+		routes["web.apps.test"].GetReleaseId() != spa.ID {
+		t.Fatalf("spa after server: %v", routes)
+	}
+}
