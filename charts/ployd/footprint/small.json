@@ -1,0 +1,112 @@
+{
+  "profile": "small",
+  "floor": {
+    "cpuMilli": 2500,
+    "memoryMi": 6144
+  },
+  "tolerance": 0.1,
+  "nodes": 3,
+  "components": [
+    {
+      "name": "ployd-system/cluster/ployd-pg",
+      "replicas": 1,
+      "cpuMilli": 250,
+      "memoryMi": 512
+    },
+    {
+      "name": "ployd-system/deployment/ployd-api",
+      "replicas": 1,
+      "cpuMilli": 100,
+      "memoryMi": 256
+    },
+    {
+      "name": "ployd-system/deployment/ployd-build",
+      "replicas": 1,
+      "cpuMilli": 50,
+      "memoryMi": 64
+    },
+    {
+      "name": "ployd-system/deployment/ployd-edge",
+      "replicas": 1,
+      "cpuMilli": 100,
+      "memoryMi": 128
+    },
+    {
+      "name": "ployd-system/deployment/ployd-operator",
+      "replicas": 1,
+      "cpuMilli": 100,
+      "memoryMi": 128
+    },
+    {
+      "name": "ployd-system/deployment/ployd-registry",
+      "replicas": 1,
+      "cpuMilli": 10,
+      "memoryMi": 32
+    },
+    {
+      "name": "prereq/cm_cainjector",
+      "replicas": 1,
+      "cpuMilli": 30,
+      "memoryMi": 96
+    },
+    {
+      "name": "prereq/cm_controller",
+      "replicas": 1,
+      "cpuMilli": 50,
+      "memoryMi": 64
+    },
+    {
+      "name": "prereq/cm_webhook",
+      "replicas": 1,
+      "cpuMilli": 20,
+      "memoryMi": 32
+    },
+    {
+      "name": "prereq/cnpg_operator",
+      "replicas": 1,
+      "cpuMilli": 100,
+      "memoryMi": 128
+    },
+    {
+      "name": "prereq/eg_controller",
+      "replicas": 1,
+      "cpuMilli": 100,
+      "memoryMi": 128
+    },
+    {
+      "name": "prereq/envoy_proxy",
+      "replicas": 1,
+      "cpuMilli": 100,
+      "memoryMi": 128
+    },
+    {
+      "name": "prereq/envoy_shutdown",
+      "replicas": 1,
+      "cpuMilli": 10,
+      "memoryMi": 32
+    },
+    {
+      "name": "prereq/loki",
+      "replicas": 1,
+      "cpuMilli": 100,
+      "memoryMi": 256
+    },
+    {
+      "name": "prereq/prometheus",
+      "replicas": 1,
+      "cpuMilli": 150,
+      "memoryMi": 512
+    },
+    {
+      "name": "prereq/seaweedfs",
+      "replicas": 1,
+      "cpuMilli": 100,
+      "memoryMi": 256
+    }
+  ],
+  "total": {
+    "cpuMilli": 1370,
+    "memoryMi": 2752
+  },
+  "note": "Idle resource requests of the small profile: charts/ployd/values-small.yaml (helm template) plus hack/prereqs/small.env. test/footprint fails when the total grows more than tolerance over this, or passes the floor; the e2e job e2e-install-small checks the live pods the same way. Regenerate with make footprint-baseline."
+}

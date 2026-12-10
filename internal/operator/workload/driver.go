@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 The Ployd Authors
+
+// Package workload is ployd-operator's workload driver contract (main.md
+// "Extensibility"): each Release workload type is a compiled-in driver that
+// turns a Release into Kubernetes objects and reads their readiness back.
+// Everything else (Postgres projection, deploy/rollback by re-pointing,
+// events, garbage collection, secrets) stays generic in the operator.
+//
+// A driver is pure: it renders objects from an Input and judges readiness
+// from live objects the operator hands it. It never talks to the API server
+// or Postgres, which keeps every driver unit-testable with the shared
+// conformance suite in workload/drivertest.
+//
+// v1 drivers: spa (no pods; an HTTPRoute to ployd-edge) and node-server
+// (Deployment, Service, HTTPRoute, HPA; scale-to-zero for previews).
+package workload
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
+)
+
+// Driver is one workload type.
+type Driver interface {
+	// Type is the Release workload discriminator the driver handles.
+	Type() v1alpha1.WorkloadType
+	// Render returns every object the environment needs to run the release,
+	// fully specified (labels included) for server-side apply. Objects in the
+	// environment's namespace are owned by the Environment; the operator sets
+	// the owner reference. Objects the driver does not return but rendered
+	// before (Kinds) are deleted.
+	Render(in Input) ([]client.Object, error)
+	// Kinds lists, as empty objects, every kind Render may return in the
+	// environment's namespace, so the operator can delete ones no longer
+	// rendered (an HPA once a preview sleeps, a route with no hostname).
+	Kinds() []client.Object
+	// Ready judges the rollout of in.Release from live objects (what Render
+	// returned, read back, plus the pods of the environment).
+	Ready(in Input, live Live) Readiness
+	// Endpoints are the Services traffic for the environment goes to.
+	Endpoints(in Input) []Endpoint
+}
+
+// Sleeper is implemented by drivers that can scale to zero (previews).
+// Sleep and Wake transform rendered objects; they never add or remove an
+// object kind the driver does not list in Kinds.
+type Sleeper interface {
+	// Sleep scales the rendered objects to zero pods.
+	Sleep(objs []client.Object) []client.Object
+	// Wake scales them back to one pod (the caller renders again after it).
+	Wake(objs []client.Object) []client.Object
+}
+
+// Input is everything a driver needs to render one environment.
+type Input struct {
+	Environment *v1alpha1.Environment
+	Release     *v1alpha1.Release
+	// TeamID, ProjectID label every object.
+	TeamID    string
+	ProjectID string
+	// MemoryMiB per pod (Project.spec.runtimeMemoryMiB).
+	MemoryMiB int32
+	// EnvSecret names the per-Environment Secret with runtime env, "" for
+	// none. EnvHash changes when its content does; pods roll on a change.
+	EnvSecret string
+	EnvHash   string
+	// Scaling is the replica policy for this environment.
+	Scaling Scaling
+	// Route is how the environment's hostnames reach it; nil means no route
+	// (the Gateway is not managed, or no hostname is under a Gateway domain).
+	Route *Route
+	// RolloutTimeoutSeconds is the Deployment progress deadline.
+	RolloutTimeoutSeconds int32
+	// Features are per-release switches later packages turn on.
+	Features Features
+}
+
+// Scaling is the replica policy. Production uses an HPA between Min and Max;
+// previews run one pod and sleep at zero.
+type Scaling struct {
+	Min int32
+	Max int32
+	// HPA is false for previews and for apps that must run one pod (SQLite).
+	HPA bool
+	// TargetCPUPercent is the HPA's average CPU utilisation target.
+	TargetCPUPercent int32
+}
+
+// Features are extension points: a field is a switch another work package
+// turns on; v1 leaves them off.
+type Features struct {
+	// SQLite (WP-21): the app keeps a SQLite file, so it runs exactly one pod
+	// and gets no HPA.
+	SQLite bool
+}
+
+// Route attaches the environment's hostnames to the shared Gateway.
+type Route struct {
+	Hostnames []string
+	Parents   []ParentRef
+}
+
+// ParentRef is one Gateway listener a route attaches to.
+type ParentRef struct {
+	Namespace   string
+	Name        string
+	SectionName string
+}
+
+// Live is what the operator read back for an environment.
+type Live struct {
+	// Objects are the live copies of what Render returned (same order, nil
+	// for one not found).
+	Objects []client.Object
+	// Pods are the environment's pods.
+	Pods []client.Object
+}
+
+// Readiness is a driver's verdict on a rollout.
+type Readiness struct {
+	// Ready: the release serves (for a sleeping preview: it is scaled to
+	// zero and would serve on wake).
+	Ready bool
+	// Failed: the rollout cannot finish on its own; Reason is one of
+	// deploy.failed's reasons (readiness_timeout, crash_loop, error).
+	Failed  bool
+	Reason  string
+	Message string
+	// ReadyReplicas of the new release.
+	ReadyReplicas int32
+}
+
+// Endpoint is a Service that receives the environment's traffic.
+type Endpoint struct {
+	Namespace string
+	Name      string
+	Port      int32
+}
+
+// Hooks are deploy-time extension points.
+type Hooks struct {
+	// PreDeploy (WP-30) runs once on a new release before traffic switches;
+	// done=false means "not yet, reconcile again". Nil is a no-op.
+	PreDeploy func(ctx context.Context, in Input) (done bool, err error)
+}
+
+// RunPreDeploy runs the pre-deploy hook, a no-op when unset.
+func (h Hooks) RunPreDeploy(ctx context.Context, in Input) (bool, error) {
+	if h.PreDeploy == nil {
+		return true, nil
+	}
+	return h.PreDeploy(ctx, in)
+}
+
+// Registry maps workload types to drivers.
+type Registry map[v1alpha1.WorkloadType]Driver
+
+// NewRegistry returns a registry of drivers; two for one type is an error.
+func NewRegistry(ds ...Driver) (Registry, error) {
+	r := Registry{}
+	for _, d := range ds {
+		if _, dup := r[d.Type()]; dup {
+			return nil, fmt.Errorf("workload: two drivers for %q", d.Type())
+		}
+		r[d.Type()] = d
+	}
+	return r, nil
+}
+
+// For returns the driver of a workload type.
+func (r Registry) For(t v1alpha1.WorkloadType) (Driver, bool) {
+	d, ok := r[t]
+	return d, ok
+}
+
+// Types lists the registered types, sorted.
+func (r Registry) Types() []v1alpha1.WorkloadType {
+	out := make([]v1alpha1.WorkloadType, 0, len(r))
+	for t := range r {
+		out = append(out, t)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Labels is the label set of an object of the environment (shared
+// contracts); release "" leaves the release label out.
+func Labels(in Input, release string) map[string]string {
+	l := map[string]string{v1alpha1.LabelManagedBy: v1alpha1.ManagedByValue}
+	for k, v := range map[string]string{
+		v1alpha1.LabelTeam: in.TeamID, v1alpha1.LabelProject: in.ProjectID,
+		v1alpha1.LabelEnvironment: in.Environment.Spec.ID, v1alpha1.LabelRelease: release,
+	} {
+		if v != "" {
+			l[k] = v
+		}
+	}
+	return l
+}

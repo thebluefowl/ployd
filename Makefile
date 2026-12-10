@@ -17,7 +17,7 @@ IMAGE_TAG  ?= e2e
 VERSION   ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT    ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 # Go commands that ship as images. Later packages add theirs.
-GO_IMAGES ?= ployd-api ployd-operator ployd-build fake-github
+GO_IMAGES ?= ployd-api ployd-operator ployd-build fake-github ployd-preflight
 # Rust crates that ship as images (build/rust.Dockerfile).
 RUST_IMAGES ?= ployd-edge
 # The build pod image (Node.js + ployd-sync + ployd-build-agent).
@@ -157,6 +157,42 @@ kind-load: images ## Build the images and load them into kind
 	@for cmd in $(GO_IMAGES) $(RUST_IMAGES) $(BUILDER_IMAGE); do \
 	  $(KIND) load docker-image --name $(KIND_CLUSTER) $(IMAGE_REPO)/$$cmd:$(IMAGE_TAG) ; \
 	done
+
+.PHONY: install-prereqs
+install-prereqs: ## Install Ployd's dependencies for PROFILE (small|standard) on the current cluster
+	hack/install-prereqs.sh --profile $(or $(PROFILE),small)
+
+.PHONY: kind-up-small
+kind-up-small: ## Create a 3-node kind cluster with the small profile's prerequisites
+	@if ! $(KIND) get clusters 2>/dev/null | grep -qx "$(KIND_CLUSTER)"; then \
+	  $(KIND) create cluster --name $(KIND_CLUSTER) --config hack/kind/cluster-3node.yaml --wait 120s; \
+	fi
+	kubectl config use-context kind-$(KIND_CLUSTER)
+	hack/kind/registry-mirror.sh $(KIND_CLUSTER)
+	hack/install-prereqs.sh --profile small --dev-ca
+
+.PHONY: e2e-install-small
+e2e-install-small: kind-load ## helm install the small profile on the kind-up-small cluster: Ready < 5 min, idle footprint
+	PLOYD_E2E_PROFILE=small PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
+	  $(GO) test -tags e2e -count=1 -timeout 12m -v -run TestInstallSmallProfile ./test/e2e/...
+
+.PHONY: footprint-baseline
+footprint-baseline: ## Rewrite charts/ployd/footprint/small.json from the small profile (needs helm)
+	UPDATE_FOOTPRINT=1 PLOYD_REQUIRE_HELM=1 $(GO) test -count=1 -run TestSmallProfileFootprint ./test/footprint/...
+
+.PHONY: e2e-restore
+e2e-restore: ## WP-32 restore drill (deletes and recreates the cluster; run KIND_CNPG=1 KIND_S3_HOST=ployd-s3 make kind-up kind-load first)
+	PLOYD_E2E_RESTORE=1 KIND_CNPG=1 KIND_S3_HOST=$${KIND_S3_HOST:-ployd-s3} \
+	  PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
+	  $(GO) test -tags e2e -count=1 -timeout 80m -run TestRestoreDrill -v ./test/e2e/...
+
+.PHONY: fixtures-build
+fixtures-build: ## Install and build every benchmark fixture (npm ci && npm run build)
+	hack/build-fixtures.sh
+
+.PHONY: bench
+bench: ## Run the build-speed benchmark against the installed chart (results in test/bench/out)
+	$(GO) test -tags bench -count=1 -timeout 230m -v ./test/bench/
 
 .PHONY: e2e
 e2e: kind-load ## Run the e2e suite against the kind cluster (run make kind-up first)

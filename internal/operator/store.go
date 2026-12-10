@@ -43,29 +43,37 @@ type ProjectRow struct {
 	ProtectPreviews    bool    `db:"protect_previews"`
 	ProtectProduction  bool    `db:"protect_production"`
 	RuntimeMemoryMiB   int32   `db:"runtime_memory_mib"`
+	Framework          *string `db:"framework"`
+	// MaxReplicas is the team's ceiling for one environment's pods
+	// (teams.quota.maxReplicas; nil means the install default).
+	MaxReplicas *int32 `db:"max_replicas"`
 }
 
 const projectSelect = `SELECT p.id, p.team_id, t.slug AS team_slug, t.namespace, p.slug, p.name, p.repo_owner,
 	p.repo_name, p.repo_installation_id, p.production_branch, p.root_directory, p.preview_mode, p.preview_branch,
-	p.auto_deploy_paused, p.protect_previews, p.protect_production, p.runtime_memory_mib
+	p.auto_deploy_paused, p.protect_previews, p.protect_production, p.runtime_memory_mib, p.framework,
+	CASE WHEN jsonb_typeof(t.quota->'maxReplicas') = 'number' THEN (t.quota->>'maxReplicas')::int END AS max_replicas
 	FROM projects p JOIN teams t ON t.id = p.team_id`
 
 // EnvironmentRow is an environment, with its verified custom domains.
 type EnvironmentRow struct {
-	ID                string   `db:"id"`
-	ProjectID         string   `db:"project_id"`
-	Kind              string   `db:"kind"`
-	RefBranch         *string  `db:"ref_branch"`
-	RefPR             *int32   `db:"ref_pr"`
-	Hostname          string   `db:"hostname"`
-	State             string   `db:"state"`
-	CurrentReleaseID  *string  `db:"current_release_id"`
-	DeployedReleaseID *string  `db:"deployed_release_id"`
-	Domains           []string `db:"domains"`
+	ID                string     `db:"id"`
+	ProjectID         string     `db:"project_id"`
+	Kind              string     `db:"kind"`
+	RefBranch         *string    `db:"ref_branch"`
+	RefPR             *int32     `db:"ref_pr"`
+	Hostname          string     `db:"hostname"`
+	State             string     `db:"state"`
+	CurrentReleaseID  *string    `db:"current_release_id"`
+	DeployedReleaseID *string    `db:"deployed_release_id"`
+	Domains           []string   `db:"domains"`
+	Asleep            bool       `db:"asleep"`
+	WokenAt           *time.Time `db:"woken_at"`
+	FailedReleaseID   *string    `db:"failed_release_id"`
 }
 
 const envSelect = `SELECT e.id, e.project_id, e.kind, e.ref_branch, e.ref_pr, e.hostname, e.state,
-	e.current_release_id, e.deployed_release_id,
+	e.current_release_id, e.deployed_release_id, e.asleep, e.woken_at, e.failed_release_id,
 	COALESCE((SELECT array_agg(d.hostname ORDER BY d.hostname) FROM domains d
 	          WHERE d.environment_id = e.id AND d.verification_state = 'verified'), '{}') AS domains
 	FROM environments e`
@@ -82,11 +90,18 @@ type ReleaseRow struct {
 	Pinned          bool           `db:"pinned"`
 	PrunedAt        *time.Time     `db:"pruned_at"`
 	CommitSHA       *string        `db:"commit_sha"`
-	ImageDigest     *string        `db:"image_digest"`
+	// ImageRef is the image by digest, <repo>@sha256:... (releases.image_ref,
+	// migration 00050, written by ployd-build for node-server). Not taken
+	// from builds.image_digest: that column holds the bare sha256:..., which
+	// is not a pullable reference.
+	ImageRef   *string `db:"image_ref"`
+	Port       *int32  `db:"port"`
+	HealthPath *string `db:"health_path"`
 }
 
 const releaseSelect = `SELECT r.id, r.environment_id, r.build_id, r.source, r.workload, r.resolved_config,
-	r.env_snapshot_hash, r.pinned, r.pruned_at, b.commit_sha, b.image_digest
+	r.env_snapshot_hash, r.pinned, r.pruned_at, b.commit_sha,
+	r.image_ref, r.port, r.health_path
 	FROM releases r LEFT JOIN builds b ON b.id = r.build_id`
 
 func get[T any](ctx context.Context, q db.DBTX, sql string, args ...any) (T, error) {
@@ -213,11 +228,117 @@ func (s *Store) PruneReleases(ctx context.Context, envID string, keep int) ([]st
 	) RETURNING id`, envID, keep)
 }
 
-// SchemaReady reports whether the operator's migration (00030) has run;
-// only ployd-api migrates, so the operator waits for it.
+// Failure is what MarkFailed records about a rollout that cannot finish.
+type Failure struct {
+	TeamID        string
+	ProjectID     string
+	EnvironmentID string
+	Release       ReleaseRow
+	// Reason is one of deploy.failed's reasons; Message says why.
+	Reason  string
+	Message string
+}
+
+// MarkFailed marks the environment failed and writes deploy.failed, once
+// per release (environments.failed_release_id guards it). The release that
+// was serving keeps serving; the state says the last deploy failed.
+func (s *Store) MarkFailed(ctx context.Context, f Failure) (bool, error) {
+	wrote := false
+	err := pgx.BeginFunc(ctx, s.DB.Pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE environments SET failed_release_id = $2, state = 'failed', updated_at = now()
+			WHERE id = $1 AND failed_release_id IS DISTINCT FROM $2 AND state <> 'deleted'`, f.EnvironmentID, f.Release.ID)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		data := map[string]any{"releaseId": f.Release.ID, "reason": f.Reason}
+		if f.Message != "" {
+			data["message"] = f.Message
+		}
+		if f.Release.BuildID != nil {
+			data["buildId"] = *f.Release.BuildID
+		}
+		if f.Release.CommitSHA != nil {
+			data["commitSha"] = *f.Release.CommitSHA
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO events (id, type, team_id, project_id, environment_id, actor, data)
+			VALUES ($1, 'deploy.failed', $2, $3, $4, $5, $6)`, db.NewID(db.PrefixEvent), f.TeamID, f.ProjectID,
+			f.EnvironmentID, db.EventActor{Type: "system", Name: "ployd-operator"}, data); err != nil {
+			return fmt.Errorf("insert deploy.failed: %w", err)
+		}
+		wrote = true
+		return nil
+	})
+	return wrote, err
+}
+
+// MarkWoken records that a preview asked to wake (woken_at set by
+// ployd-api) now serves: state running and, once, preview.woken with the
+// wait.
+func (s *Store) MarkWoken(ctx context.Context, teamID, projectID, envID string) (bool, error) {
+	wrote := false
+	err := pgx.BeginFunc(ctx, s.DB.Pool, func(tx pgx.Tx) error {
+		var since time.Time
+		err := tx.QueryRow(ctx, `UPDATE environments e SET woken_at = NULL, state = 'running', updated_at = now()
+			FROM (SELECT id, woken_at FROM environments WHERE id = $1 FOR UPDATE) old
+			WHERE e.id = old.id AND old.woken_at IS NOT NULL AND e.state <> 'deleted'
+			RETURNING old.woken_at`, envID).Scan(&since)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		waited := max(time.Since(since).Milliseconds(), 0)
+		if _, err := tx.Exec(ctx, `INSERT INTO events (id, type, team_id, project_id, environment_id, actor, data)
+			VALUES ($1, 'preview.woken', $2, $3, $4, $5, $6)`, db.NewID(db.PrefixEvent), teamID, projectID, envID,
+			db.EventActor{Type: "system", Name: "ployd-operator"}, map[string]any{"waitedMs": waited}); err != nil {
+			return fmt.Errorf("insert preview.woken: %w", err)
+		}
+		wrote = true
+		return nil
+	})
+	return wrote, err
+}
+
+// RuntimeEnv returns the decrypted runtime values (kinds runtime and
+// runtime_public; build values never reach pods) for an environment. It
+// needs the Store's envelope (the install key).
+func (s *Store) RuntimeEnv(ctx context.Context, prj ProjectRow, env EnvironmentRow) (map[string]string, error) {
+	vars, err := s.DB.EnvVars.ListWithValues(ctx, prj.ID)
+	if err != nil {
+		return nil, err
+	}
+	return RuntimeEnv(vars, env), nil
+}
+
+// RuntimeEnv picks the variables an environment's pods get: runtime and
+// runtime_public kinds, scope production for production; for a preview
+// scope preview, overridden by branch:<its branch>.
+func RuntimeEnv(vars []db.EnvVar, env EnvironmentRow) map[string]string {
+	out := map[string]string{}
+	pick := func(scope string) {
+		for _, v := range vars {
+			if v.Scope == scope && (v.Kind == "runtime" || v.Kind == "runtime_public") {
+				out[v.Key] = v.Value
+			}
+		}
+	}
+	if env.Kind == "production" {
+		pick("production")
+		return out
+	}
+	pick("preview")
+	if env.RefBranch != nil && *env.RefBranch != "" {
+		pick("branch:" + *env.RefBranch)
+	}
+	return out
+}
+
+// SchemaReady reports whether the operator's migrations (00030, 00060)
+// have run; only ployd-api migrates, so the operator waits for them.
 func (s *Store) SchemaReady(ctx context.Context) (bool, error) {
 	var ok bool
 	err := s.DB.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
-		WHERE table_schema = current_schema() AND table_name = 'releases' AND column_name = 'pruned_at')`).Scan(&ok)
+		WHERE table_schema = current_schema() AND table_name = 'environments' AND column_name = 'failed_release_id')`).Scan(&ok)
 	return ok, err
 }

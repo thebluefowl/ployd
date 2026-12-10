@@ -10,6 +10,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
+	"github.com/thebluefowl/ployd/internal/operator/workload"
 )
 
 // The Gateway API and cert-manager kinds the operator writes. They are
@@ -18,8 +19,8 @@ import (
 // cert-manager v1.
 var (
 	GatewayGVK        = schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway"}
-	HTTPRouteGVK      = schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute"}
-	ReferenceGrantGVK = schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "ReferenceGrant"}
+	HTTPRouteGVK      = workload.HTTPRouteGVK
+	ReferenceGrantGVK = workload.ReferenceGrantGVK
 	CertificateGVK    = schema.GroupVersionKind{Group: "cert-manager.io", Version: "v1", Kind: "Certificate"}
 )
 
@@ -183,35 +184,18 @@ func sectionsFor(hosts, doms []string) []int {
 	return parents
 }
 
-// httpRouteObject routes an SPA environment's hostnames to ployd-edge.
-func httpRouteObject(gc GatewayConfig, env *v1alpha1.Environment, hosts, doms []string) *unstructured.Unstructured {
-	var hs, parents []any
-	for _, h := range hosts {
-		hs = append(hs, h)
+// routeFor is the environment's attachment to the shared Gateway: its
+// hostnames under a Gateway domain and the HTTPS listeners they need; nil
+// when the operator does not manage the Gateway or no hostname qualifies.
+func routeFor(gc GatewayConfig, hostnames, doms []string) *workload.Route {
+	hosts := routeHostnames(hostnames, doms)
+	if !gc.Enabled || len(hosts) == 0 {
+		return nil
 	}
+	r := &workload.Route{Hostnames: hosts}
 	for _, i := range sectionsFor(hosts, doms) {
-		parents = append(parents, map[string]any{"group": "gateway.networking.k8s.io", "kind": "Gateway",
-			"namespace": gc.Namespace, "name": GatewayName, "sectionName": listenerName(listenerHTTPS, i)})
+		r.Parents = append(r.Parents, workload.ParentRef{Namespace: gc.Namespace, Name: GatewayName,
+			SectionName: listenerName(listenerHTTPS, i)})
 	}
-	l := env.GetLabels()
-	return obj(HTTPRouteGVK, env.Namespace, env.Name,
-		labels(l[v1alpha1.LabelTeam], l[v1alpha1.LabelProject], l[v1alpha1.LabelEnvironment], ""),
-		map[string]any{
-			"parentRefs": parents,
-			"hostnames":  hs,
-			"rules": []any{map[string]any{"backendRefs": []any{map[string]any{
-				"group": "", "kind": "Service", "namespace": gc.Namespace, "name": gc.EdgeService, "port": gc.EdgePort,
-			}}}},
-		})
-}
-
-// referenceGrantName is the grant in ployd-system that lets one team
-// namespace's HTTPRoutes use the edge Service.
-func referenceGrantName(teamNamespace string) string { return "edge-from-" + teamNamespace }
-
-func referenceGrantObject(gc GatewayConfig, teamNamespace, teamID string) *unstructured.Unstructured {
-	return obj(ReferenceGrantGVK, gc.Namespace, referenceGrantName(teamNamespace), labels(teamID, "", "", ""), map[string]any{
-		"from": []any{map[string]any{"group": "gateway.networking.k8s.io", "kind": "HTTPRoute", "namespace": teamNamespace}},
-		"to":   []any{map[string]any{"group": "", "kind": "Service", "name": gc.EdgeService}},
-	})
+	return r
 }

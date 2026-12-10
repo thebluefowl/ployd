@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# WP-11: the build-speed benchmark. Nightly on the fixed self-hosted runner
+# (local NVMe), and on demand; it reports p50/p95 per fixture and case and
+# fails when the Vite source-change p50 is over 20 s. It is not part of the
+# merge gate (the quick fixtures-build job in ci.yml is).
+name: Bench
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Runs per case
+        default: "5"
+      fixtures:
+        description: Comma list (empty for all)
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench
+  cancel-in-progress: false
+
+env:
+  KIND_VERSION: v0.33.0
+  HELM_VERSION: v3.22.2
+
+jobs:
+  bench:
+    name: Build speed (push received → traffic switched)
+    runs-on: [self-hosted, ployd-bench]
+    timeout-minutes: 240
+    env:
+      PLOYD_BENCH_OUT: ${{ github.workspace }}/bench-results
+      PLOYD_BENCH_RUNS: ${{ inputs.runs || '5' }}
+      PLOYD_BENCH_FIXTURES: ${{ inputs.fixtures }}
+      PLOYD_BENCH_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install kind
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSLo "$RUNNER_TEMP/bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # A fresh cluster each night: the cold-build case must not find a
+      # warm cache from yesterday, and results stay comparable.
+      - name: Fresh kind cluster
+        run: |
+          make kind-down || true
+          make kind-up
+      - name: Build and load every image
+        run: make kind-load
+      - name: Install Ployd (values-kind)
+        run: |
+          helm upgrade --install ployd charts/ployd --namespace ployd-system --create-namespace \
+            -f charts/ployd/values-kind.yaml \
+            --set image.repository=ployd.local --set image.tag=e2e --set image.pullPolicy=Never \
+            --wait --timeout 10m
+          kubectl -n ployd-system wait --for=condition=Available deployment --all --timeout=5m
+      - name: Benchmark
+        run: go test -tags bench -count=1 -timeout 230m -v ./test/bench/
+      - name: Results
+        if: always()
+        run: |
+          if [[ -f "$PLOYD_BENCH_OUT/results.md" ]]; then
+            cat "$PLOYD_BENCH_OUT/results.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-results
+          path: ${{ env.PLOYD_BENCH_OUT }}
+          if-no-files-found: ignore
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -50 || true

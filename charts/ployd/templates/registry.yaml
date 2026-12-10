@@ -1,0 +1,220 @@
+{{- /* SPDX-License-Identifier: AGPL-3.0-only */ -}}
+{{- /* The in-cluster OCI registry for server-app images (WP-13), values
+       registry. mode dev: the CNCF Distribution registry, one replica with
+       a PVC, Service ployd-registry:5000 (plain HTTP, no auth: build pods
+       push to it, nodes pull from it through a containerd mirror entry).
+       mode external: nothing here; build pods push to registry.external.url. */ -}}
+{{- $mode := .Values.registry.mode | default "dev" }}
+{{- if not (has $mode (list "dev" "external")) }}
+{{- fail (printf "registry.mode must be dev or external, not %q" $mode) }}
+{{- end }}
+{{- if and (eq $mode "external") .Values.build.serverImages.enabled (not .Values.registry.external.url) }}
+{{- fail "registry.mode is external: set registry.external.url" }}
+{{- end }}
+{{- $inStore := and (eq $mode "dev") .Values.registry.dev.storage.objectStore }}
+{{- if and $inStore (not .Values.storage.endpoint) }}
+{{- fail "registry.dev.storage.objectStore needs storage.endpoint (the object store the images go to)" }}
+{{- end }}
+{{- if eq $mode "dev" }}
+{{- $sel := dict "app.kubernetes.io/name" "ployd-registry" "app.kubernetes.io/instance" .Release.Name }}
+{{- if $inStore }}
+# The registry keeps images in the object store under registry/ (WP-32:
+# they outlive the cluster, like the Postgres archive and the SPA files).
+# Credentials come from the storage Secret as environment variables.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ployd-registry
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: registry
+data:
+  config.yml: |
+    version: 0.1
+    log:
+      level: info
+    http:
+      addr: :5000
+    storage:
+      s3:
+        regionendpoint: {{ .Values.storage.endpoint | quote }}
+        region: {{ .Values.storage.region | default "us-east-1" | quote }}
+        bucket: {{ .Values.storage.bucket | quote }}
+        rootdirectory: /registry
+        forcepathstyle: true
+        secure: {{ hasPrefix "https://" .Values.storage.endpoint }}
+      delete:
+        enabled: true
+      # Nodes pull through this registry; they cannot reach the store.
+      redirect:
+        disable: true
+      cache:
+        blobdescriptor: inmemory
+---
+{{- else }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ployd-registry
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: registry
+  annotations:
+    # Images outlive an accidental uninstall, like build caches.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.registry.dev.storage.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.registry.dev.storage.size | quote }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ployd-registry
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: registry
+spec:
+  replicas: 1
+  # One writer on a ReadWriteOnce volume.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- toYaml $sel | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- toYaml $sel | nindent 8 }}
+        app.kubernetes.io/component: registry
+        app.kubernetes.io/part-of: ployd
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: registry
+          image: {{ .Values.registry.dev.image | quote }}
+          imagePullPolicy: IfNotPresent
+          {{- if $inStore }}
+          args: ["/etc/distribution/ployd/config.yml"]
+          env:
+            - name: REGISTRY_STORAGE_S3_ACCESSKEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ployd.secret.s3" . }}
+                  key: access-key-id
+                  optional: true
+            - name: REGISTRY_STORAGE_S3_SECRETKEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ployd.secret.s3" . }}
+                  key: secret-access-key
+                  optional: true
+          {{- else }}
+          env:
+            - name: REGISTRY_HTTP_ADDR
+              value: ":5000"
+            - name: REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY
+              value: /var/lib/registry
+          {{- end }}
+            # Release GC removes manifests it no longer needs.
+            - name: REGISTRY_STORAGE_DELETE_ENABLED
+              value: "true"
+            - name: OTEL_TRACES_EXPORTER
+              value: none
+            - name: REGISTRY_LOG_LEVEL
+              value: info
+          ports:
+            - name: registry
+              containerPort: 5000
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /v2/
+              port: registry
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /v2/
+              port: registry
+            periodSeconds: 20
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.registry.dev.resources | nindent 12 }}
+          volumeMounts:
+            {{- if $inStore }}
+            - name: config
+              mountPath: /etc/distribution/ployd
+              readOnly: true
+            {{- else }}
+            - name: data
+              mountPath: /var/lib/registry
+            {{- end }}
+      volumes:
+        {{- if $inStore }}
+        - name: config
+          configMap:
+            name: ployd-registry
+        {{- else }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: ployd-registry
+        {{- end }}
+      {{- with .Values.registry.dev.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.registry.dev.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+# Images are ployd-registry.<namespace>:5000/<team>/<project>@sha256:...
+apiVersion: v1
+kind: Service
+metadata:
+  name: ployd-registry
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: registry
+spec:
+  {{- with .Values.registry.dev.clusterIP }}
+  clusterIP: {{ . }}
+  {{- end }}
+  selector:
+    {{- toYaml $sel | nindent 4 }}
+  ports:
+    - name: registry
+      port: 5000
+      targetPort: registry
+      protocol: TCP
+{{- end }}
+
+{{- /* ployd.registry.host: where server images are pushed (empty when
+       server builds are off). */ -}}
+{{- define "ployd.registry.host" -}}
+{{- if .Values.build.serverImages.enabled -}}
+{{- if eq (.Values.registry.mode | default "dev") "dev" -}}
+{{- printf "ployd-registry.%s:5000" .Release.Namespace -}}
+{{- else -}}
+{{- .Values.registry.external.url -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

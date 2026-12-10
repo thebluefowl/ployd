@@ -24,9 +24,17 @@ gateway:
   enabled: true
   issuer: ployd-dev-ca
 
+# One pod per production server app on kind.
+workloads:
+  minReplicas: 1
+  rolloutTimeout: 2m
+
 postgres:
-  dev:
-    enabled: true
+  mode: dev
+
+# No Loki or Prometheus on the e2e cluster.
+observability:
+  level: "off"
 
 storage:
   # hack/kind/seaweedfs.yaml
@@ -83,3 +91,14 @@ build:
         podLabels:
           app.kubernetes.io/name: ployd-fake-github
         ports: [8080]
+
+# The bundled image registry for server apps (WP-13). Nodes pull
+# ployd-registry.ployd-system:5000/... through the containerd mirror entry
+# hack/kind-up.sh writes, which points at this fixed ClusterIP (inside
+# kind's default service range 10.96.0.0/16).
+registry:
+  mode: dev
+  dev:
+    clusterIP: 10.96.100.100
+    storage:
+      size: 2Gi

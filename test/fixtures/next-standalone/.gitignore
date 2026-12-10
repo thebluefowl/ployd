@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+.next/
+node_modules/
+# Written by next build.
+next-env.d.ts

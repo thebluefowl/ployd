@@ -42,9 +42,11 @@ import (
 
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
 	"github.com/thebluefowl/ployd/contracts"
+	"github.com/thebluefowl/ployd/internal/crypto/envelope"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/db/dbtest"
 	"github.com/thebluefowl/ployd/internal/operator"
+	"github.com/thebluefowl/ployd/internal/operator/workload"
 	"github.com/thebluefowl/ployd/migrations"
 )
 
@@ -79,7 +81,12 @@ func run(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, "migrate:", err)
 		return 1
 	}
-	if store, err = db.Open(ctx, dsn, nil); err != nil {
+	keys, err := envelope.NewStaticKeys("k1", map[string][]byte{"k1": make([]byte, envelope.KeySize)})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "keys:", err)
+		return 1
+	}
+	if store, err = db.Open(ctx, dsn, envelope.NewLocal(keys)); err != nil {
 		fmt.Fprintln(os.Stderr, "open:", err)
 		return 1
 	}
@@ -122,6 +129,8 @@ func run(m *testing.M) int {
 		Gateway: operator.GatewayConfig{Enabled: true, Namespace: systemNS, ClassName: "ployd",
 			IssuerKind: "ClusterIssuer", Issuer: "ployd-dev-ca", EdgeService: "ployd-edge", EdgePort: 80},
 		OutboxPoll: 200 * time.Millisecond, Resync: -1,
+		Workloads: operator.WorkloadConfig{MinReplicas: 2, MaxReplicas: 4, RolloutTimeout: 2 * time.Minute,
+			Network: &workload.NetworkRules{IngressNamespaces: []string{"envoy-gateway-system", systemNS}}},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "setup:", err)

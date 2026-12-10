@@ -52,6 +52,22 @@ type Spec struct {
 	// Command replaces the builder image's driver (isolation tests run
 	// probes in a real build pod); empty runs ployd-build-agent.
 	Command []string
+	// ServerImage is set for node-server builds (WP-13): the pod gets a
+	// rootless BuildKit sidecar that builds and pushes the image.
+	ServerImage *ServerImage
+}
+
+// ServerImage is where a server build pushes its image.
+type ServerImage struct {
+	// Ref is the repository:tag pushed to, e.g.
+	// ployd-registry.ployd-system:5000/<team>/<project>:<release-id>.
+	Ref string
+	// Insecure pushes over plain HTTP (the bundled dev registry).
+	Insecure bool
+	// AuthSecret names a kubernetes.io/dockerconfigjson Secret in the
+	// builds namespace with push credentials (an external registry); its
+	// config.json is mounted for buildctl only.
+	AuthSecret string
 }
 
 // Phase is where an attempt stands.
@@ -83,6 +99,9 @@ type State struct {
 	Reason   string // for Failed and Lost
 	Message  string
 	ExitCode int32
+	// Result is the build container's termination message on success:
+	// the agent's JSON result (the pushed image digest for servers).
+	Result string
 }
 
 // Runner starts and watches build pods.

@@ -1,0 +1,319 @@
+{{- /* SPDX-License-Identifier: AGPL-3.0-only */ -}}
+{{- /*
+  WP-31 installer preflight: a pre-install and pre-upgrade hook Job
+  (cmd/ployd-preflight) that refuses the install on a cluster that cannot
+  run Ployd safely. It runs before every other hook (weight -10; the
+  bucket job is 0). The report is the Job's log and the ConfigMap
+  ployd-preflight in this namespace (not a Helm object, so it outlives a
+  failed install). The Job is kept until the next install or upgrade so
+  its log stays readable; its ServiceAccount, RBAC and the Secret below
+  are removed once the hooks finish.
+
+  The NetworkPolicy check starts two pods (this image's "serve" and
+  "probe") in a temporary namespace ployd-preflight-<random> and deletes
+  it afterwards: hence the cluster-wide namespace, pod and NetworkPolicy
+  rights, which exist only while the hook runs.
+*/ -}}
+{{- if .Values.preflight.enabled }}
+{{- $p := .Values.preflight }}
+{{- $name := printf "%s-preflight" (include "ployd.fullname" .) }}
+{{- $hookRBAC := dict "helm.sh/hook" "pre-install,pre-upgrade" "helm.sh/hook-weight" "-20" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded,hook-failed" }}
+{{- /* Postgres: dev and cnpg are created by this install (skipped);
+       external is checked. postgres.mode (WP-10) wins; without it an
+       url or existingSecret and no dev database mean external. */ -}}
+{{- $pg := .Values.postgres }}
+{{- $pgMode := dig "mode" "" $pg }}
+{{- if not $pgMode }}
+{{- if and (not (dig "dev" "enabled" false $pg)) (or (dig "url" "" $pg) (dig "existingSecret" "" $pg)) }}{{ $pgMode = "external" }}{{ else }}{{ $pgMode = "dev" }}{{ end }}
+{{- end }}
+{{- $acme := .Values.gateway.acme }}
+{{- $useACME := and .Values.gateway.enabled $acme.enabled }}
+{{- /* Values the hook needs before the chart's own Secrets exist. */ -}}
+{{- $env := dict }}
+{{- if and (eq $pgMode "external") (not (dig "external" "existingSecret" "" $pg)) (not (dig "existingSecret" "" $pg)) (dig "url" "" $pg) }}{{ $_ := set $env "database-url" (dig "url" "" $pg) }}{{ end }}
+{{- if and (not .Values.storage.existingSecret) .Values.storage.accessKeyId }}
+{{- $_ := set $env "access-key-id" .Values.storage.accessKeyId }}
+{{- $_ := set $env "secret-access-key" .Values.storage.secretAccessKey }}
+{{- end }}
+{{- if and $useACME (not $acme.existingSecret) $acme.cloudflareApiToken }}{{ $_ := set $env "cloudflare-api-token" $acme.cloudflareApiToken }}{{ end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: preflight
+  annotations:
+    {{- toYaml $hookRBAC | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-{{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: preflight
+  annotations:
+    {{- toYaml $hookRBAC | nindent 4 }}
+rules:
+  # Cluster reads: nodes (builder pool), StorageClasses, CRDs and
+  # GatewayClasses (Gateway API).
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, list]
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    verbs: [get, list]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gatewayclasses]
+    verbs: [get, list]
+  # The NetworkPolicy probe's temporary namespace, its two pods and its
+  # deny policy.
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [create, get, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, delete]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [create, get, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-{{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: preflight
+  annotations:
+    {{- toYaml $hookRBAC | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}-{{ .Release.Namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+# The report ConfigMap in the release namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: preflight
+  annotations:
+    {{- toYaml $hookRBAC | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [ployd-preflight]
+    verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: preflight
+  annotations:
+    {{- toYaml $hookRBAC | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+{{- if and $useACME $acme.existingSecret }}
+---
+# The Cloudflare token Secret cert-manager reads (DNS-01 check).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-{{ .Release.Namespace }}
+  namespace: {{ $acme.certManagerNamespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: preflight
+  annotations:
+    {{- toYaml $hookRBAC | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ $acme.existingSecret | quote }}]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-{{ .Release.Namespace }}
+  namespace: {{ $acme.certManagerNamespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: preflight
+  annotations:
+    {{- toYaml $hookRBAC | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-{{ .Release.Namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
+{{- if $env }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}-env
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: preflight
+  annotations:
+    {{- toYaml $hookRBAC | nindent 4 }}
+type: Opaque
+data:
+  {{- range $k, $v := $env }}
+  {{ $k }}: {{ $v | toString | b64enc | quote }}
+  {{- end }}
+{{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: preflight
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    # Kept after it runs (pass or fail) so `kubectl logs job/{{ $name }}`
+    # shows the report; replaced on the next install or upgrade.
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ $p.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "ployd.labels" . | nindent 8 }}
+        app.kubernetes.io/component: preflight
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ $name }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with $p.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $p.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: preflight
+          image: {{ include "ployd.image" (dict "root" . "name" "ployd-preflight") | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          terminationMessagePolicy: FallbackToLogsOnError
+          args:
+            - run
+            - --release={{ .Release.Name }}
+            - --strict={{ $p.strict }}
+            {{- with $p.skip }}
+            - --skip={{ join "," . }}
+            {{- end }}
+            - --min-kubernetes={{ $p.minKubernetesVersion }}
+            - --probe-image={{ include "ployd.image" (dict "root" . "name" "ployd-preflight") }}
+            - --probe-pull-policy={{ .Values.image.pullPolicy }}
+            - --probe-timeout={{ $p.probeTimeout }}
+            {{- if and (eq .Values.build.cache.type "pvc") .Values.build.cache.storageClass }}
+            - --storage-class={{ .Values.build.cache.storageClass }}
+            {{- end }}
+            - --builder-taint={{ $p.builderPool.taintKey }}
+            - --builder-nvme-label={{ $p.builderPool.nvmeLabel }}
+            - --gateway={{ .Values.gateway.enabled }}
+            - --gateway-class={{ .Values.gateway.className }}
+            - --gateway-api-min={{ $p.gatewayAPIMinVersion }}
+            - --acme={{ $useACME }}
+            - --domains={{ join "," (compact (list .Values.ployd.mainDomain .Values.ployd.previewDomain)) }}
+            - --cloudflare-api={{ $p.cloudflareAPIURL }}
+            {{- if and $useACME $acme.existingSecret }}
+            - --cloudflare-token-secret={{ $acme.certManagerNamespace }}/{{ $acme.existingSecret }}
+            {{- end }}
+            - --bucket-created-by-chart={{ .Values.storage.createBucket }}
+            - --postgres-mode={{ $pgMode }}
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: PLOYD_S3_ENDPOINT
+              value: {{ .Values.storage.endpoint | quote }}
+            - name: PLOYD_S3_BUCKET
+              value: {{ .Values.storage.bucket | quote }}
+            - name: PLOYD_S3_REGION
+              value: {{ .Values.storage.region | quote }}
+            {{- if .Values.storage.existingSecret }}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.storage.existingSecret }}, key: access-key-id, optional: true}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.storage.existingSecret }}, key: secret-access-key, optional: true}
+            {{- else if hasKey $env "access-key-id" }}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef: {name: {{ $name }}-env, key: access-key-id}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: {name: {{ $name }}-env, key: secret-access-key}
+            {{- end }}
+            {{- if eq $pgMode "external" }}
+            - name: PLOYD_DATABASE_URL
+              valueFrom:
+                {{- if dig "external" "existingSecret" "" $pg }}
+                secretKeyRef: {name: {{ dig "external" "existingSecret" "" $pg }}, key: uri}
+                {{- else if dig "existingSecret" "" $pg }}
+                secretKeyRef: {name: {{ dig "existingSecret" "" $pg }}, key: url}
+                {{- else }}
+                secretKeyRef: {name: {{ $name }}-env, key: database-url, optional: true}
+                {{- end }}
+            {{- end }}
+            {{- if hasKey $env "cloudflare-api-token" }}
+            - name: CLOUDFLARE_API_TOKEN
+              valueFrom:
+                secretKeyRef: {name: {{ $name }}-env, key: cloudflare-api-token}
+            {{- end }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml $p.resources | nindent 12 }}
+{{- end }}

@@ -2,5 +2,14 @@
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 name: ployd
+# WP-13: node containerd reads registry hosts from /etc/containerd/certs.d,
+# where hack/kind-up.sh writes the mirror for the bundled image registry
+# (ployd-registry.ployd-system:5000 -> its fixed ClusterIP, plain HTTP),
+# so pods can run images by the same reference build pods push to. Keep
+# this patch in every kind config (cluster-3node.yaml too).
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"
 nodes:
   - role: control-plane

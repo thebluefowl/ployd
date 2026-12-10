@@ -17,3 +17,5 @@
 **/node_modules
 **/dist
 **/target
+**/.next
+test/fixtures/vite-react-50k/src/generated

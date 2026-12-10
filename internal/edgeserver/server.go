@@ -342,10 +342,15 @@ func (s *Server) Session(stream edgev1.EdgeControlService_SessionServer) error {
 				sub.acked = v.Ack.GetRevision()
 				s.mu.Unlock()
 			case *edgev1.SessionRequest_Wake:
-				// Phase 1 routes SPAs only; server-app previews (WP-13)
-				// are not woken yet.
-				res := &edgev1.WakeResult{RequestId: v.Wake.GetRequestId(), EnvironmentId: v.Wake.GetEnvironmentId(),
-					Outcome: edgev1.WakeOutcome_WAKE_OUTCOME_FAILED, Message: "server apps are not supported yet"}
+				// Server-app previews (WP-13): flip the environment awake
+				// in Postgres; the operator scales it up.
+				res, err := Wake(stream.Context(), s.cfg.Store, v.Wake.GetEnvironmentId())
+				if err != nil {
+					log.Warn("wake failed", "environment", v.Wake.GetEnvironmentId(), "err", err)
+					res = &edgev1.WakeResult{EnvironmentId: v.Wake.GetEnvironmentId(),
+						Outcome: edgev1.WakeOutcome_WAKE_OUTCOME_FAILED, Message: "wake failed"}
+				}
+				res.RequestId = v.Wake.GetRequestId()
 				select {
 				case out <- &edgev1.SessionResponse{Msg: &edgev1.SessionResponse_WakeResult{WakeResult: res}}:
 				case <-stream.Context().Done():

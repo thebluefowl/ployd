@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
+	"github.com/thebluefowl/ployd/internal/db"
 )
 
 func TestNames(t *testing.T) {
@@ -66,11 +67,52 @@ func TestReleaseCR(t *testing.T) {
 		string(spa.Spec.ResolvedConfig.Raw) != `{"a":1}` {
 		t.Fatalf("spa release = %+v %v", spa.Spec, spa.Labels)
 	}
-	srv, err := releaseCR(prj, env, ReleaseRow{ID: "rel_2", Source: "rollback", Workload: "node-server", ImageDigest: &digest})
+	srv, err := releaseCR(prj, env, ReleaseRow{ID: "rel_2", Source: "rollback", Workload: "node-server", ImageRef: &digest})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if srv.Spec.Workload.NodeServer.Image != digest || srv.Spec.Workload.SPA != nil || srv.Spec.ResolvedConfig != nil {
+	if srv.Spec.Workload.NodeServer.Image != digest || srv.Spec.Workload.SPA != nil || srv.Spec.ResolvedConfig != nil ||
+		srv.Spec.Workload.NodeServer.Port != 3000 || *srv.Spec.Workload.NodeServer.TerminationGracePeriodSeconds != GraceDefault {
 		t.Fatalf("server release = %+v", srv.Spec)
+	}
+}
+
+func TestNodeServerSpec(t *testing.T) {
+	img, port, health, next := "r@sha256:00", int32(8080), "/healthz", "nextjs"
+	got := nodeServerSpec(ProjectRow{Framework: &next}, ReleaseRow{ImageRef: &img, Port: &port, HealthPath: &health})
+	if got.Image != img || got.Port != 8080 || got.HealthPath != "/healthz" || *got.TerminationGracePeriodSeconds != GraceNextJS {
+		t.Fatalf("%+v", got)
+	}
+	got = nodeServerSpec(ProjectRow{}, ReleaseRow{ImageRef: &img, ResolvedConfig: map[string]any{
+		"build":  map[string]any{"framework": "nextjs"},
+		"server": map[string]any{"port": float64(4000), "health_path": "/up", "shutdown_grace": "2m", "route_timeout": "5m", "start": "node s.js"},
+	}})
+	if got.Port != 4000 || got.HealthPath != "/up" || *got.TerminationGracePeriodSeconds != 120 || got.RouteTimeoutSeconds != 300 ||
+		len(got.Command) != 3 || got.Command[2] != "node s.js" {
+		t.Fatalf("%+v", got)
+	}
+	got = nodeServerSpec(ProjectRow{}, ReleaseRow{ImageRef: &img, ResolvedConfig: map[string]any{"build": map[string]any{"framework": "nextjs"}}})
+	if *got.TerminationGracePeriodSeconds != GraceNextJS {
+		t.Fatal("Next.js from ployd.toml gets 90 s")
+	}
+}
+
+func TestRuntimeEnv(t *testing.T) {
+	vars := []db.EnvVar{
+		{Key: "A", Kind: "runtime", Scope: "production", Value: "prod"},
+		{Key: "A", Kind: "runtime", Scope: "preview", Value: "prev"},
+		{Key: "A", Kind: "runtime", Scope: "branch:feat", Value: "feat"},
+		{Key: "PUBLIC_X", Kind: "runtime_public", Scope: "production", Value: "x"},
+		{Key: "NPM_TOKEN", Kind: "build", Scope: "production", Value: "secret"},
+	}
+	if got := RuntimeEnv(vars, EnvironmentRow{Kind: "production"}); len(got) != 2 || got["A"] != "prod" || got["PUBLIC_X"] != "x" {
+		t.Fatal("production", got)
+	}
+	feat, other := "feat", "other"
+	if got := RuntimeEnv(vars, EnvironmentRow{Kind: "preview", RefBranch: &feat}); got["A"] != "feat" || len(got) != 1 {
+		t.Fatal("branch override", got)
+	}
+	if got := RuntimeEnv(vars, EnvironmentRow{Kind: "preview", RefBranch: &other}); got["A"] != "prev" {
+		t.Fatal("preview", got)
 	}
 }

@@ -626,15 +626,131 @@ func TestCancelledRunningBuild(t *testing.T) {
 	}
 }
 
-func TestServerAppFailsUntilWP13(t *testing.T) {
+const testDigest = "sha256:5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f"
+
+func expressTree(t *testing.T, server string) []byte {
+	return buildtest.TarGz(t, map[string]string{
+		"package.json":      `{"scripts":{"start":"node server.js"},"dependencies":{"express":"^5"}}`,
+		"package-lock.json": `{}`,
+		"server.js":         server,
+		"ployd.toml":        "[server]\nport = 8080\nhealth_path = \"/healthz\"\n",
+	})
+}
+
+// serverFx is newFx with a registry, whose pods report a pushed digest.
+func serverFx(t *testing.T) *fx {
 	f := newFx(t)
-	b := f.queue("main", nil, 1, buildtest.TarGz(t, map[string]string{"package.json": `{"dependencies":{"next":"15"}}`}), false)
+	f.sched = scheduler.New(f.store, f.runner, f.src, f.src, f.objects, scheduler.Config{
+		Owner: "127.0.0.1:0", Images: map[string]string{"24": "ployd.local/ployd-builder:e2e"},
+		BaseImageDigest: "sha256:base", BuilderVersion: "test", PollInterval: 5 * time.Millisecond, MaxConcurrent: 4,
+		Registry: "ployd-registry.ployd-system:5000", RegistryInsecure: true,
+	})
+	f.runner.outcome = func(pods.Spec) pods.State {
+		return pods.State{Phase: pods.Succeeded, Node: "node-a", Result: `{"imageDigest":"` + testDigest + `"}`}
+	}
+	return f
+}
+
+// WP-13: a server build runs one pod with the image reference, records
+// the pushed digest on the build row and publishes a node-server release
+// with the image by digest, port and health path, in one transaction.
+func TestServerBuildPublishesNodeServerRelease(t *testing.T) {
+	f := serverFx(t)
+	ctx := context.Background()
+	if _, err := f.store.EnvVars.Create(ctx, db.EnvVar{ProjectID: f.project.ID, Key: "NPM_TOKEN", Value: "npm-secret-1",
+		Kind: "build", Scope: "production"}); err != nil {
+		t.Fatal(err)
+	}
+	b := f.queue("main", nil, 1, expressTree(t, "v1"), false)
 	f.tick()
-	if j := f.job(b.ID); j.Status != "failed" || !strings.Contains(*j.FailureReason, "not implemented") {
+
+	specs := f.runner.started()
+	if len(specs) != 1 || specs[0].ServerImage == nil {
+		t.Fatalf("specs %+v", specs)
+	}
+	repo := "ployd-registry.ployd-system:5000/acme/web"
+	j := f.job(b.ID)
+	if si := specs[0].ServerImage; si.Ref != repo+":"+*j.ReleaseID || !si.Insecure || specs[0].BuildEnv["NPM_TOKEN"] != "npm-secret-1" {
+		t.Fatalf("server image %+v env %v", si, specs[0].BuildEnv)
+	}
+	if j.Status != "succeeded" || j.ManifestKey != nil {
+		t.Fatalf("build row %+v", j)
+	}
+	row, err := f.store.Builds.Get(ctx, b.ID)
+	if err != nil || row.ImageDigest == nil || *row.ImageDigest != testDigest {
+		t.Fatalf("image digest on the build row: %+v %v", row.ImageDigest, err)
+	}
+	rel, err := f.store.Releases.Get(ctx, *j.ReleaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel.Workload != "node-server" || rel.ImageRef == nil || *rel.ImageRef != repo+"@"+testDigest || rel.Port != 8080 ||
+		rel.HealthPath == nil || *rel.HealthPath != "/healthz" || rel.ResolvedConfig["imageRef"] != *rel.ImageRef ||
+		rel.ResolvedConfig["manifestKey"] != nil {
+		t.Fatalf("release %+v", rel)
+	}
+	env, _ := f.store.Environments.Get(ctx, f.prod.ID)
+	if env.CurrentReleaseID == nil || *env.CurrentReleaseID != rel.ID {
+		t.Fatal("environment does not point at the release")
+	}
+	if got := strings.Join(f.checkEvents(), ","); got != "build.started:<nil>,build.succeeded:<nil>" {
+		t.Fatalf("events %s", got)
+	}
+
+	// The same tree again reuses the image, no pod.
+	again := f.queue("main", nil, 2, expressTree(t, "v1"), false)
+	f.tick()
+	if n := len(f.runner.started()); n != 1 {
+		t.Fatalf("%d pods for one tree", n)
+	}
+	if a := f.job(again.ID); a.Status != "succeeded" || a.ReusedReleaseID == nil || *a.ReusedReleaseID != rel.ID {
+		t.Fatalf("reuse %+v", a)
+	}
+}
+
+// A preview's server release reused in production: a new release naming
+// the same image by digest.
+func TestServerReuseAcrossEnvironments(t *testing.T) {
+	f := serverFx(t)
+	ctx := context.Background()
+	if _, err := f.store.Environments.Create(ctx, db.Environment{ProjectID: f.project.ID, Kind: "preview", RefPR: ptr(7),
+		Hostname: "web-pr-7.ployd.test"}); err != nil {
+		t.Fatal(err)
+	}
+	pr := f.queue("feature", ptr(7), 1, expressTree(t, "x"), false)
+	f.tick()
+	main := f.queue("main", nil, 2, expressTree(t, "x"), false)
+	f.tick()
+	a, b := f.job(pr.ID), f.job(main.ID)
+	if len(f.runner.started()) != 1 || b.ReusedReleaseID == nil || *b.ReusedReleaseID != *a.ReleaseID {
+		t.Fatalf("reuse: %+v", b)
+	}
+	ra, _ := f.store.Releases.Get(ctx, *a.ReleaseID)
+	rb, err := f.store.Releases.Get(ctx, *b.ReleaseID)
+	if err != nil || rb.ID == ra.ID || rb.ImageRef == nil || *rb.ImageRef != *ra.ImageRef || rb.Port != 8080 {
+		t.Fatalf("production release %+v %v", rb, err)
+	}
+}
+
+func TestServerBuildFailures(t *testing.T) {
+	// No registry configured: refused before any pod.
+	f := newFx(t)
+	b := f.queue("main", nil, 1, expressTree(t, "x"), false)
+	f.tick()
+	if j := f.job(b.ID); j.Status != "failed" || !strings.Contains(*j.FailureReason, "registry") || len(f.runner.started()) != 0 {
 		t.Fatalf("build %+v", j)
 	}
-	if len(f.runner.started()) != 0 {
-		t.Fatal("pod started for a server app")
+	// A pod that ends without a digest fails the build and publishes nothing.
+	f = serverFx(t)
+	f.runner.outcome = func(pods.Spec) pods.State { return pods.State{Phase: pods.Succeeded, Result: "garbage"} }
+	b = f.queue("main", nil, 1, expressTree(t, "x"), false)
+	f.tick()
+	j := f.job(b.ID)
+	if j.Status != "failed" || !strings.Contains(*j.FailureReason, "digest") {
+		t.Fatalf("build %+v", j)
+	}
+	if env, _ := f.store.Environments.Get(context.Background(), f.prod.ID); env.CurrentReleaseID != nil {
+		t.Fatal("published a release without an image")
 	}
 }
 

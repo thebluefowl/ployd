@@ -12,6 +12,7 @@ import (
 )
 
 //go:embed vite-spa/index.html vite-spa/package.json vite-spa/package-lock.json vite-spa/ployd.toml vite-spa/src
+//go:embed express-app/package.json express-app/package-lock.json express-app/ployd.toml express-app/server.js
 var files embed.FS
 
 // Repo is a fixture repository the fake GitHub serves.
@@ -23,8 +24,18 @@ type Repo struct {
 
 // Repos lists every fixture repository.
 func Repos() []Repo {
-	return []Repo{{Owner: "acme", Name: "vite-spa", Files: sub("vite-spa")}}
+	return append([]Repo{
+		{Owner: "acme", Name: "vite-spa", Files: sub("vite-spa")},
+		{Owner: "acme", Name: "express-app", Files: sub("express-app")},
+	}, BenchRepos()...)
 }
+
+// ExpressApp is test/fixtures/express-app (WP-13), served as
+// acme/express-app: a Node server built into an image.
+func ExpressApp() fs.FS { return sub("express-app") }
+
+// ExpressAppText is the sentence express-app answers "/" with.
+const ExpressAppText = "Hello from the Ployd express-app fixture"
 
 // ViteSPA is test/fixtures/vite-spa, served as acme/vite-spa.
 func ViteSPA() fs.FS { return sub("vite-spa") }
