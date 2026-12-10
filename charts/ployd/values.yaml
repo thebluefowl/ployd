@@ -25,6 +25,12 @@ api:
   publicURL: ""
   # Drop the Secure attribute from cookies: plain-HTTP development only.
   insecureCookies: false
+  # HTTP jobs (Vercel-style crons, WP-19a): scheduled by ployd-api with River,
+  # sent to each project's production Service. historyDays is how long run
+  # history is kept (an install setting).
+  jobs:
+    enabled: true
+    historyDays: 30
   resources:
     requests:
       cpu: 10m

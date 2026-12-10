@@ -10,8 +10,7 @@ import (
 )
 
 // The guard answers 501 for these before they are called: Phase 2+
-// operations, and the Phase 1 job operations WP-19 implements. They exist
-// to satisfy apiv1.ServerInterface.
+// operations. They exist to satisfy apiv1.ServerInterface.
 
 func (s *Server) later(w http.ResponseWriter) { notImplemented(w, "this operation") }
 
@@ -53,16 +52,6 @@ func (s *Server) VerifyDomain(w http.ResponseWriter, _ *http.Request, _ string) 
 func (s *Server) ListTokens(w http.ResponseWriter, _ *http.Request)                      { s.later(w) }
 func (s *Server) CreateToken(w http.ResponseWriter, _ *http.Request)                     { s.later(w) }
 func (s *Server) DeleteToken(w http.ResponseWriter, _ *http.Request, _ string)           { s.later(w) }
-func (s *Server) ListJobs(w http.ResponseWriter, _ *http.Request, _ apiv1.ProjectId)     { s.later(w) }
-func (s *Server) CreateJob(w http.ResponseWriter, _ *http.Request, _ apiv1.ProjectId)    { s.later(w) }
-func (s *Server) GetJob(w http.ResponseWriter, _ *http.Request, _ apiv1.JobId)           { s.later(w) }
-func (s *Server) UpdateJob(w http.ResponseWriter, _ *http.Request, _ apiv1.JobId)        { s.later(w) }
-func (s *Server) DeleteJob(w http.ResponseWriter, _ *http.Request, _ apiv1.JobId)        { s.later(w) }
-func (s *Server) ListJobRuns(w http.ResponseWriter, _ *http.Request, _ apiv1.JobId, _ apiv1.ListJobRunsParams) {
-	s.later(w)
-}
-func (s *Server) RunJob(w http.ResponseWriter, _ *http.Request, _ apiv1.JobId) { s.later(w) }
-func (s *Server) GetJobRun(w http.ResponseWriter, _ *http.Request, _ string)   { s.later(w) }
 
 // StreamBuildLogs implements GET /builds/{build}/logs through Config.Streams.
 func (s *Server) StreamBuildLogs(w http.ResponseWriter, r *http.Request, build apiv1.BuildId, params apiv1.StreamBuildLogsParams) {

@@ -521,10 +521,9 @@ func TestGuard(t *testing.T) {
 	if code, _ := e.bearer("pld_nope").do("GET", "/me", nil, nil); code != http.StatusUnauthorized {
 		t.Fatalf("unknown token: %d", code)
 	}
-	// Phase 2+ operations and jobs (WP-19) are 501 with the error body.
+	// Phase 2+ operations are 501 with the error body.
 	for _, c := range []struct{ method, path string }{
 		{"POST", "/teams"}, {"GET", "/tokens"}, {"POST", "/releases/" + "rel_x/promote"},
-		{"GET", "/projects/" + p.Id + "/jobs"},
 	} {
 		code, b := alice.do(c.method, c.path, map[string]any{}, nil)
 		if code != http.StatusNotImplemented || errCode(b) != "not_implemented" {

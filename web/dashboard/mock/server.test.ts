@@ -210,4 +210,33 @@ describe("mock API", () => {
     const d = await api<{ error: { code: string } }>("POST", `/teams/${team}/projects`, { name: "admin-console", repo: { owner: "acme", name: "admin-console", installationId: 1001 } });
     expect(d.status).toBe(409);
   });
+  it("lists, adds, runs and pauses HTTP jobs, and keeps ployd.toml jobs read-only", async () => {
+    const { data: projects } = await api<{ items: { id: string }[] }>("GET", `/teams/${team}/projects`);
+    const pid = projects.items[0].id;
+    const { data: jobs } = await api<{ items: { id: string; name: string; definedInRepo: boolean; lastRun?: { status: string } }[] }>("GET", `/projects/${pid}/jobs`);
+    expect(jobs.items.map((j) => j.name)).toEqual(["cleanup", "refresh", "weekly-nudge"]);
+    const refresh = jobs.items.find((j) => j.name === "refresh")!;
+    expect(refresh.definedInRepo).toBe(true);
+    expect(refresh.lastRun?.status).toBe("skipped_overlap");
+    expect((await api("PATCH", `/jobs/${refresh.id}`, { schedule: "* * * * *" })).status).toBe(409);
+    expect((await api("DELETE", `/jobs/${refresh.id}`)).status).toBe(409);
+    expect((await api<{ enabled: boolean }>("PATCH", `/jobs/${refresh.id}`, { enabled: false })).data.enabled).toBe(false);
+    const { status, data: j } = await api<{ id: string }>("POST", `/projects/${pid}/jobs`, { name: "ping", type: "http", path: "/api/ping", schedule: "*/5 * * * *" });
+    expect(status).toBe(201);
+    expect((await api("POST", `/projects/${pid}/jobs`, { name: "ping", type: "http", path: "/x" })).status).toBe(409);
+    expect((await api("POST", `/projects/${pid}/jobs`, { name: "m", type: "command", command: "x" })).status).toBe(501);
+    const { status: rs, data: run } = await api<{ id: string; status: string }>("POST", `/jobs/${j.id}/runs`);
+    expect(rs).toBe(202);
+    expect(run.status).toBe("running");
+    expect((await api<{ status: string }>("POST", `/jobs/${j.id}/runs`)).data.status).toBe("skipped_overlap");
+    let done: { status: string; httpStatus?: number } = run;
+    for (let i = 0; i < 100 && done.status === "running"; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      done = (await api<{ status: string; httpStatus: number }>("GET", `/job-runs/${run.id}`)).data;
+    }
+    expect(done).toMatchObject({ status: "succeeded", httpStatus: 200 });
+    const { data: runs } = await api<{ items: unknown[] }>("GET", `/jobs/${j.id}/runs?limit=1`);
+    expect(runs.items).toHaveLength(1);
+    expect((await api("DELETE", `/jobs/${j.id}`)).status).toBe(204);
+  });
 });
