@@ -86,13 +86,18 @@ type Plan struct {
 	Build      string `json:"build,omitempty"`
 	// Output is the SPA output directory, relative to Root.
 	Output string `json:"output"`
-	Node   string `json:"node"`
+	// Node is the Node.js major line (NodeLines); NodeRequest is what named
+	// it (NodeNotes turns it into build log warnings).
+	Node        string      `json:"node"`
+	NodeRequest NodeRequest `json:"nodeRequest"`
 	// Sync is ployd-sync's --config: routes, headers, redirects, fallback
 	// and publicEnv (manifest.schema.json field names).
 	Sync map[string]any `json:"sync"`
 	// Server is set for node-server workloads: how the image starts and
 	// is probed (ployd.toml [server] over the framework's defaults).
 	Server *Server `json:"server,omitempty"`
+	// Next is set for Next.js apps (WP-15).
+	Next *Next `json:"next,omitempty"`
 }
 
 // ErrNotImplemented is returned for builds Phase 1 cannot do yet.
@@ -154,6 +159,7 @@ type packageJSON struct {
 		Node string `json:"node"`
 	} `json:"engines"`
 	PackageManager string `json:"packageManager"`
+	Type           string `json:"type"`
 }
 
 func (p packageJSON) has(dep string) bool {
@@ -209,13 +215,27 @@ func Resolve(files Files, proj Project) (Plan, error) {
 
 	p.Framework = firstNonEmpty(cfg.Build.Framework, proj.Framework, detectFramework(hasPkg, pkg))
 	p.Workload = WorkloadSPA
-	if sf, ok := serverFramework(p.Framework); ok {
+	if p.Framework == "nextjs" {
+		p.Next = readNext(files, root, pkg)
+	}
+	if sf, ok := serverFramework(p.Framework); ok && (p.Next == nil || !p.Next.Export) {
 		p.Workload = WorkloadNodeServer
 		if p.Server, err = resolveServer(sf, cfg.Server, pkg); err != nil {
 			return Plan{}, err
 		}
 		p.Server.InstallCommand = cfg.Build.Install
 		p.Server.BuildCommand = cfg.Build.Command
+		p.Server.Builder = BuilderRailpack
+		if p.Next != nil {
+			p.Server.Builder = BuilderNextStandalone
+		}
+		// The gateway's route timeout: ployd.toml [server] route_timeout,
+		// else the largest maxDuration the routes export (WP-15).
+		if cfg.Server.RouteTimeout == "" {
+			if d := MaxDuration(files, root); d > 0 {
+				p.Server.RouteTimeoutSeconds = int32(min(d, 24*3600)) //nolint:gosec // bounded
+			}
+		}
 	}
 
 	p.PackageManager, p.InstallDir = detectPackageManager(files, root, hasPkg, pkg)
@@ -234,8 +254,7 @@ func Resolve(files Files, proj Project) (Plan, error) {
 	if o := path.Clean(p.Output); path.IsAbs(o) || o == ".." || strings.HasPrefix(o, "../") {
 		return Plan{}, fmt.Errorf("plan: output %q leaves the project root", p.Output)
 	}
-	p.Node = firstNonEmpty(cfg.Build.Node, major(proj.NodeVersion), nodeFromFiles(files, root, p.InstallDir),
-		major(pkg.Engines.Node), DefaultNode)
+	p.Node, p.NodeRequest = selectNode(files, cfg.Build.Node, proj.NodeVersion, pkg.Engines.Node, root, p.InstallDir)
 
 	p.Sync, err = syncConfig(cfg)
 	if err != nil {
@@ -299,6 +318,8 @@ func defaultOutput(framework string, hasPkg bool) string {
 			return "."
 		}
 		return "dist"
+	case "nextjs":
+		return "out" // output: 'export'
 	}
 	return "dist" // vite, vue, astro, angular (projects usually set it)
 }
@@ -355,27 +376,6 @@ func runScript(pm, script string) string {
 		return pm + " run " + script
 	}
 	return "npm run " + script
-}
-
-var majorRe = regexp.MustCompile(`(\d{2})`)
-
-// major extracts a two-digit Node major line ("v24.1.0", ">=22", "24").
-func major(v string) string {
-	m := majorRe.FindString(v)
-	return m
-}
-
-func nodeFromFiles(files Files, dirs ...string) string {
-	for _, d := range dirs {
-		for _, f := range []string{".nvmrc", ".node-version"} {
-			if b, err := files.Read(join(d, f)); err == nil {
-				if m := major(string(b)); m != "" {
-					return m
-				}
-			}
-		}
-	}
-	return ""
 }
 
 var headerNameRe = regexp.MustCompile(`^[A-Za-z0-9-]+$`)

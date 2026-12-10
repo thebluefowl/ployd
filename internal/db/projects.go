@@ -275,6 +275,12 @@ type Release struct {
 	ImageRef   *string `db:"image_ref"`
 	Port       int     `db:"port"`
 	HealthPath *string `db:"health_path"`
+	// WP-15 (migration 00080): the manifest of the files ployd-edge serves
+	// for a node-server release (Next.js static assets), the gateway's
+	// route timeout and the build plan's framework.
+	StaticManifestKey   *string `db:"static_manifest_key"`
+	RouteTimeoutSeconds *int32  `db:"route_timeout_seconds"`
+	Framework           *string `db:"framework"`
 }
 
 // DefaultReleasePort is a release's port when none is given.
@@ -293,9 +299,10 @@ func (r *ReleaseRepo) Create(ctx context.Context, rel Release) (Release, error) 
 	}
 	return one[Release](ctx, r.db, insertSQL("releases", []string{"id", "environment_id", "build_id", "source",
 		"rolled_back_from", "workload", "resolved_config", "env_snapshot_hash", "created_by", "pinned",
-		"image_ref", "port", "health_path"}, colsOf[Release]()),
+		"image_ref", "port", "health_path", "static_manifest_key", "route_timeout_seconds", "framework"}, colsOf[Release]()),
 		idOr(rel.ID, PrefixRelease), rel.EnvironmentID, rel.BuildID, rel.Source, rel.RolledBackFrom, rel.Workload,
-		rel.ResolvedConfig, rel.EnvSnapshotHash, rel.CreatedBy, rel.Pinned, rel.ImageRef, rel.Port, rel.HealthPath)
+		rel.ResolvedConfig, rel.EnvSnapshotHash, rel.CreatedBy, rel.Pinned, rel.ImageRef, rel.Port, rel.HealthPath,
+		rel.StaticManifestKey, rel.RouteTimeoutSeconds, rel.Framework)
 }
 
 // Get returns the release with id.

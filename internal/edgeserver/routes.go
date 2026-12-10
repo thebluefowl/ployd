@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -54,14 +55,36 @@ JOIN releases r ON r.id = e.current_release_id
 JOIN artifact a ON a.release_id = r.id
 WHERE e.state <> 'deleted' AND r.workload = 'spa'`
 
+// serverRoutesSQL lists every live environment whose current release is a
+// node-server with a static manifest (WP-15: Next.js _next/static and
+// public/), plus its verified custom domains. The Gateway sends only the
+// static mounts' paths of these hostnames to the edge; the release's
+// resolved_config lists the public files ("staticPaths").
+const serverRoutesSQL = `
+SELECT e.id, e.kind, e.hostname, p.id, p.team_id, t.namespace, r.id, r.static_manifest_key,
+       COALESCE(r.route_timeout_seconds, 0), COALESCE(r.resolved_config -> 'staticPaths', '[]'::jsonb),
+       COALESCE((SELECT array_agg(d.hostname ORDER BY d.hostname) FROM domains d
+                 WHERE d.environment_id = e.id AND d.verification_state = 'verified'), '{}')
+FROM environments e
+JOIN projects p ON p.id = e.project_id
+JOIN teams t ON t.id = p.team_id
+JOIN releases r ON r.id = e.current_release_id
+WHERE e.state <> 'deleted' AND r.workload = 'node-server' AND r.static_manifest_key IS NOT NULL`
+
+// StaticPrefix is the path prefix of Next.js's build assets.
+const StaticPrefix = "/_next/static/"
+
 // LoadRoutes computes the route map from Postgres: hostname → Route.
 func LoadRoutes(ctx context.Context, q db.DBTX) (map[string]*edgev1.Route, error) {
+	out := map[string]*edgev1.Route{}
+	if err := loadServerRoutes(ctx, q, out); err != nil {
+		return nil, err
+	}
 	rows, err := q.Query(ctx, routesSQL)
 	if err != nil {
 		return nil, fmt.Errorf("edgeserver: load routes: %w", err)
 	}
 	defer rows.Close()
-	out := map[string]*edgev1.Route{}
 	for rows.Next() {
 		var (
 			envID, kind, host, projectID, teamID, releaseID, artifactID string
@@ -108,6 +131,64 @@ func LoadRoutes(ctx context.Context, q db.DBTX) (map[string]*edgev1.Route, error
 		}
 	}
 	return out, rows.Err()
+}
+
+// loadServerRoutes adds the node-server environments the edge serves
+// static files for. They are not protected by the edge: their pages come
+// from the pods straight through the Gateway, and the edge serves only
+// their build assets.
+func loadServerRoutes(ctx context.Context, q db.DBTX, out map[string]*edgev1.Route) error {
+	rows, err := q.Query(ctx, serverRoutesSQL)
+	if err != nil {
+		return fmt.Errorf("edgeserver: load server routes: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			envID, kind, host, projectID, teamID, namespace, releaseID, key string
+			timeout                                                         int32
+			pathsJSON                                                       []byte
+			domains                                                         []string
+		)
+		if err := rows.Scan(&envID, &kind, &host, &projectID, &teamID, &namespace, &releaseID, &key, &timeout,
+			&pathsJSON, &domains); err != nil {
+			return fmt.Errorf("edgeserver: scan server route: %w", err)
+		}
+		var paths []any
+		_ = json.Unmarshal(pathsJSON, &paths)
+		mounts := []*edgev1.StaticMount{{PathPrefix: StaticPrefix, ManifestKey: key}}
+		for _, v := range paths {
+			if p, ok := v.(string); ok && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, StaticPrefix) &&
+				!strings.HasSuffix(p, "/") && len(mounts) < 64 {
+				mounts = append(mounts, &edgev1.StaticMount{PathPrefix: p, ManifestKey: key})
+			}
+		}
+		r := &edgev1.Route{
+			TeamId:        teamID,
+			ProjectId:     projectID,
+			EnvironmentId: envID,
+			ReleaseId:     releaseID,
+			Target: &edgev1.Route_Server{Server: &edgev1.ServerTarget{
+				ServiceHost:         strings.ReplaceAll(envID, "_", "-") + "." + namespace + ".svc.cluster.local",
+				ServicePort:         80,
+				State:               edgev1.ServerState_SERVER_STATE_RUNNING,
+				StaticMounts:        mounts,
+				RouteTimeoutSeconds: uint32(max(timeout, 0)), //nolint:gosec // non-negative
+			}},
+		}
+		switch kind {
+		case "production":
+			r.Kind = edgev1.EnvironmentKind_ENVIRONMENT_KIND_PRODUCTION
+		case "preview":
+			r.Kind = edgev1.EnvironmentKind_ENVIRONMENT_KIND_PREVIEW
+		}
+		for _, h := range append([]string{host}, domains...) {
+			rr := proto.Clone(r).(*edgev1.Route)
+			rr.Hostname = h
+			out[h] = rr
+		}
+	}
+	return rows.Err()
 }
 
 func manifestKey(releaseID string) string { return "manifests/" + releaseID + ".json" }

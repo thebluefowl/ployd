@@ -31,6 +31,9 @@ type Server struct {
 	// command when set; empty lets Railpack choose (with its cache mounts).
 	InstallCommand string `json:"installCommand,omitempty"`
 	BuildCommand   string `json:"buildCommand,omitempty"`
+	// Builder is how the image is built: BuilderRailpack or
+	// BuilderNextStandalone.
+	Builder string `json:"builder,omitempty"`
 }
 
 // DefaultPort is a server's port when nothing names one.
@@ -41,6 +44,9 @@ type ServerDefaults struct {
 	Port                 int
 	HealthPath           string
 	ShutdownGraceSeconds int64
+	// Start is the start command when ployd.toml names none ("" keeps
+	// the one Railpack finds).
+	Start string
 }
 
 // ServerFramework is one kind of Node.js server app. Detection walks
@@ -56,7 +62,16 @@ type ServerFramework struct {
 	Defaults ServerDefaults
 	// Flavor names what was detected, for the log.
 	Flavor func(pkg packageJSON) string
+	// Health returns a detected readiness path ("" for none).
+	Health func(pkg packageJSON) string
+	// Build returns the build command when the package has no build
+	// script ("" for none).
+	Build func(pkg packageJSON) string
 }
+
+// NestHealthPath is the readiness path of a NestJS app using
+// @nestjs/terminus (its documented HealthController route).
+const NestHealthPath = "/health"
 
 // serverDeps are the HTTP server libraries that make a package with a
 // start script a generic Node server.
@@ -65,8 +80,17 @@ var serverDeps = []string{"express", "fastify", "koa", "hono", "@hapi/hapi", "re
 var serverFrameworks = []ServerFramework{
 	{Name: "nextjs", First: true, Detect: func(p packageJSON) bool { return p.has("next") },
 		Defaults: ServerDefaults{Port: DefaultPort, ShutdownGraceSeconds: 90}},
+	// NestJS: `nest build` (the build script) and `node dist/main`, with
+	// @nestjs/terminus's conventional /health as the readiness path when
+	// the app depends on it (WP-15).
 	{Name: "nestjs", First: true, Detect: func(p packageJSON) bool { return p.has("@nestjs/core") },
-		Defaults: ServerDefaults{Port: DefaultPort, ShutdownGraceSeconds: 30}},
+		Defaults: ServerDefaults{Port: DefaultPort, ShutdownGraceSeconds: 30, Start: "node dist/main"},
+		Health: func(p packageJSON) string {
+			if p.has("@nestjs/terminus") {
+				return NestHealthPath
+			}
+			return ""
+		}},
 	{Name: "node", Detect: func(p packageJSON) bool {
 		if p.Scripts["start"] == "" {
 			return false
@@ -104,8 +128,11 @@ type tomlServer struct {
 }
 
 func resolveServer(sf ServerFramework, t tomlServer, pkg packageJSON) (*Server, error) {
-	s := &Server{Start: strings.TrimSpace(t.Start), Port: sf.Defaults.Port, HealthPath: sf.Defaults.HealthPath,
-		ShutdownGraceSeconds: sf.Defaults.ShutdownGraceSeconds}
+	s := &Server{Start: firstNonEmpty(strings.TrimSpace(t.Start), sf.Defaults.Start), Port: sf.Defaults.Port,
+		HealthPath: sf.Defaults.HealthPath, ShutdownGraceSeconds: sf.Defaults.ShutdownGraceSeconds}
+	if sf.Health != nil && s.HealthPath == "" {
+		s.HealthPath = sf.Health(pkg)
+	}
 	if sf.Flavor != nil {
 		s.Flavor = sf.Flavor(pkg)
 	} else {

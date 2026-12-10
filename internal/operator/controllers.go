@@ -237,9 +237,15 @@ func setupControllers(mgr ctrl.Manager, store *Store, p *Projector, cfg Config) 
 		envB = envB.Owns(unstructuredOf(HTTPRouteGVK))
 		cfgB = cfgB.Owns(unstructuredOf(GatewayGVK)).Owns(unstructuredOf(CertificateGVK)).Owns(unstructuredOf(HTTPRouteGVK))
 	}
+	nodeServer := cfg.Workloads.NodeServer
+	if nodeServer.EdgeService == "" {
+		// Static mounts (Next.js assets) go to the same edge as SPAs.
+		nodeServer.EdgeNamespace, nodeServer.EdgeService, nodeServer.EdgePort =
+			cfg.Gateway.Namespace, cfg.Gateway.EdgeService, cfg.Gateway.EdgePort
+	}
 	drivers, err := workload.NewRegistry(
 		workload.SPA{EdgeNamespace: cfg.Gateway.Namespace, EdgeService: cfg.Gateway.EdgeService, EdgePort: cfg.Gateway.EdgePort},
-		cfg.Workloads.NodeServer,
+		nodeServer,
 	)
 	if err != nil {
 		return err

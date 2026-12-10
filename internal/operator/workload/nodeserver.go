@@ -36,6 +36,12 @@ type NodeServer struct {
 	// CrashLoopRestarts is how many restarts of a new pod in CrashLoopBackOff
 	// fail the rollout at once, before the progress deadline (default 3).
 	CrashLoopRestarts int32
+	// EdgeNamespace, EdgeService and EdgePort name the ployd-edge Service
+	// that serves a release's static mounts (WP-15, static.go); empty
+	// sends everything to the pods.
+	EdgeNamespace string
+	EdgeService   string
+	EdgePort      int64
 }
 
 // Annotations and names the driver writes.
@@ -93,7 +99,7 @@ func (d NodeServer) Render(in Input) ([]client.Object, error) {
 	if hpa {
 		objs = append(objs, d.hpa(in))
 	}
-	return objs, nil
+	return d.withStatic(in, ns, objs), nil
 }
 
 func (d NodeServer) deployment(in Input, ns *v1alpha1.NodeServerWorkload, port int32, hpa bool) *appsv1.Deployment {

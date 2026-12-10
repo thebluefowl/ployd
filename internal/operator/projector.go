@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -253,6 +254,11 @@ func nodeServerSpec(prj ProjectRow, rel ReleaseRow) *v1alpha1.NodeServerWorkload
 	grace := GraceDefault
 	fw, _ := str(cfg, "build", "framework")
 	if fw == "" {
+		// resolved_config is ployd-build's plan, whose framework is at the
+		// top (WP-15).
+		fw, _ = str(cfg, "framework")
+	}
+	if fw == "" {
 		fw = deref(prj.Framework)
 	}
 	if fw == "nextjs" {
@@ -263,13 +269,45 @@ func nodeServerSpec(prj ProjectRow, rel ReleaseRow) *v1alpha1.NodeServerWorkload
 			grace = int64(d / time.Second)
 		}
 	}
+	if g, ok := number(cfg, "server", "shutdownGraceSeconds"); ok && g > 0 {
+		grace = g // the plan's resolved [server] shutdown_grace
+	}
 	ns.TerminationGracePeriodSeconds = &grace
 	if s, ok := str(cfg, "server", "route_timeout"); ok {
 		if d, err := time.ParseDuration(s); err == nil && d > 0 {
 			ns.RouteTimeoutSeconds = int32(min(d/time.Second, 1<<30))
 		}
 	}
+	// WP-15: the route timeout ployd-build resolved (ployd.toml, else the
+	// largest maxDuration) and the static assets ployd-edge serves.
+	if t := deref(rel.RouteTimeoutSeconds); t > 0 {
+		ns.RouteTimeoutSeconds = t
+	}
+	ns.StaticMounts = staticMounts(rel)
 	return ns
+}
+
+// StaticPrefix is the path prefix of Next.js's build assets.
+const StaticPrefix = "/_next/static/"
+
+// staticMounts are the paths ployd-edge serves for a node-server release
+// from its static manifest: /_next/static/ and each public/ file the
+// build listed (resolved_config "staticPaths"), all from one manifest.
+func staticMounts(rel ReleaseRow) []v1alpha1.StaticMount {
+	key := deref(rel.StaticManifestKey)
+	if key == "" {
+		return nil
+	}
+	out := []v1alpha1.StaticMount{{PathPrefix: StaticPrefix, ManifestKey: key}}
+	if ps, ok := rel.ResolvedConfig["staticPaths"].([]any); ok {
+		for _, v := range ps {
+			if p, ok := v.(string); ok && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, StaticPrefix) &&
+				!strings.HasSuffix(p, "/") && len(out) < 64 {
+				out = append(out, v1alpha1.StaticMount{PathPrefix: p, ManifestKey: key})
+			}
+		}
+	}
+	return out
 }
 
 func lookup(m map[string]any, path ...string) (any, bool) {
