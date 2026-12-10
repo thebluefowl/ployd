@@ -161,6 +161,26 @@ export interface paths {
         patch: operations["updateInstallSettings"];
         trace?: never;
     };
+    "/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every user of the install, with their teams (platform admin area)
+         * @description `platformAdmin` is read from PloydConfig spec.platformAdmins (read-only; no API writes it). Team membership is changed with setMember and removeMember.
+         */
+        get: operations["listUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/teams": {
         parameters: {
             query?: never;
@@ -196,6 +216,29 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["updateTeam"];
+        trace?: never;
+    };
+    "/teams/{team}/quota": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the team's quota overrides (platform admin area)
+         * @description Replaces the team's overrides; a field left out falls back to the install default (InstallSettings.teamQuota). The operator applies the result to the team namespace as a ResourceQuota and a LimitRange.
+         */
+        put: operations["setTeamQuota"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/teams/{team}/members": {
@@ -1176,6 +1219,8 @@ export interface components {
              */
             previewWhenFull: "sleep_lru" | "queue";
             signIn: components["schemas"]["SignInRules"];
+            teamQuota?: components["schemas"]["TeamQuota"];
+            retention?: components["schemas"]["Retention"];
             readonly githubApp?: {
                 slug?: string;
                 /** Format: uri */
@@ -1191,6 +1236,50 @@ export interface components {
             /** @enum {string} */
             previewWhenFull?: "sleep_lru" | "queue";
             signIn?: components["schemas"]["SignInRules"];
+            teamQuota?: components["schemas"]["TeamQuota"];
+            retention?: components["schemas"]["Retention"];
+        };
+        /** @description Limits of one team namespace. In InstallSettings it is the default of every team (from the chart's ployd.teamQuota); on a Team it holds that team's overrides. Quantities use Kubernetes notation ("4", "500m", "8Gi"). cpu, memory, storage and pods become the namespace's ResourceQuota (requests.cpu, requests.memory and limits.memory, requests.storage, pods); the default* fields its LimitRange. */
+        TeamQuota: {
+            /** @example 8 */
+            cpu?: string;
+            /** @example 16Gi */
+            memory?: string;
+            /** @example 50Gi */
+            storage?: string;
+            pods?: number;
+            /** @description Pod ceiling of one environment. */
+            maxReplicas?: number;
+            /** @example 100m */
+            defaultCpuRequest?: string;
+            /** @example 256Mi */
+            defaultMemoryRequest?: string;
+            /** @example 512Mi */
+            defaultMemoryLimit?: string;
+        };
+        /** @description How long history is kept, in days. */
+        Retention: {
+            logsDays?: number;
+            metricsDays?: number;
+            buildHistoryDays?: number;
+            jobRunsDays?: number;
+        };
+        AdminUser: {
+            user: components["schemas"]["User"];
+            /** @description From PloydConfig spec.platformAdmins. */
+            readonly platformAdmin: boolean;
+            teams: {
+                team: components["schemas"]["Team"];
+                roleId: string;
+                roleName: string;
+                projectIds: string[];
+            }[];
+            /** Format: date-time */
+            createdAt?: string;
+        };
+        AdminUserList: {
+            items: components["schemas"]["AdminUser"][];
+            nextCursor?: string;
         };
         /** @description Who may sign in. An account matching none is refused. */
         SignInRules: {
@@ -1204,6 +1293,7 @@ export interface components {
             name: string;
             /** @description ployd-t-<slug> */
             readonly namespace: string;
+            quota?: components["schemas"]["TeamQuota"];
             /** Format: date-time */
             createdAt?: string;
         };
@@ -1911,6 +2001,31 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    listUsers: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `nextCursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserList"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
     listTeams: {
         parameters: {
             query?: {
@@ -2034,6 +2149,36 @@ export interface operations {
                     "application/json": components["schemas"]["Team"];
                 };
             };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setTeamQuota: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamQuota"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };

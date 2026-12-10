@@ -247,6 +247,8 @@ func probe(t *testing.T, ns, name string, targets []string) map[string]string {
 				"command": []any{"sh", "-c", cmd}}},
 		},
 	}
+	// Team namespaces enforce PodSecurity "restricted" (WP-18).
+	restrictPod(pod["spec"].(map[string]any))
 	b, _ := json.Marshal(pod)
 	f := filepath.Join(t.TempDir(), name+".json")
 	if err := os.WriteFile(f, b, 0o600); err != nil {

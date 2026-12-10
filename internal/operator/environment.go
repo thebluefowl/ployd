@@ -383,6 +383,13 @@ func (r *EnvironmentReconciler) input(ctx context.Context, env *v1alpha1.Environ
 		if hi <= 0 {
 			hi = 4
 		}
+		// The install's default team quota (PloydConfig spec.teamQuota,
+		// WP-18), then the team's own.
+		if q, err := r.installTeamQuota(ctx, &cfg); err != nil {
+			return workload.Input{}, err
+		} else if q != nil && q.MaxReplicas > 0 {
+			hi = q.MaxReplicas
+		}
 		if prj.MaxReplicas != nil && *prj.MaxReplicas > 0 {
 			hi = *prj.MaxReplicas
 		}
@@ -582,4 +589,20 @@ func (r *EnvironmentReconciler) live(ctx context.Context, env *v1alpha1.Environm
 		l.Pods = append(l.Pods, &pods.Items[i])
 	}
 	return l, nil
+}
+
+// installTeamQuota is PloydConfig spec.teamQuota; cfg is the copy input
+// already read (only when the Gateway is enabled), else it is read here.
+func (r *EnvironmentReconciler) installTeamQuota(ctx context.Context, cfg *v1alpha1.PloydConfig) (*v1alpha1.TeamQuotaSpec, error) {
+	if cfg.Name != "" {
+		return cfg.Spec.TeamQuota, nil
+	}
+	var c v1alpha1.PloydConfig
+	if err := r.Client.Get(ctx, types.NamespacedName{Name: PloydConfigName}, &c); err != nil {
+		if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return c.Spec.TeamQuota, nil
 }

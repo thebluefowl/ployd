@@ -38,10 +38,14 @@ rules:
   - apiGroups: ["ployd.dev"]
     resources: ["projects/finalizers", "environments/finalizers", "ploydconfigs/finalizers"]
     verbs: ["update"]
-  # Team namespaces ployd-t-<team-slug> (created, never deleted).
+  # Team namespaces ployd-t-<team-slug> (WP-18: watched, and deleted with
+  # their team) and their ResourceQuota and LimitRange.
   - apiGroups: [""]
     resources: ["namespaces"]
-    verbs: ["get", "create", "patch"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["resourcequotas", "limitranges"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["create", "patch"]

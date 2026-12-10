@@ -121,7 +121,7 @@ func run(addr string) error {
 	go func() { _ = sweepSessions(ctx, store, log) }()
 	if runner != nil {
 		sched, err := jobs.New(jobs.Config{Store: store, Runner: runner, HistoryDays: cfg.JobHistoryDays,
-			ImportOnStart: true, Log: log.With("component", "jobs")})
+			HistoryDaysOf: apiserver.JobRunsRetentionDays(install), ImportOnStart: true, Log: log.With("component", "jobs")})
 		if err != nil {
 			return err
 		}

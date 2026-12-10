@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -37,13 +36,17 @@ type Projector struct {
 	Store  *Store
 	// Network, when set, is applied to every team namespace.
 	Network *workload.NetworkRules
+
+	teams teamMemo // what was last applied per team (teamns.go)
 }
 
-// Apply projects one outbox kind ("project", "environment", "release",
-// "job").
+// Apply projects one outbox kind ("team", "project", "environment",
+// "release", "job").
 // An unknown kind is an error the caller logs and drops.
 func (p *Projector) Apply(ctx context.Context, kind, id string) error {
 	switch kind {
+	case "team":
+		return p.ApplyTeam(ctx, id)
 	case "project":
 		return p.ApplyProject(ctx, id)
 	case "environment":
@@ -89,20 +92,11 @@ func (p *Projector) applyProject(ctx context.Context, row ProjectRow) (*v1alpha1
 	return want, p.apply(ctx, want, nil)
 }
 
-// ensureNamespace creates the team's namespace, ployd-t-<team-slug>.
+// ensureNamespace makes sure the team's namespace, ployd-t-<team-slug>,
+// exists with its quota, PodSecurity labels and NetworkPolicies
+// (teamns.go) before the project's CRs go into it.
 func (p *Projector) ensureNamespace(ctx context.Context, row ProjectRow) error {
-	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: row.Namespace, Labels: labels(row.TeamID, "", "", "")}}
-	if err := p.apply(ctx, ns, nil); err != nil || p.Network == nil {
-		return err
-	}
-	// Default deny, then the Gateway, ployd-system, DNS, the team's own
-	// pods and the internet (WP-13, main.md "Security and isolation").
-	for _, np := range p.Network.NetworkPolicies(row.Namespace, row.TeamID) {
-		if err := p.apply(ctx, np, nil); err != nil {
-			return err
-		}
-	}
-	return nil
+	return p.ensureTeam(ctx, row.TeamID)
 }
 
 // ApplyEnvironment projects an environment (and its project).
