@@ -36,9 +36,25 @@ const (
 	permBreakGlass    = "break-glass"
 )
 
-// notYet lists Phase 1 operations another work package implements; they
-// answer 501 until it lands.
-var notYet = map[string]string{}
+// releasePhase is the highest roadmap phase this release serves.
+const releasePhase = 2
+
+// notYet lists operations of a served phase that a work package has not
+// implemented yet; they answer 501 until it lands. Each package deletes
+// its own entries.
+var notYet = map[string]string{
+	// WP-12 previews, cap and promote
+	"approveBuild": "WP-12", "deleteEnvironment": "WP-12", "wakeEnvironment": "WP-12",
+	"createShareLink": "WP-12", "promoteRelease": "WP-12",
+	// WP-17 custom domains
+	"listDomains": "WP-17", "createDomain": "WP-17", "getDomain": "WP-17",
+	"deleteDomain": "WP-17", "verifyDomain": "WP-17",
+	// WP-18 teams, roles, OIDC, tokens, break-glass
+	"createTeam": "WP-18", "updateTeam": "WP-18", "deleteTeam": "WP-18",
+	"setMember": "WP-18", "removeMember": "WP-18",
+	"createRole": "WP-18", "updateRole": "WP-18", "deleteRole": "WP-18",
+	"revealEnvVar": "WP-18", "listTokens": "WP-18", "createToken": "WP-18", "deleteToken": "WP-18",
+}
 
 func loadOps() (map[string]opInfo, error) {
 	spec, err := apiv1.GetSpec()
@@ -147,7 +163,7 @@ func targetFrom(r *http.Request) *Target {
 // guard enforces the operation's phase and x-ployd-permission.
 func (s *Server) guard(op opInfo, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if op.Phase > 1 {
+		if op.Phase > releasePhase {
 			writeError(w, http.StatusNotImplemented, "not_implemented",
 				fmt.Sprintf("%s is a Phase %d operation, not available in this release", op.ID, op.Phase))
 			return

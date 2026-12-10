@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
+	"github.com/thebluefowl/ployd/internal/apiserver"
 	"github.com/thebluefowl/ployd/internal/db"
 	fakegh "github.com/thebluefowl/ployd/internal/fakes/github"
 )
@@ -521,15 +522,6 @@ func TestGuard(t *testing.T) {
 	if code, _ := e.bearer("pld_nope").do("GET", "/me", nil, nil); code != http.StatusUnauthorized {
 		t.Fatalf("unknown token: %d", code)
 	}
-	// Phase 2+ operations are 501 with the error body.
-	for _, c := range []struct{ method, path string }{
-		{"POST", "/teams"}, {"GET", "/tokens"}, {"POST", "/releases/" + "rel_x/promote"},
-	} {
-		code, b := alice.do(c.method, c.path, map[string]any{}, nil)
-		if code != http.StatusNotImplemented || errCode(b) != "not_implemented" {
-			t.Fatalf("%s %s: %d %s", c.method, c.path, code, b)
-		}
-	}
 	// A member of another team does not see the project.
 	other, err := e.store.Teams.Create(e.ctx, db.Team{Slug: "other", Name: "Other"})
 	if err != nil {
@@ -657,7 +649,8 @@ func TestBootstrapToken(t *testing.T) {
 	}
 }
 
-// Every Phase 2+ operation answers 501 with the standard error body.
+// Every operation not served yet (a later phase, or listed in notYet)
+// answers 501 with the standard error body.
 func TestEveryLaterPhaseOperationIs501(t *testing.T) {
 	e := newEnv(t)
 	spec, err := apiv1.GetSpec()
@@ -668,7 +661,9 @@ func TestEveryLaterPhaseOperationIs501(t *testing.T) {
 	n := 0
 	for path, item := range spec.Paths.Map() {
 		for method, op := range item.Operations() {
-			if ph, ok := op.Extensions["x-ployd-phase"].(float64); !ok || ph < 2 {
+			ph, _ := op.Extensions["x-ployd-phase"].(float64)
+			id := strings.ToLower(op.OperationID[:1]) + op.OperationID[1:]
+			if _, pending := apiserver.NotYet[id]; !pending && int(ph) <= apiserver.ReleasePhase {
 				continue
 			}
 			p := path
@@ -683,7 +678,7 @@ func TestEveryLaterPhaseOperationIs501(t *testing.T) {
 			n++
 		}
 	}
-	if n < 20 {
-		t.Fatalf("only %d later-phase operations found", n)
+	if n != len(apiserver.NotYet) {
+		t.Fatalf("%d operations answered 501, notYet lists %d", n, len(apiserver.NotYet))
 	}
 }
