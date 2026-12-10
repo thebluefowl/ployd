@@ -57,6 +57,14 @@ rules:
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["get", "list"]
+  # WP-30: the pre-deploy command runs as a Job in the team namespace; its
+  # output is read from the pod's log.
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
   - apiGroups: ["autoscaling"]
     resources: ["horizontalpodautoscalers"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
@@ -166,6 +174,7 @@ spec:
             - --min-replicas={{ .Values.workloads.minReplicas }}
             - --max-replicas={{ .Values.workloads.maxReplicas }}
             - --rollout-timeout={{ .Values.workloads.rolloutTimeout }}
+            - --pre-deploy-timeout={{ .Values.workloads.preDeployTimeout }}
             - --network-policies={{ .Values.workloads.networkPolicies.enabled }}
             - --ingress-namespaces={{ join "," (prepend .Values.workloads.networkPolicies.ingressNamespaces .Release.Namespace) }}
             {{- with .Values.workloads.networkPolicies.blockedCIDRs }}
@@ -177,6 +186,7 @@ spec:
                 fieldRef:
                   fieldPath: metadata.namespace
             {{- include "ployd.env.database" . | nindent 12 }}
+            {{- include "ployd.env.s3" . | nindent 12 }}
           ports:
             - name: metrics
               containerPort: {{ .Values.operator.metricsPort }}
