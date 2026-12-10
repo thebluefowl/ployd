@@ -6,10 +6,8 @@
 package e2e
 
 import (
-	"crypto/rand"
 	"fmt"
 	"io"
-	"math/big"
 	"net/http"
 	"os"
 	"regexp"
@@ -24,9 +22,10 @@ import (
 // WP-14: ployd-edge is the wake proxy of server-app previews.
 //
 // TestPreviewWakesOnFirstRequest deploys the Express fixture to
-// production, then adds a SLEEPING preview environment running the same
-// image straight in Postgres (preview creation from pull requests is
-// WP-12's; the wave-7 integration rewires this to it) and checks that:
+// production, opens a pull request through the fake GitHub so WP-12's
+// preview flow builds and deploys its preview, lets the preview sleep
+// after one idle minute (previewIdleMinutes 1, ployd-api's sweep) and
+// checks that:
 //   - the preview's HTTPRoute goes to ployd-edge, not to the app Service,
 //     and it has no pods;
 //   - 100 concurrent first requests are held by the edge, which sends
@@ -44,7 +43,7 @@ func TestPreviewWakesOnFirstRequest(t *testing.T) {
 	p := ensureProject(t, api, gh, team, serverRepo, serverSlug)
 	domain := env("PLOYD_E2E_MAIN_DOMAIN", "ployd.test")
 	prodHost := serverSlug + "." + domain
-	prevHost := serverSlug + "-pr-1." + domain
+	var prevHost string // the preview's, from the API once it exists
 	ns := teamNamespace(t, team)
 	var lastBuild string
 	t.Cleanup(func() {
@@ -74,35 +73,45 @@ func TestPreviewWakesOnFirstRequest(t *testing.T) {
 	}
 	baseline := time.Since(t0)
 
-	var prodEnv, prodRel string
-	waitFor(t, serveTimeout, "the production release in Postgres", func() error {
-		row := psql(t, fmt.Sprintf(`SELECT id || '|' || coalesce(current_release_id, '') FROM environments
-			WHERE project_id = '%s' AND kind = 'production'`, p.ID))
-		prodEnv, prodRel, _ = strings.Cut(row, "|")
-		if prodRel == "" {
-			return fmt.Errorf("no current release yet (%q)", row)
-		}
-		return nil
-	})
-
 	edgeMetrics := portForward(t, namespace, "deploy/ployd-edge", 9091)
 	routesBefore := metric(t, edgeMetrics, "ployd_edge_routes")
 
-	// The preview: a sleeping environment running the production image,
-	// public (protection is WP-12's to exercise). One transaction, with
-	// outbox rows so the operator projects it.
-	envID, relID := newID("env"), newID("rel")
-	psql(t, fmt.Sprintf(`BEGIN;
-UPDATE projects SET protect_previews = false WHERE id = '%[1]s';
-INSERT INTO environments (id, project_id, kind, ref_pr, hostname, state, asleep)
-  VALUES ('%[2]s', '%[1]s', 'preview', 1, '%[3]s', 'sleeping', true);
-CREATE TEMP TABLE wake_rel AS SELECT * FROM releases WHERE id = '%[4]s';
-UPDATE wake_rel SET id = '%[5]s', environment_id = '%[2]s';
-INSERT INTO releases SELECT * FROM wake_rel;
-UPDATE environments SET current_release_id = '%[5]s' WHERE id = '%[2]s';
-INSERT INTO outbox (kind, object_id) VALUES ('release', '%[5]s'), ('environment', '%[2]s');
-COMMIT;`, p.ID, envID, prevHost, prodRel, relID))
-	t.Logf("preview %s (%s) from production %s release %s", envID, prevHost, prodEnv, prodRel)
+	// The preview: pull request 1, public (protection is exercised by the
+	// previews e2e), put to sleep by the idle sweep after one minute.
+	setPreviewInstall(t, api, 10, "sleep_lru")
+	api.must(t, http.StatusOK, http.MethodPatch, "/api/v1/install", map[string]any{"previewIdleMinutes": 1}, nil)
+	setProjectPreview(t, api, p.ID, false)
+	const pr = 1
+	branch := "pr-" + strconv.Itoa(pr)
+	prSHA := fakePR(t, gh, map[string]any{"repo": serverRepo, "number": pr, "action": "opened", "headRef": branch})
+	waitFor(t, buildTimeout, "PR "+branch+"'s build to succeed", func() error {
+		for _, b := range prBuilds(t, api, p.ID, branch) {
+			if b.CommitSHA != prSHA {
+				continue
+			}
+			lastBuild = b.ID
+			switch b.Status {
+			case "succeeded", "skipped":
+				return nil
+			case "failed", "cancelled":
+				t.Fatalf("PR build %s ended %s\n%s", b.ID, b.Status, api.buildLog(b.ID))
+			}
+		}
+		return fmt.Errorf("not built yet")
+	})
+	var envID string
+	waitFor(t, 2*serveTimeout, "the preview to be deployed and then put to sleep when idle", func() error {
+		e, ok := previewOf(listEnvs(t, api, p.ID), pr)
+		if !ok {
+			return fmt.Errorf("PR %d has no preview environment yet", pr)
+		}
+		envID, prevHost = e.ID, e.Hostname
+		if e.State != "sleeping" {
+			return fmt.Errorf("preview %s is %q", e.ID, e.State)
+		}
+		return nil
+	})
+	t.Logf("preview %s (%s) of PR %d is asleep", envID, prevHost, pr)
 
 	crName := strings.Replace(envID, "_", "-", 1)
 	waitFor(t, serveTimeout, "the preview to be projected asleep", func() error {
@@ -154,6 +163,7 @@ COMMIT;`, p.ID, envID, prevHost, prodRel, relID))
 		t.Fatalf("checking the route woke the preview: %s", p)
 	}
 	wakesBefore := metric(t, edgeMetrics, "ployd_edge_wakes_total")
+	wokenBefore := wokenEvents(t, envID)
 
 	// 100 concurrent first requests.
 	slow := *edgeClient(t)
@@ -200,16 +210,27 @@ COMMIT;`, p.ID, envID, prevHost, prodRel, relID))
 	if n := metric(t, edgeMetrics, "ployd_edge_wakes_total") - wakesBefore; n != 1 {
 		t.Fatalf("the edge sent %v Wakes for 100 concurrent first requests, want 1", n)
 	}
-	waitFor(t, probeTimeout, "one preview.woken event", func() error {
-		n := psql(t, fmt.Sprintf(`SELECT count(*) FROM events WHERE type = 'preview.woken' AND environment_id = '%s'`, envID))
-		if n != "1" {
-			return fmt.Errorf("%s preview.woken events", n)
+	waitFor(t, probeTimeout, "one more preview.woken event", func() error {
+		n := wokenEvents(t, envID)
+		if n != wokenBefore+1 {
+			return fmt.Errorf("%d preview.woken events, want %d", n, wokenBefore+1)
 		}
 		return nil
 	})
 	if p := pods(); strings.Count(p, "pod/") != 1 {
 		t.Fatalf("awake preview pods: %q (want one)", p)
 	}
+}
+
+// wokenEvents counts the preview.woken events of an environment.
+func wokenEvents(t *testing.T, envID string) int {
+	t.Helper()
+	out := psql(t, fmt.Sprintf(`SELECT count(*) FROM events WHERE type = 'preview.woken' AND environment_id = '%s'`, envID))
+	n, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil {
+		t.Fatalf("preview.woken count %q: %v", out, err)
+	}
+	return n
 }
 
 // metric reads one unlabelled sample from ployd-edge's /metrics.
@@ -230,18 +251,4 @@ func metric(t *testing.T, fw *forward, name string) float64 {
 		t.Fatal(err)
 	}
 	return v
-}
-
-// newID is a Ployd id with prefix: 26 lowercase base-36 characters.
-func newID(prefix string) string {
-	const alphabet = "0123456789abcdefghijklmnopqrstuvwxyz"
-	var b strings.Builder
-	for range 26 {
-		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(alphabet))))
-		if err != nil {
-			panic(err)
-		}
-		b.WriteByte(alphabet[n.Int64()])
-	}
-	return prefix + "_" + b.String()
 }

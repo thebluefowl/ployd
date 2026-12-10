@@ -374,7 +374,7 @@ jobs:
     # first request (under 5 s added) and 100 concurrent first requests
     # send exactly one Wake. Its own job: a server build would not fit the
     # main suite.
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
     steps:
@@ -400,10 +400,10 @@ jobs:
         timeout-minutes: 25
         run: make kind-load
       - name: e2e wake proxy
-        timeout-minutes: 20
+        timeout-minutes: 32
         run: |
           PLOYD_E2E_WAKE=1 PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
-            go test -tags e2e -count=1 -timeout 18m -v -run TestPreviewWakesOnFirstRequest ./test/e2e/...
+            go test -tags e2e -count=1 -timeout 30m -v -run TestPreviewWakesOnFirstRequest ./test/e2e/...
       - name: Cluster state on failure
         if: failure()
         run: |
