@@ -16,6 +16,8 @@ const STATUS_TONE: Record<string, string> = {
   sleeping: "muted",
   waking: "info",
   deleted: "muted",
+  timed_out: "bad",
+  skipped_overlap: "warn",
 };
 
 export function StatusPill({ status }: { status: string }) {

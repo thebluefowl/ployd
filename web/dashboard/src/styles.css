@@ -82,6 +82,7 @@ fieldset.card.plain { margin: 0; padding: 0; min-width: 0; }
 .btn-danger:hover { background: #a92020; }
 .btn-danger-ghost { color: var(--bad); }
 .btn-ghost { border-color: transparent; background: transparent; }
+.btn-link { border: none; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
 .btn-block { width: 100%; justify-content: center; height: 34px; }
 
 input, select, textarea { font: inherit; color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--radius); background: #fff; padding: 4px 8px; min-height: 28px; }

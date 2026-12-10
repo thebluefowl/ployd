@@ -15,6 +15,8 @@ type Release = Schemas["Release"];
 type EnvVar = Schemas["EnvVar"];
 type LogLine = Schemas["LogLine"];
 type Me = Schemas["Me"];
+type Job = Schemas["Job"];
+type JobRun = Schemas["JobRun"];
 type GithubRepository = Schemas["GithubRepository"];
 
 type Permission = Schemas["PermissionName"];
@@ -114,6 +116,8 @@ export class MockStore {
   logs = new Map<string, LogLine[]>();
   releases = new Map<string, Release>();
   envVars = new Map<string, EnvVar & { value: string; projectId: string }>();
+  jobs = new Map<string, Job>();
+  jobRuns = new Map<string, JobRun>();
   private listeners = new Map<string, Set<Listener>>();
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private settled = new Map<string, Promise<void>>();
@@ -135,6 +139,8 @@ export class MockStore {
     this.logs.clear();
     this.releases.clear();
     this.envVars.clear();
+    this.jobs.clear();
+    this.jobRuns.clear();
     this.seed();
   }
 
@@ -194,6 +200,129 @@ export class MockStore {
     this.addEnvVar(p.id, { key: "VITE_API_URL", value: "https://api.acme.com", kind: "build", scope: "production" });
     this.addEnvVar(p.id, { key: "SENTRY_DSN", value: "https://key@sentry.acme.com/4", kind: "runtime", scope: "production" });
     this.addEnvVar(p.id, { key: "PUBLIC_FEATURE_FLAGS", value: "roles,audit", kind: "runtime_public", scope: "preview" });
+
+    // HTTP jobs: two from ployd.toml (one with history), one from the dashboard.
+    const refresh = this.insertJob(p.id, { name: "refresh", type: "http", schedule: "*/30 * * * *", path: "/api/cron/refresh" }, true);
+    this.insertJob(p.id, { name: "weekly-nudge", type: "http", schedule: "0 4 * * 5", path: "/api/cron/weekly-nudge" }, true);
+    this.insertJob(p.id, { name: "cleanup", type: "http", schedule: "0 3 * * *", timeZone: "Asia/Singapore", path: "/api/cron/cleanup" }, false);
+    const r0 = Date.parse("2026-12-08T09:00:00Z");
+    for (let i = 0; i < 3; i++) {
+      const started = new Date(r0 + i * 1_800_000).toISOString();
+      const ok = i !== 1;
+      this.insertRun(refresh, {
+        status: ok ? "succeeded" : "failed",
+        trigger: "schedule",
+        startedAt: started,
+        finishedAt: new Date(Date.parse(started) + 1_200).toISOString(),
+        durationMs: 1_200,
+        httpStatus: ok ? 200 : 500,
+        responseBytes: ok ? 15 : 21,
+        responseExcerpt: ok ? '{"refreshed":7}' : "Internal Server Error",
+        error: ok ? undefined : "the app answered 500",
+        attempts: ok ? 1 : 2,
+      });
+    }
+    this.insertRun(refresh, { status: "skipped_overlap", trigger: "schedule", startedAt: new Date(r0 + 5_400_000).toISOString(), finishedAt: new Date(r0 + 5_400_000).toISOString(), durationMs: 0, error: "the previous run was still going", attempts: 0 });
+  }
+
+  // ---------------------------------------------------------------- jobs
+
+  private insertJob(projectId: string, c: Schemas["JobCreate"], inRepo: boolean): Job {
+    const j: Job = {
+      id: newId("job"),
+      projectId,
+      name: c.name,
+      type: c.type,
+      schedule: c.schedule,
+      timeZone: c.timeZone ?? "UTC",
+      path: c.path,
+      method: c.method ?? "GET",
+      timeoutSeconds: c.timeoutSeconds ?? 60,
+      retries: c.retries ?? (inRepo ? 1 : 0),
+      enabled: true,
+      definedInRepo: inRepo,
+      nextRunAt: c.schedule ? new Date(Date.now() + 600_000).toISOString() : undefined,
+    };
+    this.jobs.set(j.id, j);
+    return j;
+  }
+
+  private insertRun(j: Job, r: Omit<JobRun, "id" | "jobId">): JobRun {
+    const run: JobRun = { id: newId("run"), jobId: j.id, ...r };
+    this.jobRuns.set(run.id, run);
+    return run;
+  }
+
+  private withLastRun(j: Job): Job {
+    const last = this.listJobRuns(j.id)[0];
+    return last ? { ...j, lastRun: last } : { ...j, lastRun: undefined };
+  }
+
+  listJobs(projectId: string): { items: Job[] } {
+    this.project(projectId);
+    const items = [...this.jobs.values()].filter((j) => j.projectId === projectId).sort((a, b) => a.name.localeCompare(b.name));
+    return { items: items.map((j) => this.withLastRun(j)) };
+  }
+
+  job(id: string): Job {
+    const j = this.jobs.get(id);
+    if (!j) throw new MockError(404, "not_found", "No such job");
+    return this.withLastRun(j);
+  }
+
+  createJob(projectId: string, c: Schemas["JobCreate"]): Job {
+    this.project(projectId);
+    if (c.type === "command") throw new MockError(501, "not_implemented", "command jobs are not available in this release");
+    if (!/^[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?$/.test(c.name ?? "")) throw new MockError(400, "bad_request", "name must be lowercase letters, digits and dashes");
+    if (!c.path?.startsWith("/")) throw new MockError(400, "bad_request", "path is required and must start with /");
+    if (c.schedule && c.schedule.trim().split(/\s+/).length !== 5 && !c.schedule.startsWith("@")) throw new MockError(400, "bad_request", `schedule "${c.schedule}" is not a five-field cron`);
+    if ([...this.jobs.values()].some((j) => j.projectId === projectId && j.name === c.name)) throw new MockError(409, "conflict", `a job named ${c.name} already exists`);
+    return this.insertJob(projectId, c, false);
+  }
+
+  updateJob(id: string, u: Schemas["JobUpdate"]): Job {
+    const j = this.job(id);
+    const editsDefinition = Object.keys(u).some((k) => k !== "enabled");
+    if (j.definedInRepo && editsDefinition) throw new MockError(409, "defined_in_repo", "this job is defined in ployd.toml: change it there (only enabled can be set here)");
+    const next: Job = { ...j, ...u, lastRun: undefined };
+    next.nextRunAt = next.enabled && next.schedule ? new Date(Date.now() + 600_000).toISOString() : undefined;
+    this.jobs.set(id, next);
+    return this.withLastRun(next);
+  }
+
+  deleteJob(id: string): void {
+    const j = this.job(id);
+    if (j.definedInRepo) throw new MockError(409, "defined_in_repo", "this job is defined in ployd.toml: remove it there");
+    this.jobs.delete(id);
+    for (const r of [...this.jobRuns.values()]) if (r.jobId === id) this.jobRuns.delete(r.id);
+  }
+
+  listJobRuns(jobId: string): JobRun[] {
+    return [...this.jobRuns.values()].filter((r) => r.jobId === jobId).sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id));
+  }
+
+  jobRun(id: string): JobRun {
+    const r = this.jobRuns.get(id);
+    if (!r) throw new MockError(404, "not_found", "No such run");
+    return r;
+  }
+
+  /** Run now: a running run that succeeds a moment later (or is skipped while one is going). */
+  runJob(id: string): JobRun {
+    const j = this.job(id);
+    if (j.type !== "http") throw new MockError(501, "not_implemented", "command jobs are not available in this release");
+    const t = now();
+    if (this.listJobRuns(id).some((r) => r.status === "running")) {
+      return this.insertRun(j, { status: "skipped_overlap", trigger: "manual", triggeredBy: this.me.user.id, startedAt: t, finishedAt: t, durationMs: 0, error: "the previous run was still going", attempts: 0 });
+    }
+    const run = this.insertRun(j, { status: "running", trigger: "manual", triggeredBy: this.me.user.id, startedAt: t });
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      if (!this.jobRuns.has(run.id)) return;
+      this.jobRuns.set(run.id, { ...run, status: "succeeded", finishedAt: now(), durationMs: this.stepMs * 50, httpStatus: 200, responseBytes: 2, responseExcerpt: "ok", attempts: 1 });
+    }, this.stepMs * 50);
+    this.timers.add(timer);
+    return run;
   }
 
   // ------------------------------------------------------------ projects

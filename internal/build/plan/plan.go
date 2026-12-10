@@ -98,6 +98,9 @@ type Plan struct {
 	Server *Server `json:"server,omitempty"`
 	// Next is set for Next.js apps (WP-15).
 	Next *Next `json:"next,omitempty"`
+	// Jobs are ployd.toml's [[jobs]] (jobs.go), imported by ployd-api from
+	// the production release's resolved config.
+	Jobs []Job `json:"jobs,omitempty"`
 }
 
 // ErrNotImplemented is returned for builds Phase 1 cannot do yet.
@@ -149,6 +152,7 @@ type tomlFile struct {
 		Values map[string]string `toml:"values"`
 	} `toml:"headers"`
 	Server tomlServer `toml:"server"`
+	Jobs   []Job      `toml:"jobs"`
 }
 
 type packageJSON struct {
@@ -258,6 +262,9 @@ func Resolve(files Files, proj Project) (Plan, error) {
 
 	p.Sync, err = syncConfig(cfg)
 	if err != nil {
+		return Plan{}, err
+	}
+	if p.Jobs, err = resolveJobs(cfg.Jobs); err != nil {
 		return Plan{}, err
 	}
 	return p, nil

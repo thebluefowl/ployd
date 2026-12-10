@@ -2159,6 +2159,9 @@ components:
         exitCode: { type: integer, description: "Command jobs." }
         httpStatus: { type: integer, description: "HTTP jobs." }
         responseBytes: { type: integer, format: int64, description: "HTTP jobs." }
+        responseExcerpt: { type: string, description: "HTTP jobs: the first 4 KiB of the last response body." }
+        error: { type: string, description: "Why the run failed or was skipped (timeout, connection refused, the app's status, a run still going)." }
+        attempts: { type: integer, minimum: 0, description: "HTTP jobs: requests sent (1 plus the retries used)." }
     JobRunList:
       type: object
       required: [items]

@@ -1530,6 +1530,12 @@ export interface components {
              * @description HTTP jobs.
              */
             responseBytes?: number;
+            /** @description HTTP jobs: the first 4 KiB of the last response body. */
+            responseExcerpt?: string;
+            /** @description Why the run failed or was skipped (timeout, connection refused, the app's status, a run still going). */
+            error?: string;
+            /** @description HTTP jobs: requests sent (1 plus the retries used). */
+            attempts?: number;
         };
         JobRunList: {
             items: components["schemas"]["JobRun"][];
