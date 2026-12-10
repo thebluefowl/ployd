@@ -14,8 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/thebluefowl/ployd/internal/db"
 )
 
 // WP-18 d: team namespaces on kind (CI job e2e-teams).
@@ -44,9 +42,9 @@ func restrictPod(spec map[string]any) {
 	}
 }
 
-// ensureTeam creates the team through createTeam (WP-18 b) or, while
-// that answers 501, the way ployd-api writes a team: the row and a "team"
-// outbox row, straight into the dev Postgres.
+// ensureTeam creates the team through createTeam (WP-18 b): the team, its
+// default roles and the "team" outbox row the operator turns into the
+// namespace. On a cluster where an earlier run made it, it is looked up.
 func ensureTeam(t *testing.T, api *apiClient, slug string) string {
 	t.Helper()
 	var team struct {
@@ -56,25 +54,24 @@ func ensureTeam(t *testing.T, api *apiClient, slug string) string {
 	switch {
 	case err == nil && code == http.StatusCreated:
 		return team.ID
-	case err == nil && (code == http.StatusNotImplemented || code == http.StatusConflict):
+	case err == nil && code == http.StatusConflict:
 	default:
 		t.Fatalf("create team: %d %v %s", code, err, body)
 	}
-	id := db.NewID(db.PrefixTeam)
-	sql := fmt.Sprintf(`WITH t AS (INSERT INTO teams (id, slug, name, namespace) VALUES ('%s', '%s', 'E2E team B', 'ployd-t-%s')
-		ON CONFLICT (slug) DO NOTHING RETURNING id)
-		INSERT INTO outbox (kind, object_id) SELECT 'team', id FROM t;
-		SELECT id FROM teams WHERE slug = '%s';`, id, slug, slug, slug)
-	out, err := runE(time.Minute, "kubectl", "-n", namespace, "exec", "deploy/ployd-postgres", "-c", "postgres", "--",
-		"sh", "-c", `psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAq -v ON_ERROR_STOP=1 -c "$0"`, sql)
-	if err != nil {
-		t.Fatalf("insert team: %v %s", err, out)
+	var list struct {
+		Items []struct {
+			ID   string `json:"id"`
+			Slug string `json:"slug"`
+		} `json:"items"`
 	}
-	lines := strings.Fields(out)
-	if len(lines) == 0 || !strings.HasPrefix(lines[len(lines)-1], "team_") {
-		t.Fatalf("team id: %q", out)
+	api.must(t, http.StatusOK, http.MethodGet, "/api/v1/teams?limit=100", nil, &list)
+	for _, x := range list.Items {
+		if x.Slug == slug {
+			return x.ID
+		}
 	}
-	return lines[len(lines)-1]
+	t.Fatalf("team %s exists (409) but is not listed", slug)
+	return ""
 }
 
 // productionRunning waits for the project's production environment in ns to
