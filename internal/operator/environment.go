@@ -194,6 +194,10 @@ func (r *EnvironmentReconciler) serve(ctx context.Context, env *v1alpha1.Environ
 	}
 	if env.Status.CurrentRelease != rel.Name {
 		done, err := r.Workloads.Hooks.RunPreDeploy(ctx, in)
+		var pre *workload.PreDeployError
+		if errors.As(err, &pre) {
+			return r.preDeployFailed(ctx, env, rel, row, pre)
+		}
 		if err != nil {
 			return ctrl.Result{}, err
 		}
@@ -324,6 +328,33 @@ func (r *EnvironmentReconciler) pendingBeforeSleep(ctx context.Context, env *v1a
 		return "", err
 	}
 	return fmt.Sprintf("waiting for %d pending task(s) to finish before sleeping", n), nil
+}
+
+// preDeployFailed records a release whose pre-deploy command failed: the
+// environment is Failed and deploy.failed (pre_deploy_failed) is written
+// once. Nothing of the release was rendered, so the previous release keeps
+// serving untouched.
+func (r *EnvironmentReconciler) preDeployFailed(ctx context.Context, env *v1alpha1.Environment, rel *v1alpha1.Release,
+	row EnvironmentRow, pre *workload.PreDeployError) (ctrl.Result, error) {
+	relRow, err := r.Store.Release(ctx, IDFromCRName(rel.Name))
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	env.Status.Phase = v1alpha1.PhaseFailed
+	meta.SetStatusCondition(&env.Status.Conditions, cond(metav1.ConditionFalse, "PreDeployFailed",
+		pre.Message, env.Generation))
+	wrote, err := r.Store.MarkFailed(ctx, Failure{TeamID: env.Labels[v1alpha1.LabelTeam],
+		ProjectID: env.Labels[v1alpha1.LabelProject], EnvironmentID: row.ID, Release: relRow,
+		Reason: ReasonPreDeployFailed, Message: pre.Message})
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if wrote {
+		deployFailuresTotal.Inc()
+		log.FromContext(ctx).Info("pre-deploy command failed; the previous release keeps serving",
+			"environment", row.ID, "release", relRow.ID, "message", pre.Message)
+	}
+	return ctrl.Result{}, nil
 }
 
 // input gathers what the driver renders from.

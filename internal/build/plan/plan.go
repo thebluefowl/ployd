@@ -101,6 +101,8 @@ type Plan struct {
 	// Jobs are ployd.toml's [[jobs]] (jobs.go), imported by ployd-api from
 	// the production release's resolved config.
 	Jobs []Job `json:"jobs,omitempty"`
+	// Deploy is ployd.toml [deploy] (the pre-deploy command, WP-30).
+	Deploy *Deploy `json:"deploy,omitempty"`
 }
 
 // ErrNotImplemented is returned for builds Phase 1 cannot do yet.
@@ -153,6 +155,7 @@ type tomlFile struct {
 	} `toml:"headers"`
 	Server tomlServer `toml:"server"`
 	Jobs   []Job      `toml:"jobs"`
+	Deploy tomlDeploy `toml:"deploy"`
 }
 
 type packageJSON struct {
@@ -265,6 +268,9 @@ func Resolve(files Files, proj Project) (Plan, error) {
 		return Plan{}, err
 	}
 	if p.Jobs, err = resolveJobs(cfg.Jobs); err != nil {
+		return Plan{}, err
+	}
+	if p.Deploy, err = resolveDeploy(cfg.Deploy, p.Workload); err != nil {
 		return Plan{}, err
 	}
 	return p, nil
