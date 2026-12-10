@@ -688,3 +688,70 @@ jobs:
           name: e2e-restore-diagnostics
           path: ${{ env.PLOYD_E2E_ARTIFACTS }}
           if-no-files-found: ignore
+
+  e2e-phase1:
+    name: e2e Phase 1 gate on kind (next-app-shape end to end)
+    runs-on: ubuntu-latest
+    needs: [go]
+    # Wave 6: docs/PHASE1.md. The gate test itself is bounded to 45 minutes;
+    # the cluster and the images come first.
+    timeout-minutes: 90
+    env:
+      PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
+      PLOYD_E2E_PHASE1: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      # next-app-shape vendors the built @ployd/functions: the copy the
+      # gate deploys must be the package as it is on this commit.
+      - name: The vendored @ployd/functions is current
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @ployd/functions build
+          PLOYD_REQUIRE_FUNCTIONS_DIST=1 go test -count=1 -run 'TestNextApp' ./test/fixtures/
+      - name: Install kind
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSLo "$RUNNER_TEMP/bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Allow unprivileged user namespaces (rootless BuildKit)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: make kind-up
+        timeout-minutes: 10
+        run: make kind-up
+      - name: Build and load every image (Go, Rust, builder)
+        timeout-minutes: 25
+        run: make kind-load
+      - name: Phase 1 gate
+        timeout-minutes: 45
+        run: |
+          start=$(date +%s)
+          PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
+            go test -tags e2e -count=1 -timeout 44m -v -run 'TestPhase1Gate' ./test/e2e/...
+          echo "Phase 1 gate took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -50 || true
+          mkdir -p "$PLOYD_E2E_ARTIFACTS"
+          kubectl get all -A -o wide > "$PLOYD_E2E_ARTIFACTS/all.txt" 2>&1 || true
+          kind export logs --name ployd "$PLOYD_E2E_ARTIFACTS/kind-logs" || true
+      - name: Upload Phase 1 gate diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-phase1-diagnostics
+          path: ${{ env.PLOYD_E2E_ARTIFACTS }}
+          if-no-files-found: ignore
