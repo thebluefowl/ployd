@@ -36,6 +36,7 @@ spec:
           env:
             {{- include "ployd.commonEnv" . | nindent 12 }}
             {{- include "ployd.env.githubWeb" . | nindent 12 }}
+            {{- include "ployd.env.oidc" . | nindent 12 }}
             {{- include "ployd.env.edgeToken" . | nindent 12 }}
             - name: PLOYD_INSTALL_CONFIG
               value: kubernetes

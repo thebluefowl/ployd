@@ -56,7 +56,7 @@ contracts follow them:
 | Tag | Decision | Where it shows |
 |---|---|---|
 | `UC1` | Rollback keeps today's env values and pauses auto-deploy (production) until someone resumes | `POST /environments/{environment}/rollback`, `Project.autoDeployPaused`, `release.rolled_back` `autoDeployPaused` |
-| `UC2` | **Replaced by role-based access control** (main tab, "Roles and permissions"). Who can deploy is decided by permissions, not a fixed role. Every action checks one permission, and the deploy-related ones are split by environment: `view`, `deploy:preview`, `deploy:production`, `rollback:preview`, `rollback:production`, `promote`, `secrets:preview`, `secrets:production`, `jobs:run`, `jobs:edit`, `workflows:edit`, `project:create`, `project:admin`, `members:manage`, `roles:manage`. A role is a named set of permissions on a team; a membership points at one role and may carry a project list (empty: every project). Each team is created with the Owner (every permission), Developer and Viewer (`view`) templates; editing them and custom roles come in Phase 2 (WP-18). Nobody can grant a permission they do not hold; a team always keeps a member with `roles:manage`; reading a secret value is never a permission, only an audited break-glass action with a reason; every role change is audited. The single source is [`permissions.yaml`](permissions.yaml); [`internal/authz`](../internal/authz) loads it (`Allow`, `ForEnvironment`, `CanGrant`, `ValidateMembers`) | `x-ployd-permission` on every operation, `/permissions`, `/teams/{team}/roles`, `Member.roleId`/`projectIds`, `Me.memberships[].permissions` |
+| `UC2` | **Replaced by role-based access control** (main tab, "Roles and permissions"). Who can deploy is decided by permissions, not a fixed role. Every action checks one permission, and the deploy-related ones are split by environment: `view`, `deploy:preview`, `deploy:production`, `rollback:preview`, `rollback:production`, `promote`, `secrets:preview`, `secrets:production`, `jobs:run`, `jobs:edit`, `workflows:edit`, `project:create`, `project:admin`, `members:manage`, `roles:manage`. A role is a named set of permissions on a team; a membership points at one role and may carry a project list (empty: every project). Each team is created with the Owner (every permission), Developer and Viewer (`view`) templates; since WP-18 anyone with `roles:manage` edits them and adds custom roles. Nobody can grant a permission they do not hold; a team always keeps a member with `roles:manage`; reading a secret value is never a permission, only an audited break-glass action with a reason; every role change is audited. The single source is [`permissions.yaml`](permissions.yaml); [`internal/authz`](../internal/authz) loads it (`Allow`, `ForEnvironment`, `CanGrant`, `ValidateMembers`) | `x-ployd-permission` on every operation, `/permissions`, `/teams/{team}/roles`, `Member.roleId`/`projectIds`, `Me.memberships[].permissions` |
 | `UC3` | Runtime-public env (`/__ployd/env.js`) is opt-in per project (`runtime_public` kind), off by default | `Project.runtimePublicEnv`, `EnvKind`, manifest `publicEnv` |
 | `UC4` | `@ployd/next-cache` deferred past Phase 1 | nothing in the contracts depends on it |
 | `UC5` | Previews require team sign-in by default; a public preview is a per-project setting | `Project.protection.previews`, `edge.proto` `Protection` |
@@ -78,7 +78,9 @@ Every operation in `openapi.yaml` carries `x-ployd-phase` and `x-ployd-permissio
   `break-glass` (reading a secret value: not a permission, an audited action that needs a reason).
 
 The caller's role in the team that owns the target must grant the permission, and when the membership carries a project
-list the target must be one of those projects (a limited membership has only `view` at team level). Platform admins are
+list the target must be one of those projects (a limited membership has only `view` at team level; another project of
+the team answers 403, while a team the caller is not in answers 404). Roles and memberships are read on every request,
+so a change applies on the next one. Platform admins are
 outside team roles: besides the install-level operations they have implicit full access to every team for support, and
 each such use is recorded in the audit log.
 
@@ -95,8 +97,8 @@ each such use is recorded in the audit log.
 | `project:create` | `createProject`, listing GitHub installations and repositories |
 | `project:admin` | `updateProject`, `deleteProject`, `createDomain`, `deleteDomain`, `verifyDomain` |
 | `members:manage` | `updateTeam`, `setMember` (changing an existing member's role or projects also needs `roles:manage`), `removeMember` |
-| `roles:manage` | `createRole`, `updateRole`, `deleteRole` (Phase 2) |
-| `break-glass` | `revealEnvVar` (Phase 2) |
+| `roles:manage` | `createRole`, `updateRole`, `deleteRole` |
+| `break-glass` | `revealEnvVar`: platform admins, and members holding `secrets:<the var's scope>` on its project; a reason is required, the read is audited and emits `secret.revealed` |
 | `workflows:edit` | no operation yet (workflows are added with their package) |
 
 `contracts_test.go` fails if an operation lacks either extension, names a permission `permissions.yaml` does not have,

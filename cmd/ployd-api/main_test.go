@@ -62,3 +62,30 @@ func TestConfigFromEnv(t *testing.T) {
 		t.Fatal("missing PLOYD_DATABASE_URL accepted")
 	}
 }
+
+func TestConfigOIDCFromEnv(t *testing.T) {
+	env := map[string]string{"PLOYD_DATABASE_URL": "postgres://x", "PLOYD_OIDC_ISSUER": "https://id.example",
+		"PLOYD_OIDC_CLIENT_ID": "ployd", "PLOYD_OIDC_SCOPES": "email, groups",
+		"PLOYD_OIDC_TEAM_MAPPING": `[{"group":"eng","team":"default","role":"owner"}]`}
+	c, err := configFromEnv(func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.OIDC == nil || c.OIDC.Issuer != "https://id.example" || len(c.OIDC.Scopes) != 2 ||
+		len(c.OIDC.TeamMapping) != 1 || c.OIDC.TeamMapping[0].Role != "owner" {
+		t.Fatalf("oidc config: %+v", c.OIDC)
+	}
+	env["PLOYD_OIDC_TEAM_MAPPING"] = "[{}]"
+	if _, err := configFromEnv(func(k string) string { return env[k] }); err == nil {
+		t.Fatal("bad team mapping accepted")
+	}
+	delete(env, "PLOYD_OIDC_CLIENT_ID")
+	env["PLOYD_OIDC_TEAM_MAPPING"] = ""
+	if _, err := configFromEnv(func(k string) string { return env[k] }); err == nil {
+		t.Fatal("OIDC without a client ID accepted")
+	}
+	delete(env, "PLOYD_OIDC_ISSUER")
+	if c, err := configFromEnv(func(k string) string { return env[k] }); err != nil || c.OIDC != nil {
+		t.Fatalf("OIDC off: %+v %v", c.OIDC, err)
+	}
+}

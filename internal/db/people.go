@@ -11,14 +11,18 @@ import (
 
 // User is a person who can sign in.
 type User struct {
-	ID             string    `db:"id"`
-	Email          *string   `db:"email"`
-	Name           string    `db:"name"`
-	GithubLogin    *string   `db:"github_login"`
-	AvatarURL      *string   `db:"avatar_url"`
-	IsInstallAdmin bool      `db:"is_install_admin"`
-	CreatedAt      time.Time `db:"created_at"`
-	UpdatedAt      time.Time `db:"updated_at"`
+	ID             string  `db:"id"`
+	Email          *string `db:"email"`
+	Name           string  `db:"name"`
+	GithubLogin    *string `db:"github_login"`
+	AvatarURL      *string `db:"avatar_url"`
+	IsInstallAdmin bool    `db:"is_install_admin"`
+	// OIDCIssuer and OIDCSubject identify an account that signed in with
+	// OIDC (WP-18a); both or neither are set.
+	OIDCIssuer  *string   `db:"oidc_issuer"`
+	OIDCSubject *string   `db:"oidc_subject"`
+	CreatedAt   time.Time `db:"created_at"`
+	UpdatedAt   time.Time `db:"updated_at"`
 }
 
 // UserRepo stores users.
@@ -27,8 +31,9 @@ type UserRepo struct{ base }
 // Create inserts u; an empty ID gets a new one.
 func (r *UserRepo) Create(ctx context.Context, u User) (User, error) {
 	return one[User](ctx, r.db, insertSQL("users",
-		[]string{"id", "email", "name", "github_login", "avatar_url", "is_install_admin"}, colsOf[User]()),
-		idOr(u.ID, PrefixUser), u.Email, u.Name, u.GithubLogin, u.AvatarURL, u.IsInstallAdmin)
+		[]string{"id", "email", "name", "github_login", "avatar_url", "is_install_admin", "oidc_issuer", "oidc_subject"},
+		colsOf[User]()),
+		idOr(u.ID, PrefixUser), u.Email, u.Name, u.GithubLogin, u.AvatarURL, u.IsInstallAdmin, u.OIDCIssuer, u.OIDCSubject)
 }
 
 // Get returns the user with id.
@@ -46,11 +51,17 @@ func (r *UserRepo) GetByGithubLogin(ctx context.Context, login string) (User, er
 	return one[User](ctx, r.db, `SELECT `+colsOf[User]()+` FROM users WHERE lower(github_login) = lower($1)`, login)
 }
 
+// GetByOIDC finds the user an OIDC issuer and subject identify.
+func (r *UserRepo) GetByOIDC(ctx context.Context, issuer, subject string) (User, error) {
+	return one[User](ctx, r.db, `SELECT `+colsOf[User]()+` FROM users WHERE oidc_issuer = $1 AND oidc_subject = $2`,
+		issuer, subject)
+}
+
 // Update writes u's mutable fields.
 func (r *UserRepo) Update(ctx context.Context, u User) (User, error) {
 	return one[User](ctx, r.db, `UPDATE users SET email = $2, name = $3, github_login = $4, avatar_url = $5,
-		is_install_admin = $6, updated_at = now() WHERE id = $1 RETURNING `+colsOf[User](),
-		u.ID, u.Email, u.Name, u.GithubLogin, u.AvatarURL, u.IsInstallAdmin)
+		is_install_admin = $6, oidc_issuer = $7, oidc_subject = $8, updated_at = now() WHERE id = $1 RETURNING `+colsOf[User](),
+		u.ID, u.Email, u.Name, u.GithubLogin, u.AvatarURL, u.IsInstallAdmin, u.OIDCIssuer, u.OIDCSubject)
 }
 
 // Delete removes a user and their memberships.

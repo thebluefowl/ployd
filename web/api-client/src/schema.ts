@@ -44,6 +44,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The sign-in methods this install offers (for the sign-in page) */
+        get: operations["getAuthProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/oidc/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Start OIDC sign-in (WP-18a)
+         * @description Redirects to the configured OpenID Connect provider (authorization
+         *     code flow with PKCE and a nonce). 404 when OIDC is not configured.
+         */
+        get: operations["oidcLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/oidc/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Finish OIDC sign-in
+         * @description Checks the state, exchanges the code, verifies the ID token and its
+         *     nonce, applies the sign-in rules (an OIDC group in
+         *     `signIn.oidcGroups`, an invited verified email, or a platform admin)
+         *     and the group-to-team mapping, and sets the session cookie. A
+         *     refused account is redirected to the dashboard's sign-in page with
+         *     `error=not_allowed`; a failed exchange or verification with
+         *     `error=oidc`.
+         */
+        get: operations["oidcCallback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/logout": {
         parameters: {
             query?: never;
@@ -484,8 +548,10 @@ export interface paths {
          * Break-glass read of a secret value
          * @description Reading a secret value is not a permission (WP-18e). This action
          *     needs a reason; it is written to the audit log and the members of
-         *     the team with roles:manage are notified. Platform admins may use
-         *     it; who else may is decided in WP-18.
+         *     the team with roles:manage are notified (a `secret.revealed` event
+         *     the dashboard shows them). Platform admins may use it, and so may a
+         *     member whose role may change the variable (`secrets:<scope>` on its
+         *     project); nobody else.
          */
         post: operations["revealEnvVar"];
         delete?: never;
@@ -1684,6 +1750,80 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    getAuthProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description GitHub OAuth sign-in is offered. */
+                        github: boolean;
+                        /** @description Present when OIDC sign-in is configured (chart values signIn.oidc). */
+                        oidc?: {
+                            /** @example Okta */
+                            displayName: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    oidcLogin: {
+        parameters: {
+            query?: {
+                /** @description Path on the dashboard to return to after sign-in. Must be a relative path. */
+                redirect_to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the provider. */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    oidcCallback: {
+        parameters: {
+            query: {
+                code?: string;
+                state: string;
+                /** @description Set by the provider when it refused. */
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the dashboard, with the session cookie set on success. */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
         };
     };
     logout: {

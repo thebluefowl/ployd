@@ -25,6 +25,7 @@ import (
 
 	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
 	"github.com/thebluefowl/ployd/internal/db"
+	"github.com/thebluefowl/ployd/internal/oidc"
 )
 
 // BasePath is where the API is served (openapi.yaml servers).
@@ -49,6 +50,9 @@ type Config struct {
 	// Jobs runs a job now (runJob); nil answers 501. The scheduler itself
 	// runs beside the server (cmd/ployd-api, internal/jobs).
 	Jobs JobRunner
+	// OIDC is the OpenID Connect provider people may sign in with beside
+	// GitHub (WP-18a); nil turns OIDC sign-in off.
+	OIDC *oidc.Provider
 	// PublicURL is where the API (and dashboard) are reached, e.g.
 	// https://ployd.example.com; the OAuth callback is PublicURL +
 	// /api/v1/auth/github/callback.

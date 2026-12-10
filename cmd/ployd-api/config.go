@@ -18,6 +18,7 @@ import (
 	"github.com/thebluefowl/ployd/api/v1alpha1"
 	"github.com/thebluefowl/ployd/internal/apiserver"
 	"github.com/thebluefowl/ployd/internal/crypto/envelope"
+	"github.com/thebluefowl/ployd/internal/oidc"
 )
 
 // s3Config is the object storage the edge control server writes
@@ -53,6 +54,12 @@ type config struct {
 	// PLOYD_JOB_HISTORY_DAYS is how long run history is kept (default 30).
 	JobsOff        bool
 	JobHistoryDays int
+	// OIDC sign-in (WP-18a; chart values signIn.oidc): PLOYD_OIDC_ISSUER,
+	// PLOYD_OIDC_CLIENT_ID, PLOYD_OIDC_CLIENT_SECRET, PLOYD_OIDC_SCOPES
+	// (comma-separated), PLOYD_OIDC_GROUPS_CLAIM, PLOYD_OIDC_DISPLAY_NAME,
+	// PLOYD_OIDC_TEAM_MAPPING (JSON list of {group, team, role}). Off
+	// without an issuer.
+	OIDC *oidc.Config
 }
 
 func configFromEnv(get func(string) string) (config, error) {
@@ -100,6 +107,25 @@ func configFromEnv(get func(string) string) (config, error) {
 	}
 	if c.DatabaseURL == "" {
 		return c, errors.New("PLOYD_DATABASE_URL is required")
+	}
+	if iss := get("PLOYD_OIDC_ISSUER"); iss != "" {
+		o := &oidc.Config{Issuer: iss, ClientID: get("PLOYD_OIDC_CLIENT_ID"),
+			ClientSecret: get("PLOYD_OIDC_CLIENT_SECRET"), GroupsClaim: get("PLOYD_OIDC_GROUPS_CLAIM"),
+			DisplayName: get("PLOYD_OIDC_DISPLAY_NAME")}
+		for _, sc := range strings.Split(get("PLOYD_OIDC_SCOPES"), ",") {
+			if sc = strings.TrimSpace(sc); sc != "" {
+				o.Scopes = append(o.Scopes, sc)
+			}
+		}
+		if o.ClientID == "" {
+			return c, errors.New("PLOYD_OIDC_CLIENT_ID is required with PLOYD_OIDC_ISSUER")
+		}
+		m, err := oidc.ParseMapping(get("PLOYD_OIDC_TEAM_MAPPING"))
+		if err != nil {
+			return c, fmt.Errorf("PLOYD_OIDC_TEAM_MAPPING: %w", err)
+		}
+		o.TeamMapping = m
+		c.OIDC = o
 	}
 	if v := get("PLOYD_GITHUB_APP_ID"); v != "" {
 		id, err := strconv.ParseInt(v, 10, 64)

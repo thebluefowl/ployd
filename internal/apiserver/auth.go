@@ -116,7 +116,7 @@ var ErrNotAllowed = errors.New("this account is not allowed to sign in")
 // allowedToSignIn applies the rules: a platform admin always may; else the
 // account must belong to an allowed GitHub organisation or have an
 // invited email. With no rules set, only platform admins may sign in.
-// OIDC groups come with WP-18.
+// OIDC sign-in has its own rules (allowedOIDC, oidc.go).
 func allowedToSignIn(gu GitHubUser, rules db.SignInRules, info InstallInfo) bool {
 	if info.IsPlatformAdmin(gu.Email, gu.Login) {
 		return true
@@ -178,31 +178,35 @@ func (s *Server) SignIn(ctx context.Context, gu GitHubUser) (db.User, error) {
 			}
 		}
 		out = u
-		ms, err := rp.Memberships.ListByUser(ctx, u.ID)
-		if err != nil || len(ms) > 0 {
-			return err
-		}
-		// First sign-in: join the default team, as Owner when the team has
-		// nobody yet, else as Developer.
-		members, err := rp.Memberships.ListByTeam(ctx, team.ID)
-		if err != nil {
-			return err
-		}
-		tmpl := string(authz.TemplateDeveloper)
-		if len(members) == 0 {
-			tmpl = string(authz.TemplateOwner)
-		}
-		role, err := rp.Roles.GetByTemplate(ctx, team.ID, tmpl)
-		if err != nil {
-			return err
-		}
-		if _, err := rp.Memberships.Add(ctx, u.ID, team.ID, role.ID, nil); err != nil {
-			return err
-		}
-		return s.auditTx(ctx, rp, &Caller{User: u}, team.ID, "member.joined", "user", u.ID,
-			map[string]any{"role": role.Name, "via": "first sign-in"})
+		return s.joinDefaultTeam(ctx, rp, u, team, "first sign-in")
 	})
 	return out, err
+}
+
+// joinDefaultTeam makes u, when a member of no team, a member of the
+// default team: as Owner when the team has nobody yet, else as Developer.
+func (s *Server) joinDefaultTeam(ctx context.Context, rp *db.Repos, u db.User, team db.Team, via string) error {
+	ms, err := rp.Memberships.ListByUser(ctx, u.ID)
+	if err != nil || len(ms) > 0 {
+		return err
+	}
+	members, err := rp.Memberships.ListByTeam(ctx, team.ID)
+	if err != nil {
+		return err
+	}
+	tmpl := string(authz.TemplateDeveloper)
+	if len(members) == 0 {
+		tmpl = string(authz.TemplateOwner)
+	}
+	role, err := rp.Roles.GetByTemplate(ctx, team.ID, tmpl)
+	if err != nil {
+		return err
+	}
+	if _, err := rp.Memberships.Add(ctx, u.ID, team.ID, role.ID, nil); err != nil {
+		return err
+	}
+	return s.auditTx(ctx, rp, &Caller{User: u}, team.ID, "member.joined", "user", u.ID,
+		map[string]any{"role": role.Name, "via": via})
 }
 
 // ensureDefaultTeam returns the default team, creating it with the three
@@ -213,22 +217,8 @@ func (s *Server) ensureDefaultTeam(ctx context.Context) (db.Team, error) {
 		return t, err
 	}
 	err = s.store.WithTx(ctx, func(rp *db.Repos) error {
-		t, err = rp.Teams.Create(ctx, db.Team{Slug: DefaultTeamSlug, Name: "Default"})
-		if err != nil {
-			return err
-		}
-		for _, tmpl := range authz.Templates() {
-			ar, _ := authz.TemplateRole(tmpl)
-			perms := make([]string, len(ar.Permissions))
-			for i, p := range ar.Permissions {
-				perms[i] = string(p)
-			}
-			if _, err := rp.Roles.Create(ctx, db.Role{TeamID: t.ID, Name: ar.Name, Template: string(tmpl),
-				Permissions: perms}); err != nil {
-				return err
-			}
-		}
-		return nil
+		t, err = seedTeam(ctx, rp, DefaultTeamSlug, "Default")
+		return err
 	})
 	if errors.Is(err, db.ErrConflict) {
 		// Another replica made it first.
