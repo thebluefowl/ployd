@@ -184,6 +184,30 @@ export function createMockHandler(store: MockStore) {
   route("GET", "/releases/{release}", ({ params }) => store.getRelease(params.release));
   route("PATCH", "/releases/{release}", (ctx) => store.pin(ctx.params.release, Boolean(body<{ pinned: boolean }>(ctx).pinned)));
 
+  // jobs (HTTP jobs, WP-19a)
+  route("GET", "/projects/{project}/jobs", ({ params }) => store.listJobs(params.project));
+  route("POST", "/projects/{project}/jobs", (ctx) => {
+    const j = store.createJob(ctx.params.project, body(ctx));
+    ctx.res.statusCode = 201;
+    return j;
+  });
+  route("GET", "/jobs/{job}", ({ params }) => store.job(params.job));
+  route("PATCH", "/jobs/{job}", (ctx) => store.updateJob(ctx.params.job, body(ctx)));
+  route("DELETE", "/jobs/{job}", ({ params, res }) => {
+    store.deleteJob(params.job);
+    json(res, 204);
+  });
+  route("GET", "/jobs/{job}/runs", ({ params, query }) => {
+    store.job(params.job);
+    return page(store.listJobRuns(params.job), query);
+  });
+  route("POST", "/jobs/{job}/runs", (ctx) => {
+    const run = store.runJob(ctx.params.job);
+    ctx.res.statusCode = 202;
+    return run;
+  });
+  route("GET", "/job-runs/{run}", ({ params }) => store.jobRun(params.run));
+
   async function handle(req: IncomingMessage, res: ServerResponse, next?: () => void): Promise<void> {
     const url = new URL(req.url ?? "/", "http://mock");
     try {

@@ -38,7 +38,8 @@ type Projector struct {
 	Network *workload.NetworkRules
 }
 
-// Apply projects one outbox kind ("project", "environment", "release").
+// Apply projects one outbox kind ("project", "environment", "release",
+// "job").
 // An unknown kind is an error the caller logs and drops.
 func (p *Projector) Apply(ctx context.Context, kind, id string) error {
 	switch kind {
@@ -48,6 +49,8 @@ func (p *Projector) Apply(ctx context.Context, kind, id string) error {
 		return p.ApplyEnvironment(ctx, id)
 	case "release":
 		return p.ApplyRelease(ctx, id)
+	case "job":
+		return p.ApplyJob(ctx, id)
 	}
 	return fmt.Errorf("%w: %q", errUnknownKind, kind)
 }
@@ -395,6 +398,10 @@ func metaItems(list client.ObjectList) ([]client.Object, error) {
 			out = append(out, &l.Items[i])
 		}
 	case *v1alpha1.ReleaseList:
+		for i := range l.Items {
+			out = append(out, &l.Items[i])
+		}
+	case *v1alpha1.JobList:
 		for i := range l.Items {
 			out = append(out, &l.Items[i])
 		}

@@ -11,6 +11,8 @@ export type EnvVar = Schemas["EnvVar"];
 export type EnvKind = Schemas["EnvKind"];
 export type LogLine = Schemas["LogLine"];
 export type Me = Schemas["Me"];
+export type Job = Schemas["Job"];
+export type JobRun = Schemas["JobRun"];
 
 /** Same-origin client for /api/v1 with the session cookie. */
 export const api = createClient();

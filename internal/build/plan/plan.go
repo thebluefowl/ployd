@@ -93,6 +93,9 @@ type Plan struct {
 	// Server is set for node-server workloads: how the image starts and
 	// is probed (ployd.toml [server] over the framework's defaults).
 	Server *Server `json:"server,omitempty"`
+	// Jobs are ployd.toml's [[jobs]] (jobs.go), imported by ployd-api from
+	// the production release's resolved config.
+	Jobs []Job `json:"jobs,omitempty"`
 }
 
 // ErrNotImplemented is returned for builds Phase 1 cannot do yet.
@@ -144,6 +147,7 @@ type tomlFile struct {
 		Values map[string]string `toml:"values"`
 	} `toml:"headers"`
 	Server tomlServer `toml:"server"`
+	Jobs   []Job      `toml:"jobs"`
 }
 
 type packageJSON struct {
@@ -239,6 +243,9 @@ func Resolve(files Files, proj Project) (Plan, error) {
 
 	p.Sync, err = syncConfig(cfg)
 	if err != nil {
+		return Plan{}, err
+	}
+	if p.Jobs, err = resolveJobs(cfg.Jobs); err != nil {
 		return Plan{}, err
 	}
 	return p, nil

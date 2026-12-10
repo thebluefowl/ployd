@@ -49,7 +49,7 @@ test-go:
 .PHONY: test-db
 test-db: ## Run the Postgres tests (needs PLOYD_TEST_DATABASE_URL, e.g. postgres://postgres@localhost:5432/postgres)
 	@test -n "$(PLOYD_TEST_DATABASE_URL)" || { echo "PLOYD_TEST_DATABASE_URL is not set" >&2; exit 1; }
-	$(GO) test -race -count=1 ./internal/db/... ./migrations/... ./internal/apiserver/...
+	$(GO) test -race -count=1 ./internal/db/... ./migrations/... ./internal/apiserver/... ./internal/jobs/...
 
 .PHONY: test-stream
 test-stream: ## Run the SSE and edge control stream tests (needs PLOYD_TEST_DATABASE_URL; PLOYD_TEST_S3_ENDPOINT optional)
