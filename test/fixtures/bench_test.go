@@ -244,18 +244,18 @@ func TestNextAppShape(t *testing.T) {
 	// next.config: standalone, and the .pptx traced into the file route.
 	nc := string(files["next.config.mjs"])
 	if !strings.Contains(nc, `output: "standalone"`) || !strings.Contains(nc, "outputFileTracingIncludes") ||
-		!strings.Contains(nc, `"./lib/assets/sample.pptx"`) {
+		!strings.Contains(nc, `"./`+gen.SampleFile+`"`) {
 		t.Errorf("next.config.mjs:\n%s", nc)
 	}
-	pptx := files["lib/assets/sample.pptx"]
+	pptx := files[gen.SampleFile]
 	zr, err := zip.NewReader(bytes.NewReader(pptx), int64(len(pptx)))
 	if err != nil {
-		t.Fatalf("sample.pptx is not a zip: %v", err)
+		t.Fatalf("%s is not a zip: %v", gen.SampleFile, err)
 	}
 	if len(zr.File) == 0 || zr.File[0].Name != "[Content_Types].xml" {
-		t.Error("sample.pptx has no [Content_Types].xml first")
+		t.Errorf("%s has no [Content_Types].xml first", gen.SampleFile)
 	}
-	if !strings.Contains(string(files["app/api/files/sample/route.ts"]), "lib/assets/sample.pptx") {
+	if !strings.Contains(string(files["app/"+gen.SampleFileRoute+"/route.ts"]), gen.SampleFile) {
 		t.Error("the file route does not read the .pptx")
 	}
 
