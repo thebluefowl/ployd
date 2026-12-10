@@ -76,13 +76,13 @@ func ServiceTargets(store *db.Store, url func(namespace, environmentID string) s
 	}
 }
 
-// RouteTimeoutSeconds is a release's route timeout from its resolved
-// config (the plan's server.routeTimeoutSeconds), else the default.
-func RouteTimeoutSeconds(resolved map[string]any) int {
-	if sv, ok := resolved["server"].(map[string]any); ok {
-		if v, ok := sv["routeTimeoutSeconds"].(float64); ok && v >= 1 {
-			return int(v)
-		}
+// RouteTimeoutSeconds is a release's route timeout: releases.
+// route_timeout_seconds (migration 00080: ployd.toml [server]
+// route_timeout, else the largest maxDuration the routes export), the
+// same number the operator gives the HTTPRoute; else the default.
+func RouteTimeoutSeconds(rel db.Release) int {
+	if rel.RouteTimeoutSeconds != nil && *rel.RouteTimeoutSeconds >= 1 {
+		return int(*rel.RouteTimeoutSeconds)
 	}
 	return DefaultRouteTimeoutSeconds
 }

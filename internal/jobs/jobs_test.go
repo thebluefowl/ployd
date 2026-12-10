@@ -77,8 +77,16 @@ func newFixture(t *testing.T, cfg map[string]any) *fixture {
 func (f *fixture) deploy(t *testing.T, cfg map[string]any) {
 	t.Helper()
 	ctx := context.Background()
-	f.release = must(f.store.Releases.Create(ctx, db.Release{EnvironmentID: f.env.ID, Source: "deploy",
-		Workload: "node-server", ResolvedConfig: cfg, ImageRef: ptr("registry/web@sha256:" + strings.Repeat("a", 64))}))
+	rel := db.Release{EnvironmentID: f.env.ID, Source: "deploy",
+		Workload: "node-server", ResolvedConfig: cfg, ImageRef: ptr("registry/web@sha256:" + strings.Repeat("a", 64))}
+	// The route timeout is the release's column (as ployd-build writes it
+	// from the plan's server.routeTimeoutSeconds).
+	if sv, ok := cfg["server"].(map[string]any); ok {
+		if v, ok := sv["routeTimeoutSeconds"].(float64); ok {
+			rel.RouteTimeoutSeconds = ptr(int32(v))
+		}
+	}
+	f.release = must(f.store.Releases.Create(ctx, rel))
 	if err := f.store.Environments.SetCurrentRelease(ctx, f.env.ID, f.release.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -22,7 +22,11 @@ fi
 smoke_app() {
   local dir=$1 port=3917 base
   base=http://127.0.0.1:$port
-  (cd "$dir/.next/standalone" && PORT=$port HOSTNAME=127.0.0.1 CRON_SECRET=smoke-secret exec node server.js) &
+  # Under the @ployd/functions preload, as every Ployd server image runs
+  # (WP-16): waitUntil is tracked and /__ployd/inflight answers.
+  local preload=$PWD/packages/functions/preload/index.cjs inflight=3918
+  (cd "$dir/.next/standalone" && PORT=$port HOSTNAME=127.0.0.1 CRON_SECRET=smoke-secret \
+    INTEGRATION_API_TOKEN=smoke-integration-token PLOYD_INFLIGHT_PORT=$inflight NODE_OPTIONS="--require $preload" exec node server.js) &
   local pid=$!
   trap 'kill $pid 2>/dev/null || true' RETURN
   for _ in $(seq 1 50); do curl -fs "$base/api/health" >/dev/null && break; sleep 0.2; done
@@ -32,6 +36,15 @@ smoke_app() {
   [[ $(curl -s -o /dev/null -w '%{http_code}' "$base/api/overview/list-01") == 401 ]]
   curl -fs -b app_session=smoke@example.com "$base/api/files/sample" | grep -q '"zip":true'
   curl -fs -b app_session=smoke@example.com -X POST -d '{"delayMs":0}' "$base/api/tasks/submit" | grep -q '"queued"'
+  # A 3 s waitUntil task is pending on the preload's listener, then done.
+  curl -fs -b app_session=smoke@example.com -X POST -d '{"delayMs":3000}' "$base/api/tasks/submit" | grep -q '"queued"'
+  curl -fs "http://127.0.0.1:$inflight/__ployd/inflight" | grep -Eq '"waitUntil":[1-9]'
+  # An unmodified @vercel/functions waitUntil is tracked the same way.
+  for _ in $(seq 1 50); do curl -fs "http://127.0.0.1:$inflight/__ployd/inflight" | grep -q '"inflight":0' && break; sleep 0.2; done
+  curl -fs -H 'Authorization: Bearer smoke-integration-token' -X POST -d '{"delayMs":3000}' "$base/api/integrations/items/p1/sync" | grep -q '"queued":"sync"'
+  curl -fs "http://127.0.0.1:$inflight/__ployd/inflight" | grep -Eq '"waitUntil":[1-9]'
+  for _ in $(seq 1 50); do curl -fs "http://127.0.0.1:$inflight/__ployd/inflight" | grep -q '"inflight":0' && break; sleep 0.2; done
+  curl -fs "http://127.0.0.1:$inflight/__ployd/inflight" | grep -q '"inflight":0'
   echo "next-app-shape standalone server answered every smoke check"
 }
 

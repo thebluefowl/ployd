@@ -317,7 +317,7 @@ func (s *Server) routeTimeout(ctx context.Context, projectID string) int {
 	if err != nil {
 		return jobs.DefaultRouteTimeoutSeconds
 	}
-	return jobs.RouteTimeoutSeconds(rel.ResolvedConfig)
+	return jobs.RouteTimeoutSeconds(rel)
 }
 
 func (s *Server) jobToAPI(ctx context.Context, j db.Job) (apiv1.Job, error) {

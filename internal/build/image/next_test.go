@@ -22,7 +22,7 @@ func nextPlan() plan.Plan {
 }
 
 func TestNextDockerfile(t *testing.T) {
-	df, err := image.NextDockerfile(nextPlan(), []string{"API_KEY", "DATABASE_URL"}, "prj_01/x")
+	df, err := image.NextDockerfile(nextPlan(), []string{"API_KEY", "DATABASE_URL"}, "prj_01/x", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,8 +34,9 @@ func TestNextDockerfile(t *testing.T) {
 		`"pnpm run build"]`,
 		"FROM scratch AS assets\nCOPY --from=build /out/static/ /",
 		"FROM docker.io/library/node:22-bookworm-slim AS runtime",
-		"COPY --from=build --chown=1000:1000 /out/app/ /app/\nUSER 1000:1000",
-		`CMD ["node", "/app/.ployd-server.cjs"]`,
+		"COPY --from=build --chown=1000:1000 /out/app/ /app/\nCOPY --from=ployd-preload --chown=1000:1000 / /app/.ployd/functions/\n" +
+			`ENV NODE_OPTIONS="--require /app/.ployd/functions/index.cjs"` + "\nUSER 1000:1000",
+		"USER 1000:1000\nWORKDIR /app/apps/web\nCMD [\"node\", \"/app/.ployd-server.cjs\"]",
 	} {
 		if !strings.Contains(df, want) {
 			t.Errorf("Dockerfile lacks %q:\n%s", want, df)
@@ -45,24 +46,36 @@ func TestNextDockerfile(t *testing.T) {
 	if rt := df[strings.Index(df, "AS runtime"):]; strings.Contains(rt, "secret") || strings.Contains(rt, "PLOYD_SECRETS_HASH") {
 		t.Errorf("runtime stage:\n%s", rt)
 	}
-	if _, err := image.NextDockerfile(nextPlan(), []string{"BAD-NAME"}, ""); err == nil {
+	if _, err := image.NextDockerfile(nextPlan(), []string{"BAD-NAME"}, "", true); err == nil {
 		t.Error("bad env name accepted")
 	}
 	// ployd.toml's [build] command wins.
 	p := nextPlan()
 	p.Server.BuildCommand = "make web"
-	if df, _ := image.NextDockerfile(p, nil, ""); !strings.Contains(df, `"make web"]`) {
+	df, _ = image.NextDockerfile(p, nil, "", false)
+	if !strings.Contains(df, `"make web"]`) {
 		t.Errorf("build command:\n%s", df)
+	}
+	// An app at the workspace root runs in /app.
+	single := nextPlan()
+	single.Root = "."
+	if df, _ := image.NextDockerfile(single, nil, "", true); strings.Contains(df, "WORKDIR /app/") {
+		t.Errorf("working directory of a single app:\n%s", df)
+	}
+	// Without the preload, nothing of it is in the image.
+	if strings.Contains(df, "ployd-preload") || strings.Contains(df, "NODE_OPTIONS") {
+		t.Errorf("preload without preload:\n%s", df)
 	}
 }
 
 func TestNextBuildctlArgs(t *testing.T) {
 	o := image.NextBuildOptions{Addr: image.DefaultAddr, Context: "/w/src", WorkDir: "/w/next-image", ImageRef: "r/a/b:t",
-		AssetsDir: "/w/static", SecretsHash: "abc", Names: []string{"B", "A"}, Insecure: true}
+		AssetsDir: "/w/static", SecretsHash: "abc", Names: []string{"B", "A"}, Insecure: true, PreloadDir: "/w/next-image/.ployd/functions"}
 	a := strings.Join(image.NextBuildctlArgs(o, "assets"), " ")
 	if !strings.Contains(a, "--frontend dockerfile.v0") || !strings.Contains(a, "--opt target=assets") ||
 		!strings.Contains(a, "--output type=local,dest=/w/static") || strings.Contains(a, "push=true") ||
-		!strings.Contains(a, "--secret id=A,env=A --secret id=B,env=B") || !strings.Contains(a, "build-arg:PLOYD_SECRETS_HASH=abc") {
+		!strings.Contains(a, "--secret id=A,env=A --secret id=B,env=B") || !strings.Contains(a, "build-arg:PLOYD_SECRETS_HASH=abc") ||
+		!strings.Contains(a, "--local ployd-preload=/w/next-image/.ployd/functions --opt context:ployd-preload=local:ployd-preload") {
 		t.Fatalf("assets args %s", a)
 	}
 	r := image.NextBuildctlArgs(o, "runtime")

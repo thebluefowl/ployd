@@ -49,6 +49,7 @@ func TestJobs(t *testing.T) {
 		t.Fatalf("environments: %v %v", envs, err)
 	}
 	rel, err := store.Releases.Create(e.ctx, db.Release{EnvironmentID: envs[0].ID, Source: "deploy", Workload: "node-server",
+		RouteTimeoutSeconds: new(int32(45)),
 		ResolvedConfig: map[string]any{"server": map[string]any{"routeTimeoutSeconds": float64(45)},
 			"jobs": []any{map[string]any{"name": "refresh", "schedule": "*/30 * * * *", "path": "/api/cron/refresh"}}}})
 	if err != nil {

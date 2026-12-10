@@ -22,13 +22,9 @@ import (
 // secret and 401 with a wrong one, so a 200 proves the header), and a
 // dashboard job on "* * * * *" runs on schedule, one run at a time.
 //
-// It needs a Next.js standalone build (WP-18, w6next), so it runs only
-// with PLOYD_E2E_JOBS=1 until that lands in the same tree.
-
-const (
-	appRepo = "acme/next-app-shape"
-	appSlug = "next-app-shape"
-)
+// It needs a Next.js standalone build, so it runs only with
+// PLOYD_E2E_JOBS=1 (CI job e2e-drain-jobs, after the drain test on the
+// same project).
 
 var appJobs = []string{"cache-refresh", "daily-cleanup", "daily-digest", "feed-poll", "monthly-rollup",
 	"queue-poll", "sync-a", "sync-b", "weekly-report", "weekly-rollup"}
@@ -146,7 +142,7 @@ func TestHTTPJobs(t *testing.T) {
 	t.Cleanup(func() { _, _, _ = api.do(http.MethodDelete, "/api/v1/jobs/"+short.ID, nil, nil) })
 	var runs []e2eRun
 	waitFor(t, 4*time.Minute, "two scheduled runs", func() error {
-		runs = jobRuns(t, api, short.ID)
+		runs = httpJobRuns(t, api, short.ID)
 		done := 0
 		for _, r := range runs {
 			if r.Trigger == "schedule" && r.Status == "succeeded" {
@@ -187,7 +183,7 @@ func runNow(t *testing.T, api *apiClient, jobID string) e2eRun {
 	return r
 }
 
-func jobRuns(t *testing.T, api *apiClient, jobID string) []e2eRun {
+func httpJobRuns(t *testing.T, api *apiClient, jobID string) []e2eRun {
 	t.Helper()
 	var list struct {
 		Items []e2eRun `json:"items"`

@@ -708,6 +708,69 @@ func TestServerBuildPublishesNodeServerRelease(t *testing.T) {
 	}
 }
 
+// WP-19a: a production release whose ployd.toml has HTTP jobs is
+// published with the project's CRON_SECRET already in its runtime env, so
+// the env the operator renders for its first rollout has it (the jobs are
+// imported only after build.succeeded). A preview makes none.
+func TestHTTPJobsGetCronSecretBeforeTheRelease(t *testing.T) {
+	f := serverFx(t)
+	ctx := context.Background()
+	tree := func(v string) []byte {
+		return buildtest.TarGz(t, map[string]string{
+			"package.json":      `{"scripts":{"start":"node server.js"},"dependencies":{"express":"^5"}}`,
+			"package-lock.json": `{}`,
+			"server.js":         v,
+			"ployd.toml": "[server]\nport = 8080\nhealth_path = \"/healthz\"\n\n" +
+				"[[jobs]]\nname = \"refresh\"\nschedule = \"*/30 * * * *\"\npath = \"/api/cron/refresh\"\n",
+		})
+	}
+	cronSecret := func() []db.EnvVar {
+		vars, err := f.store.EnvVars.ListByProject(ctx, f.project.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []db.EnvVar
+		for _, v := range vars {
+			if v.Key == "CRON_SECRET" {
+				out = append(out, v)
+			}
+		}
+		return out
+	}
+	if _, err := f.store.Environments.Create(ctx, db.Environment{ProjectID: f.project.ID, Kind: "preview", RefPR: ptr(4),
+		Hostname: "web-pr-4.ployd.test"}); err != nil {
+		t.Fatal(err)
+	}
+	pr := f.queue("feature", ptr(4), 1, tree("pr"), false)
+	f.tick()
+	if j := f.job(pr.ID); j.Status != "succeeded" || len(cronSecret()) != 0 {
+		t.Fatalf("preview build %+v made %v", j, cronSecret())
+	}
+	b := f.queue("main", nil, 2, tree("v1"), false)
+	f.tick()
+	j := f.job(b.ID)
+	if j.Status != "succeeded" {
+		t.Fatalf("build %+v", j)
+	}
+	got := cronSecret()
+	if len(got) != 1 || got[0].Kind != "runtime" || got[0].Scope != "production" {
+		t.Fatalf("CRON_SECRET %+v", got)
+	}
+	rel, err := f.store.Releases.Get(ctx, *j.ReleaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].CreatedAt.After(rel.CreatedAt) {
+		t.Fatalf("CRON_SECRET made at %s, after the release (%s)", got[0].CreatedAt, rel.CreatedAt)
+	}
+	// The next build keeps the same secret.
+	b2 := f.queue("main", nil, 3, tree("v2"), false)
+	f.tick()
+	if j := f.job(b2.ID); j.Status != "succeeded" || len(cronSecret()) != 1 {
+		t.Fatalf("second build %+v: %v", j, cronSecret())
+	}
+}
+
 // A preview's server release reused in production: a new release naming
 // the same image by digest.
 func TestServerReuseAcrossEnvironments(t *testing.T) {
