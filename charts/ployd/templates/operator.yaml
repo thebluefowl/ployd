@@ -29,10 +29,10 @@ metadata:
 rules:
   # Ployd's CRs: projected from Postgres, status written back.
   - apiGroups: ["ployd.dev"]
-    resources: ["projects", "environments", "releases", "ploydconfigs"]
+    resources: ["projects", "environments", "releases", "jobs", "ploydconfigs"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["ployd.dev"]
-    resources: ["projects/status", "environments/status", "releases/status", "ploydconfigs/status"]
+    resources: ["projects/status", "environments/status", "releases/status", "jobs/status", "ploydconfigs/status"]
     verbs: ["get", "update", "patch"]
   # Owner references with blockOwnerDeletion.
   - apiGroups: ["ployd.dev"]

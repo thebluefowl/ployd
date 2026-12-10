@@ -9,6 +9,7 @@ import { Loading } from "./components/ui.tsx";
 import { BuildLog } from "./pages/BuildLog.tsx";
 import { Deployments } from "./pages/Deployments.tsx";
 import { EnvVars } from "./pages/EnvVars.tsx";
+import { Jobs } from "./pages/Jobs.tsx";
 import { Login } from "./pages/Login.tsx";
 import { NewProject } from "./pages/NewProject.tsx";
 import { ProjectLayout } from "./pages/ProjectLayout.tsx";
@@ -27,6 +28,7 @@ export function App() {
           <Route index element={<Deployments />} />
           <Route path="builds/:buildId" element={<BuildLog />} />
           <Route path="env" element={<EnvVars />} />
+          <Route path="jobs" element={<Jobs />} />
           <Route path="settings" element={<Settings />} />
         </Route>
       </Route>

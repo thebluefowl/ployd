@@ -49,7 +49,11 @@ type env struct {
 	router  routers.Router
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { t.Helper(); return newEnvWith(t, nil) }
+
+// newEnvWith lets a test complete the server's Config (e.g. Jobs) before
+// the server starts.
+func newEnvWith(t *testing.T, configure func(*apiserver.Config)) *env {
 	t.Helper()
 	ctx := context.Background()
 	url := dbtest.NewDatabase(t)
@@ -75,8 +79,12 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	install := apiserver.NewStaticInstall(apiserver.InstallInfo{MainDomain: mainDomain, PlatformAdmins: []string{"root"}})
-	api, err := apiserver.New(apiserver.Config{Store: store, GitHub: client, Install: install,
-		WebhookSecret: webhookSecret, InsecureCookies: true})
+	cfg := apiserver.Config{Store: store, GitHub: client, Install: install,
+		WebhookSecret: webhookSecret, InsecureCookies: true}
+	if configure != nil {
+		configure(&cfg)
+	}
+	api, err := apiserver.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -38,11 +38,7 @@ const (
 
 // notYet lists Phase 1 operations another work package implements; they
 // answer 501 until it lands.
-var notYet = map[string]string{
-	"listJobs": "WP-19 (jobs)", "createJob": "WP-19 (jobs)", "getJob": "WP-19 (jobs)",
-	"updateJob": "WP-19 (jobs)", "deleteJob": "WP-19 (jobs)", "listJobRuns": "WP-19 (jobs)",
-	"runJob": "WP-19 (jobs)", "getJobRun": "WP-19 (jobs)",
-}
+var notYet = map[string]string{}
 
 func loadOps() (map[string]opInfo, error) {
 	spec, err := apiv1.GetSpec()
@@ -131,6 +127,8 @@ type Target struct {
 	Build   *db.Build
 	Release *db.Release
 	EnvVar  *db.EnvVar
+	Job     *db.Job
+	JobRun  *db.JobRun
 	// EnvKind is the environment kind an env-dependent permission was
 	// resolved for ("production" or "preview", or an env var scope).
 	EnvKind string
@@ -292,6 +290,29 @@ func (s *Server) resolve(ctx context.Context, op opInfo, r *http.Request) (*Targ
 			return nil, err
 		}
 		if err := setProject(t.Env.ProjectID); err != nil {
+			return nil, err
+		}
+	case r.PathValue("job") != "":
+		j, err := st.Jobs.Get(ctx, r.PathValue("job"))
+		if err != nil {
+			return nil, notFound(err)
+		}
+		t.Job = &j
+		if err := setProject(j.ProjectID); err != nil {
+			return nil, err
+		}
+	case r.PathValue("run") != "":
+		run, err := st.JobRuns.Get(ctx, r.PathValue("run"))
+		if err != nil {
+			return nil, notFound(err)
+		}
+		t.JobRun = &run
+		j, err := st.Jobs.Get(ctx, run.JobID)
+		if err != nil {
+			return nil, notFound(err)
+		}
+		t.Job = &j
+		if err := setProject(j.ProjectID); err != nil {
 			return nil, err
 		}
 	case r.PathValue("environment") != "":

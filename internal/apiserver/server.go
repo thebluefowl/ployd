@@ -46,6 +46,9 @@ type Config struct {
 	Install InstallConfig
 	// Streams serves build logs and events; nil answers 501.
 	Streams Streams
+	// Jobs runs a job now (runJob); nil answers 501. The scheduler itself
+	// runs beside the server (cmd/ployd-api, internal/jobs).
+	Jobs JobRunner
 	// PublicURL is where the API (and dashboard) are reached, e.g.
 	// https://ployd.example.com; the OAuth callback is PublicURL +
 	// /api/v1/auth/github/callback.
