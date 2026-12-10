@@ -201,6 +201,14 @@ func (o *Outbox) ResyncAll(ctx context.Context) {
 		}
 		return
 	}
+	domainIDs, err := o.Store.DomainIDs(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			resyncsTotal.WithLabelValues("error").Inc()
+			o.Log.Error(err, "resync: list domains")
+		}
+		return
+	}
 	failed := 0
 	// Teams first: every team gets its namespace, quota and policies,
 	// whether it has projects or not.
@@ -217,7 +225,7 @@ func (o *Outbox) ResyncAll(ctx context.Context) {
 	for _, set := range []struct {
 		kind string
 		ids  []string
-	}{{"project", projects}, {"environment", envs}, {"release", releases}, {"job", jobIDs}} {
+	}{{"project", projects}, {"environment", envs}, {"release", releases}, {"job", jobIDs}, {"domain", domainIDs}} {
 		for _, id := range set.ids {
 			if err := o.Projector.Apply(ctx, set.kind, id); err != nil {
 				if ctx.Err() != nil {

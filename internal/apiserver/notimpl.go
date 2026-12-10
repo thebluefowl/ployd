@@ -14,12 +14,6 @@ import (
 
 func (s *Server) later(w http.ResponseWriter) { notImplemented(w, "this operation") }
 
-func (s *Server) ListDomains(w http.ResponseWriter, _ *http.Request, _ apiv1.ProjectId)  { s.later(w) }
-func (s *Server) CreateDomain(w http.ResponseWriter, _ *http.Request, _ apiv1.ProjectId) { s.later(w) }
-func (s *Server) GetDomain(w http.ResponseWriter, _ *http.Request, _ string)             { s.later(w) }
-func (s *Server) DeleteDomain(w http.ResponseWriter, _ *http.Request, _ string)          { s.later(w) }
-func (s *Server) VerifyDomain(w http.ResponseWriter, _ *http.Request, _ string)          { s.later(w) }
-
 // StreamBuildLogs implements GET /builds/{build}/logs through Config.Streams.
 func (s *Server) StreamBuildLogs(w http.ResponseWriter, r *http.Request, build apiv1.BuildId, params apiv1.StreamBuildLogsParams) {
 	if s.cfg.Streams == nil {

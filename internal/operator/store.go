@@ -78,7 +78,7 @@ type EnvironmentRow struct {
 const envSelect = `SELECT e.id, e.project_id, e.kind, e.ref_branch, e.ref_pr, e.hostname, e.state,
 	e.current_release_id, e.deployed_release_id, e.asleep, e.woken_at, e.failed_release_id, e.from_fork,
 	COALESCE((SELECT array_agg(d.hostname ORDER BY d.hostname) FROM domains d
-	          WHERE d.environment_id = e.id AND d.verification_state = 'verified'), '{}') AS domains
+	          WHERE d.environment_id = e.id AND d.verification_state = 'verified' AND d.tls_state = 'issued'), '{}') AS domains
 	FROM environments e`
 
 // ReleaseRow is a release with what its build recorded.

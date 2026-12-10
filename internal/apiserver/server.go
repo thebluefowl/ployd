@@ -26,6 +26,7 @@ import (
 
 	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
 	"github.com/thebluefowl/ployd/internal/db"
+	"github.com/thebluefowl/ployd/internal/domains"
 	"github.com/thebluefowl/ployd/internal/oidc"
 	"github.com/thebluefowl/ployd/internal/previews"
 )
@@ -72,6 +73,10 @@ type Config struct {
 	// Signer signs preview access tokens and share links; nil loads the
 	// install's key from Postgres on first use (internal/previews).
 	Signer *previews.Signer
+	// DomainTarget is where custom domains must point (WP-17);
+	// DomainResolver answers the DNS check (nil: the system resolver).
+	DomainTarget   domains.TargetConfig
+	DomainResolver domains.Resolver
 }
 
 // Server implements apiv1.ServerInterface.
@@ -84,6 +89,8 @@ type Server struct {
 	ops   map[string]opInfo // by "METHOD /api/v1/path"
 
 	signerMu sync.Mutex
+	// domains is the custom-domain DNS checker (WP-17).
+	domains *domains.Checker
 }
 
 var _ apiv1.ServerInterface = (*Server)(nil)
@@ -112,7 +119,8 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Server{cfg: cfg, store: cfg.Store, gh: cfg.GitHub, log: cfg.Logger, now: cfg.Now, ops: ops}, nil
+	return &Server{cfg: cfg, store: cfg.Store, gh: cfg.GitHub, log: cfg.Logger, now: cfg.Now, ops: ops,
+		domains: newDomainChecker(cfg)}, nil
 }
 
 // Handler returns the API under BasePath. Anything else under BasePath

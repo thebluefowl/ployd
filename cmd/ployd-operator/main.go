@@ -60,6 +60,8 @@ func main() {
 	flag.StringVar(&gw.IssuerKind, "issuer-kind", "ClusterIssuer", "kind of that issuer (ClusterIssuer or Issuer)")
 	flag.StringVar(&gw.EdgeService, "edge-service", "ployd-edge", "ployd-edge Service in the control-plane namespace")
 	flag.Int64Var(&gw.EdgePort, "edge-port", 80, "port of the ployd-edge Service")
+	flag.StringVar(&gw.DomainIssuer, "domain-issuer", "", "cert-manager issuer of custom-domain certificates (HTTP-01); empty: --issuer")
+	flag.StringVar(&gw.DomainIssuerKind, "domain-issuer-kind", "ClusterIssuer", "kind of that issuer (ClusterIssuer or Issuer)")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version.String())

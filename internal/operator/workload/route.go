@@ -48,8 +48,15 @@ func HTTPRoute(in Input, r *Route, b Backend, timeoutSeconds int32) *unstructure
 		hs = append(hs, h)
 	}
 	for _, p := range r.Parents {
-		parents = append(parents, map[string]any{"group": "gateway.networking.k8s.io", "kind": "Gateway",
-			"namespace": p.Namespace, "name": p.Name, "sectionName": p.SectionName})
+		kind := p.Kind
+		if kind == "" {
+			kind = "Gateway"
+		}
+		ref := map[string]any{"group": "gateway.networking.k8s.io", "kind": kind, "name": p.Name, "sectionName": p.SectionName}
+		if p.Namespace != "" {
+			ref["namespace"] = p.Namespace
+		}
+		parents = append(parents, ref)
 	}
 	ref := map[string]any{"group": "", "kind": "Service", "name": b.Name, "port": b.Port}
 	if b.Namespace != "" {

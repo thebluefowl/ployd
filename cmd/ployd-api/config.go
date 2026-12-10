@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
@@ -18,6 +19,7 @@ import (
 	"github.com/thebluefowl/ployd/api/v1alpha1"
 	"github.com/thebluefowl/ployd/internal/apiserver"
 	"github.com/thebluefowl/ployd/internal/crypto/envelope"
+	"github.com/thebluefowl/ployd/internal/domains"
 	"github.com/thebluefowl/ployd/internal/oidc"
 )
 
@@ -60,6 +62,14 @@ type config struct {
 	// PLOYD_OIDC_TEAM_MAPPING (JSON list of {group, team, role}). Off
 	// without an issuer.
 	OIDC *oidc.Config
+	// Custom domains (WP-17): where they must point (PLOYD_DOMAINS_TARGET,
+	// default cname.<main-domain>; PLOYD_DOMAINS_ADDRESSES, comma-separated
+	// gateway IPs), the DNS server the check asks (PLOYD_DOMAINS_NAMESERVER,
+	// host:port; empty: the system's) and how often (PLOYD_DOMAINS_INTERVAL,
+	// default 1m).
+	DomainTarget     domains.TargetConfig
+	DomainNameserver string
+	DomainInterval   time.Duration
 }
 
 func configFromEnv(get func(string) string) (config, error) {
@@ -99,6 +109,20 @@ func configFromEnv(get func(string) string) (config, error) {
 			return c, fmt.Errorf("PLOYD_JOB_HISTORY_DAYS must be a whole number of days, at least 1, not %q", v)
 		}
 		c.JobHistoryDays = d
+	}
+	c.DomainTarget.CNAME = get("PLOYD_DOMAINS_TARGET")
+	for _, a := range strings.Split(get("PLOYD_DOMAINS_ADDRESSES"), ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			c.DomainTarget.Addresses = append(c.DomainTarget.Addresses, a)
+		}
+	}
+	c.DomainNameserver = get("PLOYD_DOMAINS_NAMESERVER")
+	if v := get("PLOYD_DOMAINS_INTERVAL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Second {
+			return c, fmt.Errorf("PLOYD_DOMAINS_INTERVAL must be a duration of at least 1s, not %q", v)
+		}
+		c.DomainInterval = d
 	}
 	for _, a := range strings.Split(get("PLOYD_PLATFORM_ADMINS"), ",") {
 		if a = strings.TrimSpace(a); a != "" {

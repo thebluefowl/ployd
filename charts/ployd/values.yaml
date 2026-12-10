@@ -306,6 +306,25 @@ gateway:
     existingSecret: ""
     certManagerNamespace: cert-manager
 
+# Custom domains (WP-17). ployd-api checks each domain's DNS every
+# checkInterval: a CNAME to target (default cname.<mainDomain>, which the
+# main domain's wildcard record already sends to the gateway) or an A record
+# to one of addresses, plus TXT _ployd-challenge.<host> with the project's
+# token. ployd-operator then gets a certificate from issuer (HTTP-01 through
+# the Gateway) and attaches the hostname through a ListenerSet.
+domains:
+  target: ""
+  # Gateway IPs for apex A records; shown in the dashboard's instructions.
+  addresses: []
+  # DNS server ployd-api asks (host:port); empty: the cluster's resolver.
+  nameserver: ""
+  checkInterval: 1m
+  # cert-manager issuer of custom-domain certificates. Empty: with
+  # gateway.acme.enabled, the chart's HTTP-01 ClusterIssuer
+  # <gateway.acme.name>-http01; otherwise gateway.issuer (kind: the dev CA).
+  issuer: ""
+  issuerKind: ClusterIssuer
+
 # ployd-edge (WP-07): serves every SPA environment from object storage.
 edge:
   enabled: true

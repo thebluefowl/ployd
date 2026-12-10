@@ -2260,6 +2260,10 @@ components:
             target: { type: string, description: "CNAME target (or the gateway IP for an apex A record)." }
             ownershipRecord: { type: string, example: _ployd-challenge.www.acme.com }
             ownershipValue: { type: string }
+            addresses:
+              type: array
+              items: { type: string }
+              description: "Gateway IP addresses for an A record (an apex name cannot be a CNAME); absent when the install names none."
         message: { type: string, description: "What is wrong, when state is error." }
         lastCheckedAt: { type: string, format: date-time }
 

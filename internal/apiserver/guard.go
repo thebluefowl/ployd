@@ -43,11 +43,7 @@ const releasePhase = 2
 // notYet lists operations of a served phase that a work package has not
 // implemented yet; they answer 501 until it lands. Each package deletes
 // its own entries.
-var notYet = map[string]string{
-	// WP-17 custom domains
-	"listDomains": "WP-17", "createDomain": "WP-17", "getDomain": "WP-17",
-	"deleteDomain": "WP-17", "verifyDomain": "WP-17",
-}
+var notYet = map[string]string{}
 
 func loadOps() (map[string]opInfo, error) {
 	spec, err := apiv1.GetSpec()
@@ -138,6 +134,7 @@ type Target struct {
 	EnvVar  *db.EnvVar
 	Job     *db.Job
 	JobRun  *db.JobRun
+	Domain  *db.Domain
 	// EnvKind is the environment kind an env-dependent permission was
 	// resolved for ("production" or "preview", or an env var scope).
 	EnvKind string
@@ -341,6 +338,15 @@ func (s *Server) resolve(ctx context.Context, op opInfo, r *http.Request) (*Targ
 		}
 		t.Job = &j
 		if err := setProject(j.ProjectID); err != nil {
+			return nil, err
+		}
+	case r.PathValue("domain") != "":
+		d, err := st.Domains.Get(ctx, r.PathValue("domain"))
+		if err != nil {
+			return nil, notFound(err)
+		}
+		t.Domain = &d
+		if err := setProject(d.ProjectID); err != nil {
 			return nil, err
 		}
 	case r.PathValue("environment") != "":

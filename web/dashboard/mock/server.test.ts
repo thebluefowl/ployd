@@ -263,4 +263,22 @@ describe("mock API", () => {
     expect((await api("PUT", `/teams/${team}/quota`, { memory: "16 gigs" })).status).toBe(400);
     await fetch(`${base}/__mock/reset`, { method: "POST" });
   });
+
+  it("adds a custom domain, refuses reserved and taken names, and checks it through to active", async () => {
+    const { data: projects } = await api<{ items: { id: string }[] }>("GET", `/teams/${team}/projects`);
+    const a = projects.items[0].id;
+    const { data: other } = await api<{ id: string }>("POST", `/teams/${team}/projects`, { name: "Marketing site", repo: { owner: "acme", name: "marketing-site", installationId: 1001 } });
+    const b = other.id;
+    const { status, data: d } = await api<{ id: string; state: string; dns: { ownershipRecord: string } }>("POST", `/projects/${a}/domains`, { hostname: "www.acme.com" });
+    expect(status).toBe(201);
+    expect(d.dns.ownershipRecord).toBe("_ployd-challenge.www.acme.com");
+    expect((await api<{ error: { code: string } }>("POST", `/projects/${b}/domains`, { hostname: "www.acme.com" })).data.error.code).toBe("hostname_taken");
+    expect((await api<{ error: { code: string } }>("POST", `/projects/${a}/domains`, { hostname: "api.apps.example.com" })).data.error.code).toBe("hostname_reserved");
+    let state = d.state;
+    for (let i = 0; i < 4 && state !== "active"; i++) state = (await api<{ state: string }>("POST", `/domains/${d.id}/verify`)).data.state;
+    expect(state).toBe("active");
+    expect((await api<{ items: unknown[] }>("GET", `/projects/${a}/domains`)).data.items).toHaveLength(1);
+    expect((await api("DELETE", `/domains/${d.id}`)).status).toBe(204);
+    expect((await api("GET", `/domains/${d.id}`)).status).toBe(404);
+  });
 });

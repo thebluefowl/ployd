@@ -48,7 +48,7 @@ func TestDomains(t *testing.T) {
 	for _, l := range ls {
 		names = append(names, l.(map[string]any)["name"].(string))
 	}
-	if !slices.Equal(names, []string{"http", "https", "http-preview", "https-preview"}) {
+	if !slices.Equal(names, []string{"http", "https", "http-preview", "https-preview", ListenerDomainsHTTP}) {
 		t.Fatalf("listeners = %v", names)
 	}
 }

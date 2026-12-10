@@ -23,6 +23,7 @@ import (
 
 	"github.com/thebluefowl/ployd/internal/apiserver"
 	"github.com/thebluefowl/ployd/internal/db"
+	"github.com/thebluefowl/ployd/internal/domains"
 	edgev1 "github.com/thebluefowl/ployd/internal/edge/v1"
 	"github.com/thebluefowl/ployd/internal/jobs"
 	"github.com/thebluefowl/ployd/internal/oidc"
@@ -86,7 +87,8 @@ func run(addr string) error {
 	deps := streamDeps{Store: store, Install: install, Logger: log, GRPCAddr: cfg.GRPCAddr,
 		EdgeToken: cfg.EdgeToken, BuilderURL: cfg.BuilderURL, S3: cfg.S3, PublicURL: cfg.PublicURL}
 	apiCfg := apiserver.Config{Store: store, GitHub: gh, Install: install, Streams: newStreams(deps),
-		WebhookSecret: cfg.WebhookSecret, PublicURL: cfg.PublicURL, InsecureCookies: cfg.InsecureCookies, Logger: log}
+		WebhookSecret: cfg.WebhookSecret, PublicURL: cfg.PublicURL, InsecureCookies: cfg.InsecureCookies, Logger: log,
+		DomainTarget: cfg.DomainTarget, DomainResolver: domains.NewResolver(cfg.DomainNameserver)}
 	// Preview access tokens and share links (WP-12) are signed with a key
 	// kept in Postgres, sealed with the install key.
 	if env != nil {
@@ -139,6 +141,8 @@ func run(addr string) error {
 		n := &previews.Notifier{Store: store, GitHub: pg, Logger: log.With("component", "preview-notifier")}
 		go func() { _ = n.Run(ctx) }()
 	}
+	// WP-17: every custom domain's DNS and TXT check, each minute.
+	go api.DomainChecker().Run(ctx, cfg.DomainInterval)
 	if runner != nil {
 		sched, err := jobs.New(jobs.Config{Store: store, Runner: runner, HistoryDays: cfg.JobHistoryDays,
 			HistoryDaysOf: apiserver.JobRunsRetentionDays(install), ImportOnStart: true, Log: log.With("component", "jobs")})
