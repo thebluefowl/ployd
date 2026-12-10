@@ -56,20 +56,48 @@ JOIN artifact a ON a.release_id = r.id
 WHERE e.state <> 'deleted' AND r.workload = 'spa'`
 
 // serverRoutesSQL lists every live environment whose current release is a
-// node-server with a static manifest (WP-15: Next.js _next/static and
-// public/), plus its verified custom domains. The Gateway sends only the
-// static mounts' paths of these hostnames to the edge; the release's
-// resolved_config lists the public files ("staticPaths").
+// node-server the edge has a part in:
+//   - one with a static manifest (WP-15: Next.js _next/static and public/),
+//     whose static mounts' paths the Gateway sends to the edge (the
+//     release's resolved_config lists the public files, "staticPaths");
+//   - every preview (WP-14): the Gateway sends all of a server-app
+//     preview's requests to the edge, which protects it, proxies to its
+//     Service and wakes it when it sleeps.
+//
+// Plus each one's verified custom domains.
 const serverRoutesSQL = `
-SELECT e.id, e.kind, e.hostname, p.id, p.team_id, t.namespace, r.id, r.static_manifest_key,
-       COALESCE(r.route_timeout_seconds, 0), COALESCE(r.resolved_config -> 'staticPaths', '[]'::jsonb),
+SELECT e.id, e.kind, e.hostname, p.id, p.team_id, p.protect_previews, t.namespace, r.id,
+       COALESCE(r.static_manifest_key, ''), COALESCE(r.route_timeout_seconds, 0),
+       COALESCE(r.resolved_config -> 'staticPaths', '[]'::jsonb), e.state, e.asleep,
        COALESCE((SELECT array_agg(d.hostname ORDER BY d.hostname) FROM domains d
                  WHERE d.environment_id = e.id AND d.verification_state = 'verified' AND d.tls_state = 'issued'), '{}')
 FROM environments e
 JOIN projects p ON p.id = e.project_id
 JOIN teams t ON t.id = p.team_id
 JOIN releases r ON r.id = e.current_release_id
-WHERE e.state <> 'deleted' AND r.workload = 'node-server' AND r.static_manifest_key IS NOT NULL`
+WHERE e.state <> 'deleted' AND r.workload = 'node-server'
+  AND (r.static_manifest_key IS NOT NULL OR e.kind = 'preview')`
+
+// ServerState is what the edge does with a server-app preview's request
+// (edge.proto ServerState): forward it (RUNNING), hold it and send Wake
+// (SLEEPING), hold it (WAKING), or serve the queued page (QUEUED).
+// Production server apps are always RUNNING.
+func ServerState(kind, state string, asleep bool) edgev1.ServerState {
+	if kind != "preview" {
+		return edgev1.ServerState_SERVER_STATE_RUNNING
+	}
+	switch {
+	case state == "queued":
+		return edgev1.ServerState_SERVER_STATE_QUEUED
+	case asleep:
+		return edgev1.ServerState_SERVER_STATE_SLEEPING
+	case state == "waking", state == "sleeping":
+		// Woken in Postgres, pods not ready yet.
+		return edgev1.ServerState_SERVER_STATE_WAKING
+	default:
+		return edgev1.ServerState_SERVER_STATE_RUNNING
+	}
+}
 
 // StaticPrefix is the path prefix of Next.js's build assets.
 const StaticPrefix = "/_next/static/"
@@ -133,10 +161,11 @@ func LoadRoutes(ctx context.Context, q db.DBTX) (map[string]*edgev1.Route, error
 	return out, rows.Err()
 }
 
-// loadServerRoutes adds the node-server environments the edge serves
-// static files for. They are not protected by the edge: their pages come
-// from the pods straight through the Gateway, and the edge serves only
-// their build assets.
+// loadServerRoutes adds the node-server environments the edge has a part
+// in. A production one is not protected by the edge: its pages come from
+// the pods straight through the Gateway, and the edge serves only its
+// build assets. A preview's every request passes the edge, so it is
+// protected there exactly like an SPA preview.
 func loadServerRoutes(ctx context.Context, q db.DBTX, out map[string]*edgev1.Route) error {
 	rows, err := q.Query(ctx, serverRoutesSQL)
 	if err != nil {
@@ -145,22 +174,26 @@ func loadServerRoutes(ctx context.Context, q db.DBTX, out map[string]*edgev1.Rou
 	defer rows.Close()
 	for rows.Next() {
 		var (
-			envID, kind, host, projectID, teamID, namespace, releaseID, key string
-			timeout                                                         int32
-			pathsJSON                                                       []byte
-			domains                                                         []string
+			envID, kind, host, projectID, teamID, namespace, releaseID, key, state string
+			protectPreview, asleep                                                 bool
+			timeout                                                                int32
+			pathsJSON                                                              []byte
+			domains                                                                []string
 		)
-		if err := rows.Scan(&envID, &kind, &host, &projectID, &teamID, &namespace, &releaseID, &key, &timeout,
-			&pathsJSON, &domains); err != nil {
+		if err := rows.Scan(&envID, &kind, &host, &projectID, &teamID, &protectPreview, &namespace, &releaseID,
+			&key, &timeout, &pathsJSON, &state, &asleep, &domains); err != nil {
 			return fmt.Errorf("edgeserver: scan server route: %w", err)
 		}
-		var paths []any
-		_ = json.Unmarshal(pathsJSON, &paths)
-		mounts := []*edgev1.StaticMount{{PathPrefix: StaticPrefix, ManifestKey: key}}
-		for _, v := range paths {
-			if p, ok := v.(string); ok && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, StaticPrefix) &&
-				!strings.HasSuffix(p, "/") && len(mounts) < 64 {
-				mounts = append(mounts, &edgev1.StaticMount{PathPrefix: p, ManifestKey: key})
+		var mounts []*edgev1.StaticMount
+		if key != "" {
+			var paths []any
+			_ = json.Unmarshal(pathsJSON, &paths)
+			mounts = []*edgev1.StaticMount{{PathPrefix: StaticPrefix, ManifestKey: key}}
+			for _, v := range paths {
+				if p, ok := v.(string); ok && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, StaticPrefix) &&
+					!strings.HasSuffix(p, "/") && len(mounts) < 64 {
+					mounts = append(mounts, &edgev1.StaticMount{PathPrefix: p, ManifestKey: key})
+				}
 			}
 		}
 		r := &edgev1.Route{
@@ -171,7 +204,7 @@ func loadServerRoutes(ctx context.Context, q db.DBTX, out map[string]*edgev1.Rou
 			Target: &edgev1.Route_Server{Server: &edgev1.ServerTarget{
 				ServiceHost:         strings.ReplaceAll(envID, "_", "-") + "." + namespace + ".svc.cluster.local",
 				ServicePort:         80,
-				State:               edgev1.ServerState_SERVER_STATE_RUNNING,
+				State:               ServerState(kind, state, asleep),
 				StaticMounts:        mounts,
 				RouteTimeoutSeconds: uint32(max(timeout, 0)), //nolint:gosec // non-negative
 			}},
@@ -181,6 +214,9 @@ func loadServerRoutes(ctx context.Context, q db.DBTX, out map[string]*edgev1.Rou
 			r.Kind = edgev1.EnvironmentKind_ENVIRONMENT_KIND_PRODUCTION
 		case "preview":
 			r.Kind = edgev1.EnvironmentKind_ENVIRONMENT_KIND_PREVIEW
+			if protectPreview {
+				r.Protection = &edgev1.Protection{Enabled: true, TeamId: teamID}
+			}
 		}
 		for _, h := range append([]string{host}, domains...) {
 			rr := proto.Clone(r).(*edgev1.Route)

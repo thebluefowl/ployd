@@ -337,6 +337,9 @@ edge:
     key: token
   memoryCacheMB: 256
   diskCacheMB: 2048
+  # Requests one replica holds while sleeping server-app previews wake
+  # (WP-14); past it a request gets a 503 with Retry-After at once.
+  wakeQueue: 1000
   # The cluster's pod and service CIDRs: proxy rewrites never reach them,
   # even when they are public ranges.
   clusterCIDRs: []

@@ -147,6 +147,15 @@ async fn session(
         .control_connects
         .fetch_add(1, Ordering::Relaxed);
     crate::log(&format!("control stream to {} open", cfg.url));
+    // Wakes go up this stream until it ends.
+    edge.wake.connected(tx.clone());
+    struct Disconnect<'a>(&'a Edge);
+    impl Drop for Disconnect<'_> {
+        fn drop(&mut self) {
+            self.0.wake.disconnected();
+        }
+    }
+    let _disconnect = Disconnect(edge);
 
     let mut window_start = tokio::time::Instant::now();
     let mut ticker = tokio::time::interval(report_interval(edge));
@@ -169,17 +178,11 @@ async fn session(
                 }
             }
             _ = ticker.tick() => {
-                let counts = edge.take_traffic();
+                // Requests in the window and, for proxied previews, the
+                // requests still in flight (open_connections).
+                let environments = edge.take_traffic();
                 let window = window_start.elapsed().as_secs() as u32;
                 window_start = tokio::time::Instant::now();
-                let environments = counts
-                    .into_iter()
-                    .map(|(environment_id, requests)| pb::EnvironmentTraffic {
-                        environment_id,
-                        requests,
-                        open_connections: 0,
-                    })
-                    .collect();
                 send(&tx, session_request::Msg::Traffic(pb::Traffic {
                     environments,
                     window_seconds: window,
@@ -238,7 +241,10 @@ pub fn apply(edge: &Edge, msg: pb::SessionResponse) -> Option<u64> {
             }
             Some(i.revision)
         }
-        // SPAs never sleep; wake handling for server previews is WP-14.
-        session_response::Msg::WakeResult(_) => None,
+        // Ends (or not) the single-flight wake of a server-app preview.
+        session_response::Msg::WakeResult(r) => {
+            edge.wake.result(&r);
+            None
+        }
     }
 }

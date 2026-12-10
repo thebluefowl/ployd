@@ -48,6 +48,9 @@ pub struct Config {
     pub egress_allow_hosts: Vec<String>,
     /// PLOYD_EDGE_GEOIP_DB: a MaxMind-format country database (crate::geo).
     pub geoip_db: Option<PathBuf>,
+    /// PLOYD_EDGE_WAKE_QUEUE: requests held per replica while previews
+    /// wake (default 1000).
+    pub wake_queue: usize,
 }
 
 fn env_or(name: &str, default: &str) -> String {
@@ -109,6 +112,12 @@ impl Config {
                 .ok()
                 .filter(|s| !s.is_empty())
                 .map(PathBuf::from),
+            wake_queue: env_or(
+                "PLOYD_EDGE_WAKE_QUEUE",
+                &crate::wake::DEFAULT_QUEUE.to_string(),
+            )
+            .parse()
+            .context("PLOYD_EDGE_WAKE_QUEUE must be a number")?,
         })
     }
 
@@ -281,6 +290,7 @@ pub async fn run(cfg: Config) -> Result<()> {
         Geo::open(cfg.geoip_db.as_deref()),
     )
     .await?;
+    edge.wake.set_limit(cfg.wake_queue);
     let listener = TcpListener::bind(cfg.addr)
         .await
         .with_context(|| format!("listening on {}", cfg.addr))?;
