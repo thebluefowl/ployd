@@ -41,7 +41,7 @@ const HOP_BY_HOP: [&str; 8] = [
     "upgrade",
 ];
 
-fn strip_hop_by_hop(h: &mut HeaderMap) {
+pub(crate) fn strip_hop_by_hop(h: &mut HeaderMap) {
     // Headers named in Connection are hop-by-hop too.
     let named: Vec<HeaderName> = h
         .get_all(header::CONNECTION)
@@ -80,6 +80,11 @@ impl Proxy {
     pub fn with_geo(mut self, geo: Geo) -> Self {
         self.geo = geo;
         self
+    }
+
+    /// The GeoIP lookup, also used for the wake proxy's upstream requests.
+    pub fn geo(&self) -> &Geo {
+        &self.geo
     }
 
     /// Sends `req` to `target` (an absolute http(s) URL, query included).

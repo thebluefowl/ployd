@@ -10,6 +10,17 @@
 {{- $issuer = .Values.gateway.acme.name }}
 {{- $issuerKind = "ClusterIssuer" }}
 {{- end }}
+{{- /* WP-17: custom-domain certificates (HTTP-01). */ -}}
+{{- $domainIssuer := .Values.domains.issuer }}
+{{- $domainIssuerKind := .Values.domains.issuerKind }}
+{{- if not $domainIssuer }}
+{{- $domainIssuer = $issuer }}
+{{- $domainIssuerKind = $issuerKind }}
+{{- if .Values.gateway.acme.enabled }}
+{{- $domainIssuer = printf "%s-http01" .Values.gateway.acme.name }}
+{{- $domainIssuerKind = "ClusterIssuer" }}
+{{- end }}
+{{- end }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -28,20 +39,27 @@ metadata:
     app.kubernetes.io/component: operator
 rules:
   # Ployd's CRs: projected from Postgres, status written back.
+  # Every CRD in charts/ployd/crds is listed here (test/chart checks it).
   - apiGroups: ["ployd.dev"]
-    resources: ["projects", "environments", "releases", "jobs", "ploydconfigs"]
+    resources: ["projects", "environments", "releases", "jobs", "ploydconfigs", "domains"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["ployd.dev"]
-    resources: ["projects/status", "environments/status", "releases/status", "jobs/status", "ploydconfigs/status"]
+    resources: ["projects/status", "environments/status", "releases/status", "jobs/status", "ploydconfigs/status",
+                "domains/status"]
     verbs: ["get", "update", "patch"]
-  # Owner references with blockOwnerDeletion.
+  # Owner references with blockOwnerDeletion (a Domain owns its
+  # Certificate and ListenerSet, WP-17).
   - apiGroups: ["ployd.dev"]
-    resources: ["projects/finalizers", "environments/finalizers", "ploydconfigs/finalizers"]
+    resources: ["projects/finalizers", "environments/finalizers", "ploydconfigs/finalizers", "domains/finalizers"]
     verbs: ["update"]
-  # Team namespaces ployd-t-<team-slug> (created, never deleted).
+  # Team namespaces ployd-t-<team-slug> (WP-18: watched, and deleted with
+  # their team) and their ResourceQuota and LimitRange.
   - apiGroups: [""]
     resources: ["namespaces"]
-    verbs: ["get", "create", "patch"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["resourcequotas", "limitranges"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["create", "patch"]
@@ -72,9 +90,11 @@ rules:
     resources: ["networkpolicies"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   {{- if .Values.gateway.enabled }}
-  # WP-08: the shared Gateway, SPA HTTPRoutes and the edge ReferenceGrants.
+  # WP-08: the shared Gateway, SPA HTTPRoutes and the edge ReferenceGrants
+  # (also the preview wake routes', WP-16); WP-17: a custom domain's
+  # ListenerSet and cert-manager Certificate.
   - apiGroups: ["gateway.networking.k8s.io"]
-    resources: ["gateways", "httproutes", "referencegrants"]
+    resources: ["gateways", "httproutes", "referencegrants", "listenersets"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["cert-manager.io"]
     resources: ["certificates"]
@@ -171,6 +191,8 @@ spec:
             - --issuer-kind={{ $issuerKind }}
             - --edge-service={{ .Values.gateway.edgeService }}
             - --edge-port={{ .Values.gateway.edgePort }}
+            - --domain-issuer={{ $domainIssuer }}
+            - --domain-issuer-kind={{ $domainIssuerKind }}
             - --min-replicas={{ .Values.workloads.minReplicas }}
             - --max-replicas={{ .Values.workloads.maxReplicas }}
             - --rollout-timeout={{ .Values.workloads.rolloutTimeout }}

@@ -11,6 +11,7 @@ import (
 	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
 	"github.com/thebluefowl/ployd/internal/authz"
 	"github.com/thebluefowl/ployd/internal/db"
+	"github.com/thebluefowl/ployd/internal/teamquota"
 )
 
 type openapiEmail = openapi_types.Email
@@ -45,7 +46,11 @@ func userToAPI(u db.User) apiv1.User {
 }
 
 func teamToAPI(t db.Team) apiv1.Team {
-	return apiv1.Team{Id: t.ID, Slug: t.Slug, Name: t.Name, Namespace: new(t.Namespace), CreatedAt: new(t.CreatedAt.UTC())}
+	out := apiv1.Team{Id: t.ID, Slug: t.Slug, Name: t.Name, Namespace: new(t.Namespace), CreatedAt: new(t.CreatedAt.UTC())}
+	if len(t.Quota) > 0 {
+		out.Quota = new(quotaToAPI(teamquota.FromMap(t.Quota))) // the team's overrides (WP-18 d)
+	}
+	return out
 }
 
 func roleToAPI(r db.Role, members int) apiv1.Role {
@@ -78,8 +83,14 @@ func projectToAPI(p db.Project, prodHostname string) apiv1.Project {
 }
 
 func envToAPI(e db.Environment) apiv1.Environment {
+	state := e.State
+	if e.QueuedAt != nil && e.Asleep && state != "deleted" {
+		// The operator mirrors a sleeping Deployment as "sleeping"; a wake
+		// the cap refused is still waiting.
+		state = "queued"
+	}
 	out := apiv1.Environment{Id: e.ID, ProjectId: e.ProjectID, Kind: apiv1.EnvironmentKind(e.Kind),
-		Hostname: e.Hostname, Url: urlOf(e.Hostname), State: apiv1.EnvironmentState(e.State),
+		Hostname: e.Hostname, Url: urlOf(e.Hostname), State: apiv1.EnvironmentState(state),
 		CurrentReleaseId: e.CurrentReleaseID, LastRequestAt: e.LastRequestAt, CountsTowardCap: new(false),
 		CreatedAt: new(e.CreatedAt.UTC())}
 	out.Ref.Branch, out.Ref.PullRequest = e.RefBranch, e.RefPR

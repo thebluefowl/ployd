@@ -21,11 +21,40 @@ type DomainSpec struct {
 	// OwnershipToken is the value expected in the TXT record
 	// _ployd-challenge.<hostname>.
 	OwnershipToken string `json:"ownershipToken"`
+	// Verification is what ployd-api's DNS check found (WP-17): the
+	// operator asks for a certificate and attaches a listener only once
+	// it is Verified. Empty means PendingDNS.
+	// +optional
+	Verification DomainVerification `json:"verification,omitempty"`
+	// VerificationMessage says why a check failed.
+	// +optional
+	VerificationMessage string `json:"verificationMessage,omitempty"`
 }
+
+// DomainVerification is the result of ployd-api's DNS and TXT check.
+// +kubebuilder:validation:Enum=PendingDNS;PendingOwnership;Verified;Failed
+type DomainVerification string
+
+// The DNS check results.
+const (
+	VerificationPendingDNS       DomainVerification = "PendingDNS"
+	VerificationPendingOwnership DomainVerification = "PendingOwnership"
+	VerificationVerified         DomainVerification = "Verified"
+	VerificationFailed           DomainVerification = "Failed"
+)
 
 // DomainPhase mirrors the API's Domain.state.
 // +kubebuilder:validation:Enum=PendingDNS;PendingOwnership;PendingCertificate;Active;Error
 type DomainPhase string
+
+// The Domain phases.
+const (
+	DomainPendingDNS         DomainPhase = "PendingDNS"
+	DomainPendingOwnership   DomainPhase = "PendingOwnership"
+	DomainPendingCertificate DomainPhase = "PendingCertificate"
+	DomainActive             DomainPhase = "Active"
+	DomainError              DomainPhase = "Error"
+)
 
 // DomainStatus is the observed state of a Domain.
 type DomainStatus struct {

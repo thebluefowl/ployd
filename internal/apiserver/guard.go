@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -36,8 +37,12 @@ const (
 	permBreakGlass    = "break-glass"
 )
 
-// notYet lists Phase 1 operations another work package implements; they
-// answer 501 until it lands.
+// releasePhase is the highest roadmap phase this release serves.
+const releasePhase = 2
+
+// notYet lists operations of a served phase that a work package has not
+// implemented yet; they answer 501 until it lands. Each package deletes
+// its own entries.
 var notYet = map[string]string{}
 
 func loadOps() (map[string]opInfo, error) {
@@ -129,6 +134,7 @@ type Target struct {
 	EnvVar  *db.EnvVar
 	Job     *db.Job
 	JobRun  *db.JobRun
+	Domain  *db.Domain
 	// EnvKind is the environment kind an env-dependent permission was
 	// resolved for ("production" or "preview", or an env var scope).
 	EnvKind string
@@ -147,7 +153,7 @@ func targetFrom(r *http.Request) *Target {
 // guard enforces the operation's phase and x-ployd-permission.
 func (s *Server) guard(op opInfo, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if op.Phase > 1 {
+		if op.Phase > releasePhase {
 			writeError(w, http.StatusNotImplemented, "not_implemented",
 				fmt.Sprintf("%s is a Phase %d operation, not available in this release", op.ID, op.Phase))
 			return
@@ -182,9 +188,6 @@ func (s *Server) guard(op opInfo, next http.HandlerFunc) http.HandlerFunc {
 			}
 			next(w, r)
 			return
-		case permBreakGlass:
-			writeError(w, http.StatusForbidden, "forbidden", "break-glass is not available")
-			return
 		}
 		t, err := s.resolve(ctx, op, r)
 		if err != nil {
@@ -192,7 +195,22 @@ func (s *Server) guard(op opInfo, next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		perm := authz.Permission(op.Permission)
-		if family, ok := strings.CutSuffix(op.Permission, ":{env}"); ok {
+		if op.Permission == permBreakGlass {
+			// Reading a secret value is not a permission (WP-18e): the
+			// break-glass action is open to platform admins and to members
+			// who may change the variable anyway (secrets:<its scope> on its
+			// project); the handler demands a reason, audits and notifies.
+			if t.EnvVar == nil {
+				s.fail(w, r, fmt.Errorf("apiserver: break-glass operation %s has no env var target", op.ID))
+				return
+			}
+			p, err := authz.ForEnvironment(authz.ActionSecrets, t.EnvVar.Scope)
+			if err != nil {
+				s.fail(w, r, errBadRequest(err.Error()))
+				return
+			}
+			perm = p
+		} else if family, ok := strings.CutSuffix(op.Permission, ":{env}"); ok {
 			p, err := authz.ForEnvironment(authz.Action(family), t.EnvKind)
 			if err != nil {
 				s.fail(w, r, errBadRequest(err.Error()))
@@ -212,6 +230,13 @@ func (s *Server) guard(op opInfo, next http.HandlerFunc) http.HandlerFunc {
 			projectID := ""
 			if t.Project != nil {
 				projectID = t.Project.ID
+			}
+			if m, member := c.Memberships[t.Team.ID]; member && !c.PlatformAdmin && projectID != "" &&
+				len(m.ProjectIDs) > 0 && !slices.Contains(m.ProjectIDs, projectID) {
+				// A member limited to some of the team's projects knows the
+				// team: another project of it is forbidden, not hidden.
+				writeError(w, http.StatusForbidden, "forbidden", "your membership is limited to other projects of this team")
+				return
 			}
 			if !c.Allowed(authz.View, t.Team.ID, projectID) {
 				// Do not reveal that the object exists.
@@ -313,6 +338,15 @@ func (s *Server) resolve(ctx context.Context, op opInfo, r *http.Request) (*Targ
 		}
 		t.Job = &j
 		if err := setProject(j.ProjectID); err != nil {
+			return nil, err
+		}
+	case r.PathValue("domain") != "":
+		d, err := st.Domains.Get(ctx, r.PathValue("domain"))
+		if err != nil {
+			return nil, notFound(err)
+		}
+		t.Domain = &d
+		if err := setProject(d.ProjectID); err != nil {
 			return nil, err
 		}
 	case r.PathValue("environment") != "":

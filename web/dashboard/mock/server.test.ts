@@ -239,4 +239,46 @@ describe("mock API", () => {
     expect(runs.items).toHaveLength(1);
     expect((await api("DELETE", `/jobs/${j.id}`)).status).toBe(204);
   });
+
+  it("serves the platform admin area: install settings, users and team quotas (WP-18)", async () => {
+    await fetch(`${base}/__mock/reset`, { method: "POST" });
+    const { data: before } = await api<{ teamQuota: { cpu: string }; retention: { jobRunsDays: number } }>("GET", "/install");
+    expect(before.teamQuota.cpu).toBe("8");
+    const { data: after } = await api<{ teamQuota: { cpu: string; memory: string }; retention: { jobRunsDays: number } }>("PATCH", "/install", {
+      teamQuota: { cpu: "4" },
+      retention: { jobRunsDays: 7 },
+    });
+    expect(after.teamQuota).toMatchObject({ cpu: "4", memory: "16Gi" });
+    expect(after.retention.jobRunsDays).toBe(7);
+    expect((await api("PATCH", "/install", { teamQuota: { cpu: "lots" } })).status).toBe(400);
+    const { data: users } = await api<{ items: { platformAdmin: boolean; teams: unknown[] }[] }>("GET", "/users?limit=50");
+    expect(users.items.length).toBeGreaterThan(1);
+    expect(users.items.every((u) => Array.isArray(u.teams))).toBe(true);
+    const { status, data: t } = await api<{ quota: { cpu: string } }>("PUT", `/teams/${team}/quota`, { cpu: "2", pods: 20 });
+    expect(status).toBe(200);
+    expect(t.quota.cpu).toBe("2");
+    const { data: teams } = await api<{ items: { id: string; quota?: { pods: number } }[] }>("GET", "/teams");
+    expect(teams.items.find((x) => x.id === team)?.quota?.pods).toBe(20);
+    expect((await api("PUT", "/teams/team_nope/quota", { cpu: "2" })).status).toBe(404);
+    expect((await api("PUT", `/teams/${team}/quota`, { memory: "16 gigs" })).status).toBe(400);
+    await fetch(`${base}/__mock/reset`, { method: "POST" });
+  });
+
+  it("adds a custom domain, refuses reserved and taken names, and checks it through to active", async () => {
+    const { data: projects } = await api<{ items: { id: string }[] }>("GET", `/teams/${team}/projects`);
+    const a = projects.items[0].id;
+    const { data: other } = await api<{ id: string }>("POST", `/teams/${team}/projects`, { name: "Marketing site", repo: { owner: "acme", name: "marketing-site", installationId: 1001 } });
+    const b = other.id;
+    const { status, data: d } = await api<{ id: string; state: string; dns: { ownershipRecord: string } }>("POST", `/projects/${a}/domains`, { hostname: "www.acme.com" });
+    expect(status).toBe(201);
+    expect(d.dns.ownershipRecord).toBe("_ployd-challenge.www.acme.com");
+    expect((await api<{ error: { code: string } }>("POST", `/projects/${b}/domains`, { hostname: "www.acme.com" })).data.error.code).toBe("hostname_taken");
+    expect((await api<{ error: { code: string } }>("POST", `/projects/${a}/domains`, { hostname: "api.apps.example.com" })).data.error.code).toBe("hostname_reserved");
+    let state = d.state;
+    for (let i = 0; i < 4 && state !== "active"; i++) state = (await api<{ state: string }>("POST", `/domains/${d.id}/verify`)).data.state;
+    expect(state).toBe("active");
+    expect((await api<{ items: unknown[] }>("GET", `/projects/${a}/domains`)).data.items).toHaveLength(1);
+    expect((await api("DELETE", `/domains/${d.id}`)).status).toBe(204);
+    expect((await api("GET", `/domains/${d.id}`)).status).toBe(404);
+  });
 });

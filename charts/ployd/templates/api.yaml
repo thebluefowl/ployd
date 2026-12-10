@@ -36,6 +36,7 @@ spec:
           env:
             {{- include "ployd.commonEnv" . | nindent 12 }}
             {{- include "ployd.env.githubWeb" . | nindent 12 }}
+            {{- include "ployd.env.oidc" . | nindent 12 }}
             {{- include "ployd.env.edgeToken" . | nindent 12 }}
             - name: PLOYD_INSTALL_CONFIG
               value: kubernetes
@@ -49,6 +50,21 @@ spec:
             {{- if not .Values.api.jobs.enabled }}
             - name: PLOYD_JOBS
               value: "off"
+            {{- end }}
+            # Custom domains (WP-17): where they must point and the DNS check.
+            - name: PLOYD_DOMAINS_INTERVAL
+              value: {{ .Values.domains.checkInterval | default "1m" | quote }}
+            {{- with .Values.domains.target }}
+            - name: PLOYD_DOMAINS_TARGET
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.domains.addresses }}
+            - name: PLOYD_DOMAINS_ADDRESSES
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with .Values.domains.nameserver }}
+            - name: PLOYD_DOMAINS_NAMESERVER
+              value: {{ . | quote }}
             {{- end }}
             {{- with .Values.api.publicURL }}
             - name: PLOYD_PUBLIC_URL

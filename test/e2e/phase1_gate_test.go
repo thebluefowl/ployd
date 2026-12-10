@@ -480,6 +480,7 @@ func startSink(t *testing.T, ns string) *sink {
 		},
 	}
 	_, _ = runE(60*time.Second, "kubectl", "-n", ns, "delete", "pod", sinkName, "--ignore-not-found", "--wait=true")
+	restrictPod(objs[0]["spec"].(map[string]any)) // team namespaces enforce "restricted" (WP-18)
 	for i, o := range objs {
 		b, _ := json.Marshal(o)
 		f := filepath.Join(t.TempDir(), fmt.Sprintf("sink-%d.json", i))
@@ -717,7 +718,7 @@ func hmacSigned(secret string, body []byte) map[string]string {
 // without credentials and with them, and its pages.
 func routeChecks(t *testing.T, files fs.FS, sec gateSecrets, marker string) []routeCheck {
 	t.Helper()
-	pptx, err := fs.ReadFile(files, "lib/assets/sample.pptx")
+	pptx, err := fs.ReadFile(files, gen.SampleFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -784,7 +785,7 @@ func routeChecks(t *testing.T, files fs.FS, sec gateSecrets, marker string) []ro
 			add(ok)
 		case strings.HasPrefix(path, "/api/auth/"):
 			add(routeCheck{name: "public", want: 200, check: jsonOK})
-		case path == "/api/files/sample":
+		case path == "/"+gen.SampleFileRoute:
 			add(routeCheck{name: "no cookie", want: 401})
 			add(routeCheck{name: "the .pptx", cookie: gateCookie, want: 200, check: func(b string) error {
 				var file struct {
