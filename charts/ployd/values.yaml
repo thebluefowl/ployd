@@ -455,6 +455,28 @@ github:
   # A Secret with keys app-private-key, webhook-secret, client-secret.
   existingSecret: ""
 
+# WP-18a: sign-in with an OpenID Connect provider (Okta, Google Workspace,
+# Entra ID, Keycloak) beside GitHub. Off while issuer is empty. Register
+# <publicURL>/api/v1/auth/oidc/callback as the redirect URI at the
+# provider. Who may sign in is the install's signIn rules (oidcGroups,
+# invitedEmails; set in the admin area); teamMapping makes members of a
+# provider group members of a team on sign-in.
+signIn:
+  oidc:
+    issuer: ""
+    clientId: ""
+    clientSecret: ""
+    # A Secret with key client-secret (instead of clientSecret).
+    existingSecret: ""
+    # Requested besides openid; empty: email, profile, groups.
+    scopes: []
+    groupsClaim: groups
+    # Label of the dashboard's sign-in button.
+    displayName: SSO
+    # e.g. [{group: platform-team, team: default, role: owner}]; role is a
+    # role name or default template of that team (default developer).
+    teamMapping: []
+
 # WP-32: backups of the control-plane Postgres. Mirrored into PloydConfig
 # spec.backup; with postgres.mode cnpg the chart renders a barman-cloud
 # ObjectStore, WAL archiving on the Cluster and a ScheduledBackup. With an

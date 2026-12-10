@@ -104,6 +104,74 @@ paths:
       responses:
         "302":
           description: Redirect to the dashboard, with the session cookie set on success.
+  /auth/providers:
+    get:
+      tags: [auth]
+      operationId: getAuthProviders
+      summary: The sign-in methods this install offers (for the sign-in page)
+      x-ployd-phase: 2
+      x-ployd-permission: public
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [github]
+                properties:
+                  github: { type: boolean, description: "GitHub OAuth sign-in is offered." }
+                  oidc:
+                    type: object
+                    description: Present when OIDC sign-in is configured (chart values signIn.oidc).
+                    required: [displayName]
+                    properties:
+                      displayName: { type: string, example: Okta }
+  /auth/oidc/login:
+    get:
+      tags: [auth]
+      operationId: oidcLogin
+      summary: Start OIDC sign-in (WP-18a)
+      description: |
+        Redirects to the configured OpenID Connect provider (authorization
+        code flow with PKCE and a nonce). 404 when OIDC is not configured.
+      x-ployd-phase: 2
+      x-ployd-permission: public
+      security: []
+      parameters:
+        - name: redirect_to
+          in: query
+          description: Path on the dashboard to return to after sign-in. Must be a relative path.
+          schema: { type: string }
+      responses:
+        "302":
+          description: Redirect to the provider.
+        "404": { $ref: "#/components/responses/NotFound" }
+  /auth/oidc/callback:
+    get:
+      tags: [auth]
+      operationId: oidcCallback
+      summary: Finish OIDC sign-in
+      description: |
+        Checks the state, exchanges the code, verifies the ID token and its
+        nonce, applies the sign-in rules (an OIDC group in
+        `signIn.oidcGroups`, an invited verified email, or a platform admin)
+        and the group-to-team mapping, and sets the session cookie. A
+        refused account is redirected to the dashboard's sign-in page with
+        `error=not_allowed`; a failed exchange or verification with
+        `error=oidc`.
+      x-ployd-phase: 2
+      x-ployd-permission: public
+      security: []
+      parameters:
+        - { name: code, in: query, schema: { type: string } }
+        - { name: state, in: query, required: true, schema: { type: string } }
+        - { name: error, in: query, description: "Set by the provider when it refused.", schema: { type: string } }
+      responses:
+        "302":
+          description: Redirect to the dashboard, with the session cookie set on success.
+        "400": { $ref: "#/components/responses/BadRequest" }
   /auth/logout:
     post:
       tags: [auth]
@@ -778,8 +846,10 @@ paths:
       description: |
         Reading a secret value is not a permission (WP-18e). This action
         needs a reason; it is written to the audit log and the members of
-        the team with roles:manage are notified. Platform admins may use
-        it; who else may is decided in WP-18.
+        the team with roles:manage are notified (a `secret.revealed` event
+        the dashboard shows them). Platform admins may use it, and so may a
+        member whose role may change the variable (`secrets:<scope>` on its
+        project); nobody else.
       x-ployd-phase: 2
       x-ployd-permission: break-glass
       requestBody:

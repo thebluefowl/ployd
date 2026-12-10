@@ -76,6 +76,7 @@ export function createMockHandler(store: MockStore) {
     },
     true,
   );
+  route("GET", "/auth/providers", () => ({ github: true, oidc: { displayName: "SSO" } }), true);
   route("POST", "/auth/logout", ({ res }) => {
     res.setHeader("set-cookie", `${SESSION}=; Path=/; Max-Age=0`);
     json(res, 204);

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -49,11 +50,6 @@ var notYet = map[string]string{
 	// WP-17 custom domains
 	"listDomains": "WP-17", "createDomain": "WP-17", "getDomain": "WP-17",
 	"deleteDomain": "WP-17", "verifyDomain": "WP-17",
-	// WP-18 teams, roles, OIDC, tokens, break-glass
-	"createTeam": "WP-18", "updateTeam": "WP-18", "deleteTeam": "WP-18",
-	"setMember": "WP-18", "removeMember": "WP-18",
-	"createRole": "WP-18", "updateRole": "WP-18", "deleteRole": "WP-18",
-	"revealEnvVar": "WP-18", "listTokens": "WP-18", "createToken": "WP-18", "deleteToken": "WP-18",
 }
 
 func loadOps() (map[string]opInfo, error) {
@@ -198,9 +194,6 @@ func (s *Server) guard(op opInfo, next http.HandlerFunc) http.HandlerFunc {
 			}
 			next(w, r)
 			return
-		case permBreakGlass:
-			writeError(w, http.StatusForbidden, "forbidden", "break-glass is not available")
-			return
 		}
 		t, err := s.resolve(ctx, op, r)
 		if err != nil {
@@ -208,7 +201,22 @@ func (s *Server) guard(op opInfo, next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		perm := authz.Permission(op.Permission)
-		if family, ok := strings.CutSuffix(op.Permission, ":{env}"); ok {
+		if op.Permission == permBreakGlass {
+			// Reading a secret value is not a permission (WP-18e): the
+			// break-glass action is open to platform admins and to members
+			// who may change the variable anyway (secrets:<its scope> on its
+			// project); the handler demands a reason, audits and notifies.
+			if t.EnvVar == nil {
+				s.fail(w, r, fmt.Errorf("apiserver: break-glass operation %s has no env var target", op.ID))
+				return
+			}
+			p, err := authz.ForEnvironment(authz.ActionSecrets, t.EnvVar.Scope)
+			if err != nil {
+				s.fail(w, r, errBadRequest(err.Error()))
+				return
+			}
+			perm = p
+		} else if family, ok := strings.CutSuffix(op.Permission, ":{env}"); ok {
 			p, err := authz.ForEnvironment(authz.Action(family), t.EnvKind)
 			if err != nil {
 				s.fail(w, r, errBadRequest(err.Error()))
@@ -228,6 +236,13 @@ func (s *Server) guard(op opInfo, next http.HandlerFunc) http.HandlerFunc {
 			projectID := ""
 			if t.Project != nil {
 				projectID = t.Project.ID
+			}
+			if m, member := c.Memberships[t.Team.ID]; member && !c.PlatformAdmin && projectID != "" &&
+				len(m.ProjectIDs) > 0 && !slices.Contains(m.ProjectIDs, projectID) {
+				// A member limited to some of the team's projects knows the
+				// team: another project of it is forbidden, not hidden.
+				writeError(w, http.StatusForbidden, "forbidden", "your membership is limited to other projects of this team")
+				return
 			}
 			if !c.Allowed(authz.View, t.Team.ID, projectID) {
 				// Do not reveal that the object exists.

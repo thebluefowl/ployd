@@ -24,6 +24,7 @@ import (
 	"github.com/thebluefowl/ployd/internal/apiserver"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/jobs"
+	"github.com/thebluefowl/ployd/internal/oidc"
 	"github.com/thebluefowl/ployd/internal/version"
 	"github.com/thebluefowl/ployd/migrations"
 )
@@ -86,6 +87,11 @@ func run(addr string) error {
 		WebhookSecret: cfg.WebhookSecret, PublicURL: cfg.PublicURL, InsecureCookies: cfg.InsecureCookies, Logger: log}
 	if runner != nil {
 		apiCfg.Jobs = runner
+	}
+	if cfg.OIDC != nil {
+		if apiCfg.OIDC, err = oidc.New(*cfg.OIDC); err != nil {
+			return err
+		}
 	}
 	api, err := apiserver.New(apiCfg)
 	if err != nil {

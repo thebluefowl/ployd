@@ -14,23 +14,6 @@ import (
 
 func (s *Server) later(w http.ResponseWriter) { notImplemented(w, "this operation") }
 
-func (s *Server) CreateTeam(w http.ResponseWriter, _ *http.Request)                 { s.later(w) }
-func (s *Server) UpdateTeam(w http.ResponseWriter, _ *http.Request, _ apiv1.TeamId) { s.later(w) }
-func (s *Server) DeleteTeam(w http.ResponseWriter, _ *http.Request, _ apiv1.TeamId) { s.later(w) }
-func (s *Server) SetMember(w http.ResponseWriter, _ *http.Request, _ apiv1.TeamId, _ string) {
-	s.later(w)
-}
-func (s *Server) RemoveMember(w http.ResponseWriter, _ *http.Request, _ apiv1.TeamId, _ string) {
-	s.later(w)
-}
-func (s *Server) CreateRole(w http.ResponseWriter, _ *http.Request, _ apiv1.TeamId) { s.later(w) }
-func (s *Server) UpdateRole(w http.ResponseWriter, _ *http.Request, _ apiv1.TeamId, _ apiv1.RoleId) {
-	s.later(w)
-}
-func (s *Server) DeleteRole(w http.ResponseWriter, _ *http.Request, _ apiv1.TeamId, _ apiv1.RoleId) {
-	s.later(w)
-}
-func (s *Server) RevealEnvVar(w http.ResponseWriter, _ *http.Request, _ string)        { s.later(w) }
 func (s *Server) ApproveBuild(w http.ResponseWriter, _ *http.Request, _ apiv1.BuildId) { s.later(w) }
 func (s *Server) DeleteEnvironment(w http.ResponseWriter, _ *http.Request, _ apiv1.EnvironmentId) {
 	s.later(w)
@@ -49,9 +32,6 @@ func (s *Server) CreateDomain(w http.ResponseWriter, _ *http.Request, _ apiv1.Pr
 func (s *Server) GetDomain(w http.ResponseWriter, _ *http.Request, _ string)             { s.later(w) }
 func (s *Server) DeleteDomain(w http.ResponseWriter, _ *http.Request, _ string)          { s.later(w) }
 func (s *Server) VerifyDomain(w http.ResponseWriter, _ *http.Request, _ string)          { s.later(w) }
-func (s *Server) ListTokens(w http.ResponseWriter, _ *http.Request)                      { s.later(w) }
-func (s *Server) CreateToken(w http.ResponseWriter, _ *http.Request)                     { s.later(w) }
-func (s *Server) DeleteToken(w http.ResponseWriter, _ *http.Request, _ string)           { s.later(w) }
 
 // StreamBuildLogs implements GET /builds/{build}/logs through Config.Streams.
 func (s *Server) StreamBuildLogs(w http.ResponseWriter, r *http.Request, build apiv1.BuildId, params apiv1.StreamBuildLogsParams) {

@@ -15,6 +15,8 @@ import { NewProject } from "./pages/NewProject.tsx";
 import { ProjectLayout } from "./pages/ProjectLayout.tsx";
 import { Projects } from "./pages/Projects.tsx";
 import { Settings } from "./pages/Settings.tsx";
+import { Team } from "./pages/Team.tsx";
+import { Tokens } from "./pages/Tokens.tsx";
 import { PermissionsProvider, permissionsFor } from "./permissions.tsx";
 
 export function App() {
@@ -24,6 +26,8 @@ export function App() {
       <Route element={<Shell />}>
         <Route index element={<Projects />} />
         <Route path="new" element={<NewProject />} />
+        <Route path="team" element={<Team />} />
+        <Route path="tokens" element={<Tokens />} />
         <Route path="projects/:projectId" element={<ProjectLayout />}>
           <Route index element={<Deployments />} />
           <Route path="builds/:buildId" element={<BuildLog />} />
@@ -92,6 +96,8 @@ function Shell() {
               ))}
             </select>
           )}
+          <Link to="/team">Team</Link>
+          <Link to="/tokens">Tokens</Link>
           <span className="spacer" />
           <span className="muted">{data.user.githubLogin ?? data.user.name}</span>
           <button className="btn btn-ghost" onClick={logout}>
