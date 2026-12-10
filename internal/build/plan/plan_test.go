@@ -35,7 +35,8 @@ func TestViteNPM(t *testing.T) {
 		".nvmrc":            "v22.3.0\n",
 	}, plan.Project{})
 	want := plan.Plan{Root: ".", Framework: "vite", Workload: "spa", PackageManager: "npm", InstallDir: ".",
-		Install: "npm ci", Build: "npm run build", Output: "dist", Node: "22", Sync: map[string]any{}}
+		Install: "npm ci", Build: "npm run build", Output: "dist", Node: "22",
+		NodeRequest: plan.NodeRequest{Source: ".nvmrc", Value: "v22.3.0"}, Sync: map[string]any{}}
 	if !reflect.DeepEqual(p, want) {
 		t.Fatalf("plan = %+v\nwant  %+v", p, want)
 	}
@@ -83,7 +84,7 @@ func TestDetection(t *testing.T) {
 	}{
 		{map[string]string{"index.html": "x"}, "static", "spa", ".", "none"},
 		{map[string]string{"package.json": `{"dependencies":{"react-scripts":"5"},"scripts":{"build":"react-scripts build"}}`, "yarn.lock": ""}, "create-react-app", "spa", "build", "yarn"},
-		{map[string]string{"package.json": `{"dependencies":{"next":"15"}}`}, "nextjs", "node-server", "dist", "npm"},
+		{map[string]string{"package.json": `{"dependencies":{"next":"15"}}`}, "nextjs", "node-server", "out", "npm"},
 		{map[string]string{"package.json": `{"scripts":{"start":"node server.js"}}`}, "node", "node-server", "dist", "npm"},
 	}
 	for _, c := range cases {
@@ -163,7 +164,8 @@ shutdown_grace = "45s"
 route_timeout = "2m"
 `}, plan.Project{})
 	want := &plan.Server{Flavor: "express", Start: "node build/index.js", Port: 8080, HealthPath: "/healthz",
-		ShutdownGraceSeconds: 45, RouteTimeoutSeconds: 120, InstallCommand: "npm ci --omit=dev", BuildCommand: "npm run compile"}
+		ShutdownGraceSeconds: 45, RouteTimeoutSeconds: 120, InstallCommand: "npm ci --omit=dev", BuildCommand: "npm run compile",
+		Builder: plan.BuilderRailpack}
 	if !reflect.DeepEqual(p.Server, want) {
 		t.Fatalf("server %+v\nwant   %+v", p.Server, want)
 	}

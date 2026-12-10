@@ -1,0 +1,21 @@
+{
+  "name": "next-isr",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ployd fixture (WP-15): a Next.js App Router app with an ISR page, revalidatePath, a public file, and no output: 'standalone' in its config (the builder adds it).",
+  "scripts": {
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "next": "14.2.35",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.10",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "typescript": "^5.5.3"
+  }
+}

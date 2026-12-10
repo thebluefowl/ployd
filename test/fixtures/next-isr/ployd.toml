@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# A Next.js server (detected), its config wrapped to build standalone.
+[server]
+health_path = "/api/health"

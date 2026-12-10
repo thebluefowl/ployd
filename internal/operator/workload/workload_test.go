@@ -290,3 +290,68 @@ func TestNetworkPolicies(t *testing.T) {
 		t.Fatal("dns", allow.Egress[0])
 	}
 }
+
+// WP-15: a node-server release with static mounts gets an HTTPRoute rule
+// sending /_next/static/ (prefix) and each public file (exact) to the
+// ployd-edge Service, beside the app's rule, plus the team's
+// ReferenceGrant; without an edge Service or mounts nothing changes.
+func TestNodeServerStaticRule(t *testing.T) {
+	in := nodeInput()
+	key := "manifests/" + relID + ".json"
+	in.Release.Spec.Workload.NodeServer.RouteTimeoutSeconds = 120
+	in.Release.Spec.Workload.NodeServer.StaticMounts = []v1alpha1.StaticMount{{PathPrefix: "/_next/static/", ManifestKey: key},
+		{PathPrefix: "/favicon.ico", ManifestKey: key}, {PathPrefix: "/", ManifestKey: key}}
+	d := workload.NodeServer{EdgeNamespace: "ployd-system", EdgeService: "ployd-edge", EdgePort: 80}
+	objs, err := d.Render(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var route, grant *unstructured.Unstructured
+	for _, o := range objs {
+		if u, ok := o.(*unstructured.Unstructured); ok {
+			switch u.GroupVersionKind() {
+			case workload.HTTPRouteGVK:
+				route = u
+			case workload.ReferenceGrantGVK:
+				grant = u
+			}
+		}
+	}
+	if route == nil || grant == nil || grant.GetNamespace() != "ployd-system" || grant.GetName() != workload.ReferenceGrantName(ns) {
+		t.Fatalf("objects %v", objs)
+	}
+	rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
+	if len(rules) != 2 {
+		t.Fatalf("rules %v", rules)
+	}
+	static := rules[0].(map[string]any)
+	matches := static["matches"].([]any)
+	if len(matches) != 2 {
+		t.Fatalf("matches %v", matches)
+	}
+	m0 := matches[0].(map[string]any)["path"].(map[string]any)
+	m1 := matches[1].(map[string]any)["path"].(map[string]any)
+	if m0["type"] != "PathPrefix" || m0["value"] != "/_next/static" || m1["type"] != "Exact" || m1["value"] != "/favicon.ico" {
+		t.Fatalf("matches %v", matches)
+	}
+	ref := static["backendRefs"].([]any)[0].(map[string]any)
+	if ref["name"] != "ployd-edge" || ref["namespace"] != "ployd-system" || ref["port"] != int64(80) || static["timeouts"] != nil {
+		t.Fatalf("static backend %v", static)
+	}
+	app := rules[1].(map[string]any)
+	if app["matches"] != nil || app["timeouts"].(map[string]any)["request"] != "120s" {
+		t.Fatalf("app rule %v", app)
+	}
+	// No edge configured: the pods serve everything.
+	objs, _ = workload.NodeServer{}.Render(in)
+	for _, o := range objs {
+		if u, ok := o.(*unstructured.Unstructured); ok && u.GroupVersionKind() == workload.HTTPRouteGVK {
+			if rules, _, _ := unstructured.NestedSlice(u.Object, "spec", "rules"); len(rules) != 1 {
+				t.Fatalf("rules without an edge: %v", rules)
+			}
+		}
+		if u, ok := o.(*unstructured.Unstructured); ok && u.GroupVersionKind() == workload.ReferenceGrantGVK {
+			t.Fatal("a ReferenceGrant without static mounts")
+		}
+	}
+}

@@ -39,8 +39,39 @@ var ErrTooLarge = errors.New("source: tarball too large")
 // keptNames are files a Snapshot keeps the content of (plan detection and
 // the workspace graph read them); every file gets a content hash.
 var keptNames = map[string]bool{
-	"package.json": true, "ployd.toml": true, "pnpm-workspace.yaml": true,
+	"package.json": true, "ployd.toml": true, "pnpm-workspace.yaml": true, "vercel.json": true,
 	".nvmrc": true, ".node-version": true, ".yarnrc.yml": true,
+}
+
+// keptPrefixes are file name prefixes whose content is kept when small
+// (WP-15): Next.js config and the route segment files whose maxDuration
+// sets the gateway timeout.
+var keptPrefixes = []string{"next.config.", "route.", "page.", "layout."}
+
+// maxKeptSource is the largest source file kept for a maxDuration scan.
+const maxKeptSource = 256 << 10
+
+func kept(name string, size int64) bool {
+	base := path.Base(name)
+	if keptNames[base] {
+		return size <= MaxKeptFile
+	}
+	if size > maxKeptSource || strings.Contains(name, "node_modules/") {
+		return false
+	}
+	switch path.Ext(base) {
+	case ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx":
+	default:
+		return false
+	}
+	for _, p := range keptPrefixes {
+		if strings.HasPrefix(base, p) {
+			return true
+		}
+	}
+	// Pages Router API routes may export maxDuration too.
+	return strings.HasPrefix(name, "pages/api/") || strings.Contains(name, "/pages/api/") ||
+		strings.HasPrefix(name, "src/pages/api/")
 }
 
 // entry is one file of the tree.
@@ -127,7 +158,7 @@ func ReadSnapshot(r io.Reader) (*Snapshot, error) {
 		}
 		hh := sha256.New()
 		var keep []byte
-		if keptNames[path.Base(name)] && h.Size <= MaxKeptFile {
+		if kept(name, h.Size) {
 			b, err := io.ReadAll(io.TeeReader(body, hh))
 			if err != nil {
 				return err

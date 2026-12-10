@@ -437,7 +437,17 @@ func (s *Scheduler) prepare(ctx context.Context, j db.BuildJob, buf *logs.Buffer
 	}
 
 	var ok bool
-	if p.image, ok = s.cfg.Images[p.plan.Node]; !ok {
+	if p.image, ok = s.cfg.Images[p.plan.Node]; !ok && p.plan.Workload == plan.WorkloadNodeServer {
+		// A server image's Node.js comes from its base image (Railpack's
+		// or image.NodeBaseImage), not from the builder pod's: any
+		// builder will do (WP-15).
+		if p.image, ok = s.cfg.Images[plan.DefaultNode]; !ok {
+			if ks := keys(s.cfg.Images); len(ks) > 0 {
+				p.image, ok = s.cfg.Images[ks[0]], true
+			}
+		}
+	}
+	if !ok {
 		return nil, fail(pods.ReasonError, "Node.js %s is not available in the builder (available: %s)",
 			p.plan.Node, strings.Join(keys(s.cfg.Images), ", "))
 	}
@@ -729,6 +739,18 @@ func (s *Scheduler) finishSucceeded(ctx context.Context, j db.BuildJob, p *prepa
 		if err != nil {
 			return err
 		}
+		if img.staticKey != "" {
+			img.staticKey = ManifestKey(rel)
+			if s.Objects != nil {
+				ok, err := s.Objects.Exists(ctx, img.staticKey)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return fail(pods.ReasonError, "the build finished but %s was not written", img.staticKey)
+				}
+			}
+		}
 		return s.publish(ctx, j, p, started, "", rel, nil, img)
 	}
 	mk := ManifestKey(rel)
@@ -748,6 +770,12 @@ func (s *Scheduler) finishSucceeded(ctx context.Context, j db.BuildJob, p *prepa
 type serverImage struct {
 	ref    string // <repo>@sha256:...
 	digest string // sha256:...
+	// staticKey is the manifest of the files ployd-edge serves for the
+	// release (Next.js _next/static and public/), "" when none.
+	staticKey string
+	// staticPaths are public/'s files by URL path (resolved_config
+	// "staticPaths": the operator routes them to ployd-edge).
+	staticPaths []string
 }
 
 // ImageRepo is a project's image repository in the registry.
@@ -758,15 +786,32 @@ func ImageRepo(registry, team, project string) string {
 // resultImage reads the pushed digest from the build pod's result.
 func resultImage(repo, result string) (*serverImage, error) {
 	var r struct {
-		ImageDigest string `json:"imageDigest"`
+		ImageDigest    string   `json:"imageDigest"`
+		StaticManifest bool     `json:"staticManifest"`
+		StaticPaths    []string `json:"staticPaths"`
 	}
 	if err := json.Unmarshal([]byte(result), &r); err != nil || !digestRE.MatchString(r.ImageDigest) {
 		return nil, fail(pods.ReasonError, "the build finished but reported no image digest (%q)", truncate(result, 200))
 	}
-	return &serverImage{ref: repo + "@" + r.ImageDigest, digest: r.ImageDigest}, nil
+	img := &serverImage{ref: repo + "@" + r.ImageDigest, digest: r.ImageDigest}
+	if r.StaticManifest {
+		img.staticKey = "pending" // the release's manifest key, set by the caller
+		for _, p := range r.StaticPaths {
+			if staticPathRE.MatchString(p) && len(img.staticPaths) < maxStaticPaths {
+				img.staticPaths = append(img.staticPaths, p)
+			}
+		}
+	}
+	return img, nil
 }
 
 var digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// staticPathRE is a path a Gateway API path match accepts; maxStaticPaths
+// is the most a release routes to ployd-edge (agent.MaxStaticPaths).
+var staticPathRE = regexp.MustCompile(`^/(?:[-A-Za-z0-9/._~!$&'()*+,;=:@]|%[0-9a-fA-F]{2})*$`)
+
+const maxStaticPaths = 63
 
 // finishReused ends a build whose key matched an earlier build. In the
 // same environment the earlier release becomes current again; in another
@@ -781,6 +826,18 @@ func (s *Scheduler) finishReused(ctx context.Context, j db.BuildJob, p *prepared
 		}
 		_, d, _ := strings.Cut(*old.ImageRef, "@")
 		img = &serverImage{ref: *old.ImageRef, digest: d}
+		// The static assets stay where the earlier build put them: a
+		// manifest is found by its key, whatever release it is named for.
+		if old.StaticManifestKey != nil {
+			img.staticKey = *old.StaticManifestKey
+			if sp, ok := old.ResolvedConfig["staticPaths"].([]any); ok {
+				for _, v := range sp {
+					if p, ok := v.(string); ok {
+						img.staticPaths = append(img.staticPaths, p)
+					}
+				}
+			}
+		}
 	}
 	if p.env == nil || old.EnvironmentID == p.env.ID {
 		mk := ManifestKey(old.ID)
@@ -843,6 +900,10 @@ func (s *Scheduler) publish(ctx context.Context, j db.BuildJob, p *prepared, sta
 				rel := db.Release{ID: current, EnvironmentID: p.env.ID, BuildID: &j.ID,
 					Source: "deploy", Workload: plan.WorkloadSPA, ResolvedConfig: cfg, EnvSnapshotHash: &p.envHash,
 					CreatedBy: j.TriggeredBy}
+				if p.plan.Framework != "" {
+					fw := p.plan.Framework
+					rel.Framework = &fw
+				}
 				if img != nil {
 					rel.Workload = plan.WorkloadNodeServer
 					rel.ImageRef = &img.ref
@@ -852,6 +913,16 @@ func (s *Scheduler) publish(ctx context.Context, j db.BuildJob, p *prepared, sta
 						if sv.HealthPath != "" {
 							rel.HealthPath = &sv.HealthPath
 						}
+						if sv.RouteTimeoutSeconds > 0 {
+							t := sv.RouteTimeoutSeconds
+							rel.RouteTimeoutSeconds = &t
+						}
+					}
+					if img.staticKey != "" {
+						k := img.staticKey
+						rel.StaticManifestKey = &k
+						cfg["staticManifestKey"] = k
+						cfg["staticPaths"] = img.staticPaths
 					}
 				} else {
 					cfg["manifestKey"] = manifestKey
