@@ -292,6 +292,12 @@ edge:
   clusterCIDRs: []
   # Host names proxy rewrites may reach despite the range checks.
   egressAllowHosts: []
+  # Geo headers (WP-16): a MaxMind-format country database (GeoLite2
+  # Country or DB-IP Lite Country, .mmdb, a few MB), as binaryData `key` of
+  # a ConfigMap you create in this namespace. Unset: no geo headers.
+  geoip:
+    configMap: ""
+    key: country.mmdb
   resources:
     requests:
       cpu: 100m

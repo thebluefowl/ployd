@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -48,7 +49,18 @@ type WorkloadConfig struct {
 	FeaturesOf func(*v1alpha1.Release) workload.Features
 	// Network, when set, is the NetworkPolicy of every team namespace.
 	Network *workload.NetworkRules
+	// Inflight, when set, holds a preview's sleep until its pods report no
+	// pending waitUntil work or requests (WP-16, workload.InflightProbe).
+	Inflight PendingProbe
 }
+
+// PendingProbe reads the pending work of an environment's pods.
+type PendingProbe interface {
+	Pending(ctx context.Context, pods []client.Object) (int, error)
+}
+
+// requeueSleepWait is how often a preview waiting to sleep is polled.
+const requeueSleepWait = 10 * time.Second
 
 // EnvSecretSuffix names the per-Environment Secret: <environment CR>-env.
 const EnvSecretSuffix = "-env"
@@ -199,6 +211,14 @@ func (r *EnvironmentReconciler) serve(ctx context.Context, env *v1alpha1.Environ
 	asleep := false
 	if s, ok := drv.(workload.Sleeper); ok {
 		if env.Spec.Asleep {
+			if wait, err := r.pendingBeforeSleep(ctx, env); err != nil || wait != "" {
+				if err != nil {
+					logger.Info("not sleeping yet: pending work unknown", "environment", row.ID, "error", err.Error())
+					wait = "pending work could not be read: " + err.Error()
+				}
+				meta.SetStatusCondition(&env.Status.Conditions, cond(metav1.ConditionTrue, "WaitingToSleep", wait, env.Generation))
+				return ctrl.Result{RequeueAfter: requeueSleepWait}, nil
+			}
 			objs, asleep = s.Sleep(objs), true
 		} else {
 			objs = s.Wake(objs)
@@ -282,6 +302,28 @@ func (r *EnvironmentReconciler) serve(ctx context.Context, env *v1alpha1.Environ
 		meta.SetStatusCondition(&env.Status.Conditions, cond(metav1.ConditionFalse, "RollingOut", rd.Message, env.Generation))
 		return ctrl.Result{RequeueAfter: requeueRolling}, nil
 	}
+}
+
+// pendingBeforeSleep says why a preview may not sleep yet: its pods still
+// have waitUntil work or requests in progress ("" when it may).
+func (r *EnvironmentReconciler) pendingBeforeSleep(ctx context.Context, env *v1alpha1.Environment) (string, error) {
+	if r.Workloads.Inflight == nil {
+		return "", nil
+	}
+	var pods corev1.PodList
+	if err := r.Reader.List(ctx, &pods, client.InNamespace(env.Namespace),
+		client.MatchingLabels{v1alpha1.LabelEnvironment: env.Spec.ID}); err != nil {
+		return "", err
+	}
+	objs := make([]client.Object, 0, len(pods.Items))
+	for i := range pods.Items {
+		objs = append(objs, &pods.Items[i])
+	}
+	n, err := r.Workloads.Inflight.Pending(ctx, objs)
+	if err != nil || n == 0 {
+		return "", err
+	}
+	return fmt.Sprintf("waiting for %d pending task(s) to finish before sleeping", n), nil
 }
 
 // input gathers what the driver renders from.

@@ -28,6 +28,9 @@ func Unstructured(gvk schema.GroupVersionKind, ns, name string) *unstructured.Un
 	return u
 }
 
+// GeoCountryHeader is the client's country, set only by ployd-edge.
+const GeoCountryHeader = "x-ployd-ip-country"
+
 // Backend is a Service an HTTPRoute sends traffic to.
 type Backend struct {
 	// Namespace is "" for the route's own namespace.
@@ -52,7 +55,10 @@ func HTTPRoute(in Input, r *Route, b Backend, timeoutSeconds int32) *unstructure
 	if b.Namespace != "" {
 		ref["namespace"] = b.Namespace
 	}
-	rule := map[string]any{"backendRefs": []any{ref}}
+	// A client's own geo header never reaches the app: only ployd-edge sets
+	// it, from its GeoIP database (WP-16, @ployd/functions' geolocation).
+	rule := map[string]any{"backendRefs": []any{ref}, "filters": []any{map[string]any{
+		"type": "RequestHeaderModifier", "requestHeaderModifier": map[string]any{"remove": []any{GeoCountryHeader}}}}}
 	if timeoutSeconds > 0 {
 		rule["timeouts"] = map[string]any{"request": durationString(timeoutSeconds)}
 	}

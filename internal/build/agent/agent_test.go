@@ -208,6 +208,9 @@ func TestAgentBuildsServerImage(t *testing.T) {
 			if a == "--metadata-file" {
 				return os.WriteFile(c.Args[i+1], []byte(`{"containerimage.digest":"`+digest+`"}`), 0o600)
 			}
+			if a == "--plan-out" { // railpack prepare's plan (the preload is added to it)
+				return os.WriteFile(c.Args[i+1], []byte(`{"deploy":{}}`), 0o600)
+			}
 		}
 		return nil
 	}
