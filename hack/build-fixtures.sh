@@ -56,6 +56,9 @@ for f in "${fixtures[@]}"; do
       test -f "$dir/.next/standalone/server.js"
       # outputFileTracingIncludes put the .pptx into the standalone output.
       test -f "$dir/.next/standalone/lib/assets/deck-template.pptx"
+      # ployd.toml's [deploy] pre runs this on the release image; with no
+      # e2e sink it writes nothing and exits 0.
+      (cd "$dir/.next/standalone" && node scripts/pre-deploy.mjs)
       smoke_finmo "$dir"
       ;;
   esac

@@ -1,0 +1,18 @@
+{
+  "name": "@ployd/functions",
+  "version": "0.0.0",
+  "description": "Drop-in for @vercel/functions on Ployd (waitUntil, graceful drain). Placeholder until WP-16.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
