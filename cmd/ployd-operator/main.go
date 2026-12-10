@@ -63,6 +63,8 @@ func main() {
 	}
 	gw.Namespace = *namespace
 	wl.MinReplicas, wl.MaxReplicas = clamp32(*minRep), clamp32(*maxRep)
+	// Previews sleep only once their pods report no pending work (WP-16).
+	wl.Inflight = workload.InflightProbe{}
 	if *netpol {
 		wl.Network = &workload.NetworkRules{IngressNamespaces: split(*ingressNS), BlockedCIDRs: split(*blocked)}
 	}

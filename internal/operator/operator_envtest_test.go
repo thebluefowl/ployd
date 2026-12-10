@@ -130,7 +130,8 @@ func run(m *testing.M) int {
 			IssuerKind: "ClusterIssuer", Issuer: "ployd-dev-ca", EdgeService: "ployd-edge", EdgePort: 80},
 		OutboxPoll: 200 * time.Millisecond, Resync: -1,
 		Workloads: operator.WorkloadConfig{MinReplicas: 2, MaxReplicas: 4, RolloutTimeout: 2 * time.Minute,
-			Network: &workload.NetworkRules{IngressNamespaces: []string{"envoy-gateway-system", systemNS}}},
+			Network:  &workload.NetworkRules{IngressNamespaces: []string{"envoy-gateway-system", systemNS}},
+			Inflight: &fakeInflight},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "setup:", err)
