@@ -126,21 +126,21 @@ images: images-go images-rust image-builder ## Build every image as $(IMAGE_REPO
 .PHONY: images-go
 images-go: ## Build the Go images (build/go.Dockerfile)
 	@for cmd in $(GO_IMAGES); do \
-	  docker build -f build/go.Dockerfile --build-arg CMD=$$cmd \
+	  hack/retry.sh docker build -f build/go.Dockerfile --build-arg CMD=$$cmd \
 	    --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) \
-	    -t $(IMAGE_REPO)/$$cmd:$(IMAGE_TAG) . ; \
+	    -t $(IMAGE_REPO)/$$cmd:$(IMAGE_TAG) . || exit 1; \
 	done
 
 .PHONY: images-rust
 images-rust: ## Build the Rust images (build/rust.Dockerfile)
 	@for crate in $(RUST_IMAGES); do \
-	  docker build -f build/rust.Dockerfile --build-arg CRATE=$$crate \
-	    -t $(IMAGE_REPO)/$$crate:$(IMAGE_TAG) . ; \
+	  hack/retry.sh docker build -f build/rust.Dockerfile --build-arg CRATE=$$crate \
+	    -t $(IMAGE_REPO)/$$crate:$(IMAGE_TAG) . || exit 1; \
 	done
 
 .PHONY: image-builder
 image-builder: ## Build the builder pod image as $(IMAGE_REPO)/$(BUILDER_IMAGE):$(IMAGE_TAG)
-	docker build -f build/builder.Dockerfile \
+	hack/retry.sh docker build -f build/builder.Dockerfile \
 	  --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) \
 	  -t $(IMAGE_REPO)/$(BUILDER_IMAGE):$(IMAGE_TAG) .
 

@@ -16,6 +16,9 @@
 !rust-toolchain.toml
 **/node_modules
 **/dist
+# next-finmo-shape vendors the built @ployd/functions (its dist is the
+# package as committed, not build output); the fake GitHub serves it.
+!test/fixtures/next-finmo-shape/vendor/ployd-functions/dist
 **/target
 **/.next
 test/fixtures/vite-react-50k/src/generated
