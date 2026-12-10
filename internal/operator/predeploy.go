@@ -423,18 +423,14 @@ func preDeployJob(in workload.Input, name, cmd string, timeout time.Duration) *b
 		Name:    PreContainer,
 		Image:   ns.Image,
 		Command: []string{"/bin/sh", "-c", cmd},
-		Env: []corev1.EnvVar{{Name: "PORT", Value: strconv.Itoa(int(port))}, {Name: "PLOYD_PRE_DEPLOY", Value: "1"},
+		Env: []corev1.EnvVar{{Name: "PORT", Value: strconv.Itoa(int(port))}, {Name: "PLOYD_PRE_DEPLOY", Value: "1"}, workload.HomeEnv,
 			{Name: "PLOYD_RELEASE_ID", Value: rel.Spec.ID}},
 		Resources: corev1.ResourceRequirements{
 			Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m"),
 				corev1.ResourceMemory: *resource.NewQuantity(int64(mem)<<20, resource.BinarySI)},
 			Limits: corev1.ResourceList{corev1.ResourceMemory: *resource.NewQuantity(int64(mem)<<20, resource.BinarySI)},
 		},
-		SecurityContext: &corev1.SecurityContext{
-			AllowPrivilegeEscalation: ptr(false),
-			Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
-			SeccompProfile:           &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
-		},
+		SecurityContext:          workload.RestrictedContainer(),
 		TerminationMessagePolicy: corev1.TerminationMessageFallbackToLogsOnError,
 	}
 	if in.EnvSecret != "" {
@@ -451,6 +447,7 @@ func preDeployJob(in workload.Input, name, cmd string, timeout time.Duration) *b
 				Spec: corev1.PodSpec{
 					RestartPolicy:                 corev1.RestartPolicyNever,
 					Containers:                    []corev1.Container{c},
+					SecurityContext:               workload.RestrictedPod(),
 					AutomountServiceAccountToken:  ptr(false),
 					EnableServiceLinks:            ptr(false),
 					TerminationGracePeriodSeconds: ptr(int64(30)),

@@ -258,6 +258,27 @@ ployd:
   # Emails or GitHub logins. Required: the chart refuses an empty list, and
   # there is no API that changes it.
   platformAdmins: []
+  # WP-18: the default limits of every team namespace ployd-t-<slug>
+  # (ResourceQuota requests.cpu, requests/limits.memory, requests.storage,
+  # pods; LimitRange defaults of a container that names none). A team's own
+  # overrides are set in the admin area (PUT /teams/{team}/quota); a field
+  # left empty here uses the built-in default (internal/teamquota).
+  teamQuota:
+    cpu: "8"
+    memory: 16Gi
+    storage: 50Gi
+    pods: 100
+    defaultCpuRequest: 100m
+    defaultMemoryRequest: 256Mi
+    defaultMemoryLimit: 512Mi
+  # WP-18: how long history is kept, in days (the admin area changes it).
+  # jobRunsDays prunes job run history; the others are shown and kept for
+  # the observability stack.
+  retention:
+    logsDays: 14
+    metricsDays: 30
+    buildHistoryDays: 90
+    jobRunsDays: 30
 
 # WP-08: the shared Gateway "ployd" (in this namespace), the wildcard
 # Certificate "ployd-wildcard" for *.<mainDomain> and one HTTPRoute per SPA

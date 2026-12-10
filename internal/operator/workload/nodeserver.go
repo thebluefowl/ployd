@@ -130,7 +130,7 @@ func (d NodeServer) deployment(in Input, ns *v1alpha1.NodeServerWorkload, port i
 		Image:   ns.Image,
 		Command: ns.Command,
 		Ports:   []corev1.ContainerPort{{Name: "http", ContainerPort: port, Protocol: corev1.ProtocolTCP}},
-		Env:     []corev1.EnvVar{{Name: "PORT", Value: fmt.Sprint(port)}},
+		Env:     []corev1.EnvVar{{Name: "PORT", Value: fmt.Sprint(port)}, HomeEnv},
 		Resources: corev1.ResourceRequirements{
 			Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(cpu),
 				corev1.ResourceMemory: *resource.NewQuantity(int64(mem)<<20, resource.BinarySI)},
@@ -139,12 +139,8 @@ func (d NodeServer) deployment(in Input, ns *v1alpha1.NodeServerWorkload, port i
 		ReadinessProbe: probe,
 		// Drain (drain.go): keep serving while the Gateway drops the pod,
 		// then wait for pending waitUntil work before SIGTERM.
-		Lifecycle: &corev1.Lifecycle{PreStop: preStopDrain(grace)},
-		SecurityContext: &corev1.SecurityContext{
-			AllowPrivilegeEscalation: ptr(false),
-			Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
-			SeccompProfile:           &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
-		},
+		Lifecycle:                &corev1.Lifecycle{PreStop: preStopDrain(grace)},
+		SecurityContext:          RestrictedContainer(),
 		TerminationMessagePolicy: corev1.TerminationMessageFallbackToLogsOnError,
 	}
 	if in.EnvSecret != "" {
@@ -174,6 +170,7 @@ func (d NodeServer) deployment(in Input, ns *v1alpha1.NodeServerWorkload, port i
 				Spec: corev1.PodSpec{
 					Containers:                    []corev1.Container{c},
 					TerminationGracePeriodSeconds: ptr(grace),
+					SecurityContext:               RestrictedPod(),
 					AutomountServiceAccountToken:  ptr(false),
 					EnableServiceLinks:            ptr(false),
 				},

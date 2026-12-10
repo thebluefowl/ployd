@@ -480,6 +480,7 @@ func startSink(t *testing.T, ns string) *sink {
 		},
 	}
 	_, _ = runE(60*time.Second, "kubectl", "-n", ns, "delete", "pod", sinkName, "--ignore-not-found", "--wait=true")
+	restrictPod(objs[0]["spec"].(map[string]any)) // team namespaces enforce "restricted" (WP-18)
 	for i, o := range objs {
 		b, _ := json.Marshal(o)
 		f := filepath.Join(t.TempDir(), fmt.Sprintf("sink-%d.json", i))

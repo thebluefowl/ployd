@@ -11,6 +11,7 @@ import (
 	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
 	"github.com/thebluefowl/ployd/internal/authz"
 	"github.com/thebluefowl/ployd/internal/db"
+	"github.com/thebluefowl/ployd/internal/teamquota"
 )
 
 type openapiEmail = openapi_types.Email
@@ -45,7 +46,11 @@ func userToAPI(u db.User) apiv1.User {
 }
 
 func teamToAPI(t db.Team) apiv1.Team {
-	return apiv1.Team{Id: t.ID, Slug: t.Slug, Name: t.Name, Namespace: new(t.Namespace), CreatedAt: new(t.CreatedAt.UTC())}
+	out := apiv1.Team{Id: t.ID, Slug: t.Slug, Name: t.Name, Namespace: new(t.Namespace), CreatedAt: new(t.CreatedAt.UTC())}
+	if len(t.Quota) > 0 {
+		out.Quota = new(quotaToAPI(teamquota.FromMap(t.Quota))) // the team's overrides (WP-18 d)
+	}
+	return out
 }
 
 func roleToAPI(r db.Role, members int) apiv1.Role {

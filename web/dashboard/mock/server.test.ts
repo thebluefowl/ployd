@@ -239,4 +239,28 @@ describe("mock API", () => {
     expect(runs.items).toHaveLength(1);
     expect((await api("DELETE", `/jobs/${j.id}`)).status).toBe(204);
   });
+
+  it("serves the platform admin area: install settings, users and team quotas (WP-18)", async () => {
+    await fetch(`${base}/__mock/reset`, { method: "POST" });
+    const { data: before } = await api<{ teamQuota: { cpu: string }; retention: { jobRunsDays: number } }>("GET", "/install");
+    expect(before.teamQuota.cpu).toBe("8");
+    const { data: after } = await api<{ teamQuota: { cpu: string; memory: string }; retention: { jobRunsDays: number } }>("PATCH", "/install", {
+      teamQuota: { cpu: "4" },
+      retention: { jobRunsDays: 7 },
+    });
+    expect(after.teamQuota).toMatchObject({ cpu: "4", memory: "16Gi" });
+    expect(after.retention.jobRunsDays).toBe(7);
+    expect((await api("PATCH", "/install", { teamQuota: { cpu: "lots" } })).status).toBe(400);
+    const { data: users } = await api<{ items: { platformAdmin: boolean; teams: unknown[] }[] }>("GET", "/users?limit=50");
+    expect(users.items.length).toBeGreaterThan(1);
+    expect(users.items.every((u) => Array.isArray(u.teams))).toBe(true);
+    const { status, data: t } = await api<{ quota: { cpu: string } }>("PUT", `/teams/${team}/quota`, { cpu: "2", pods: 20 });
+    expect(status).toBe(200);
+    expect(t.quota.cpu).toBe("2");
+    const { data: teams } = await api<{ items: { id: string; quota?: { pods: number } }[] }>("GET", "/teams");
+    expect(teams.items.find((x) => x.id === team)?.quota?.pods).toBe(20);
+    expect((await api("PUT", "/teams/team_nope/quota", { cpu: "2" })).status).toBe(404);
+    expect((await api("PUT", `/teams/${team}/quota`, { memory: "16 gigs" })).status).toBe(400);
+    await fetch(`${base}/__mock/reset`, { method: "POST" });
+  });
 });

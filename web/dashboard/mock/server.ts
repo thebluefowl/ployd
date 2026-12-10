@@ -6,6 +6,7 @@
 // pagination, the build log SSE stream). Plus /__mock/* controls for tests.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { AdminMock } from "./admin.ts";
 import { MockError, MockStore, OWNER_PERMISSIONS } from "./store.ts";
 
 const SESSION = "ployd_session";
@@ -61,6 +62,7 @@ export function createMockHandler(store: MockStore) {
     routes.push({ method, path, pattern, keys, handler, open });
   };
   const body = <T>(ctx: Ctx) => (ctx.body ?? {}) as T;
+  const admin = new AdminMock(store);
 
   // auth
   route(
@@ -81,8 +83,12 @@ export function createMockHandler(store: MockStore) {
     json(res, 204);
   });
   route("GET", "/me", () => store.me);
-  route("GET", "/install", () => ({ mainDomain: store.mainDomain, platformAdmins: ["dana@acme.com"], maxPreviews: 10, previewIdleMinutes: 15, previewWhenFull: "sleep_lru", signIn: { githubOrganizations: ["acme"] } }));
-  route("GET", "/teams", () => ({ items: store.me.memberships.map((m) => m.team) }));
+  route("GET", "/install", () => admin.install());
+  // WP-18 c: the platform admin area.
+  route("PATCH", "/install", (ctx) => admin.updateInstall(body(ctx)));
+  route("GET", "/users", ({ query }) => page(admin.users(), query));
+  route("PUT", "/teams/{team}/quota", (ctx) => admin.setQuota(ctx.params.team, body(ctx)));
+  route("GET", "/teams", () => ({ items: admin.teams() }));
 
   // github
   route("GET", "/github/installations", () => ({ items: store.installations, installUrl: "https://github.com/apps/ployd/installations/new" }));
@@ -213,6 +219,7 @@ export function createMockHandler(store: MockStore) {
     try {
       if (url.pathname === "/__mock/reset" && req.method === "POST") {
         store.reset();
+        admin.reset();
         return json(res, 204);
       }
       if (url.pathname === "/__mock/permissions" && req.method === "PUT") {

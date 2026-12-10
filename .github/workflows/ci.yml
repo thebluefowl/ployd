@@ -391,6 +391,58 @@ jobs:
           PLOYD_REQUIRE_HELM: "1"
         run: go test -count=1 -v ./test/footprint/...
 
+  # WP-18 d: team namespaces. A second team's app deploys into its own
+  # namespace under PodSecurity "restricted" (with its ResourceQuota and
+  # LimitRange) and cannot reach the first team's Service.
+  e2e-teams:
+    name: e2e team namespaces on kind
+    runs-on: ubuntu-latest
+    needs: [go]
+    timeout-minutes: 45
+    env:
+      PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install kind
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSLo "$RUNNER_TEMP/bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Allow unprivileged user namespaces (rootless BuildKit)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: make kind-up
+        timeout-minutes: 10
+        run: make kind-up
+      - name: Build and load every image
+        timeout-minutes: 25
+        run: make kind-load
+      - name: e2e team namespaces
+        timeout-minutes: 20
+        run: |
+          PLOYD_E2E_TEAMS=1 PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
+            go test -tags e2e -count=1 -timeout 18m -v -run TestSecondTeamIsolated ./test/e2e/...
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          mkdir -p "$PLOYD_E2E_ARTIFACTS"
+          kubectl get all -A -o wide > "$PLOYD_E2E_ARTIFACTS/all.txt" 2>&1 || true
+          kind export logs --name ployd "$PLOYD_E2E_ARTIFACTS/kind-logs" || true
+      - name: Upload e2e diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-teams-diagnostics
+          path: ${{ env.PLOYD_E2E_ARTIFACTS }}
+          if-no-files-found: ignore
+
   # WP-15: Next.js (standalone, ISR, the asset split, the next-app-shape
   # fixture) and NestJS on kind; too long for the main e2e job.
   e2e-next:

@@ -18,6 +18,7 @@ import (
 	"github.com/thebluefowl/ployd/api/v1alpha1"
 	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
 	"github.com/thebluefowl/ployd/internal/db"
+	"github.com/thebluefowl/ployd/internal/teamquota"
 )
 
 // InstallInfo is the install-wide configuration held in the PloydConfig
@@ -30,6 +31,11 @@ type InstallInfo struct {
 	MaxPreviews        int
 	PreviewIdleMinutes int
 	PreviewWhenFull    string
+	// TeamQuota is every team namespace's default quota (WP-18 d); nil:
+	// the built-in one (internal/teamquota).
+	TeamQuota *v1alpha1.TeamQuotaSpec
+	// Retention of history; nil: the built-in one.
+	Retention *v1alpha1.RetentionSpec
 }
 
 // IsPlatformAdmin reports whether a user with this email or GitHub login
@@ -77,6 +83,7 @@ func (s *StaticInstall) Get(context.Context) (InstallInfo, error) {
 	defer s.mu.Unlock()
 	i := s.info
 	i.PlatformAdmins = slices.Clone(i.PlatformAdmins)
+	i.TeamQuota, i.Retention = cloneQuota(i.TeamQuota), cloneRetention(i.Retention)
 	return i, nil
 }
 
@@ -85,12 +92,14 @@ func (s *StaticInstall) Update(_ context.Context, info InstallInfo) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	info.PlatformAdmins = s.info.PlatformAdmins
+	info.TeamQuota, info.Retention = cloneQuota(info.TeamQuota), cloneRetention(info.Retention)
 	s.info = info
 	return nil
 }
 
 // KubeInstall reads the PloydConfig CR "ployd" through the Kubernetes
-// API, cached for TTL.
+// API, cached for TTL (default 10 s, at most MaxInstallTTL: a change to
+// spec.platformAdmins made with kubectl or helm takes effect within it).
 type KubeInstall struct {
 	Client client.Client
 	TTL    time.Duration
@@ -103,12 +112,20 @@ type KubeInstall struct {
 // PloydConfigName is the name of the one PloydConfig.
 const PloydConfigName = "ployd"
 
+// MaxInstallTTL bounds KubeInstall.TTL: editing the PloydConfig's
+// platformAdmins list takes effect within 30 s (WP-18).
+const MaxInstallTTL = 30 * time.Second
+
 func (k *KubeInstall) ttl() time.Duration {
 	if k.TTL <= 0 {
 		return 10 * time.Second
 	}
-	return k.TTL
+	return min(k.TTL, MaxInstallTTL)
 }
+
+// CacheTTL is how long a read of the PloydConfig is reused: TTL, at most
+// MaxInstallTTL.
+func (k *KubeInstall) CacheTTL() time.Duration { return k.ttl() }
 
 // Get returns the cached spec, refreshed after TTL.
 func (k *KubeInstall) Get(ctx context.Context) (InstallInfo, error) {
@@ -128,6 +145,7 @@ func (k *KubeInstall) Get(ctx context.Context) (InstallInfo, error) {
 		PlatformAdmins: slices.Clone(pc.Spec.PlatformAdmins), MainDomain: pc.Spec.MainDomain,
 		PreviewDomain: pc.Spec.PreviewDomain, MaxPreviews: int(pc.Spec.MaxPreviews),
 		PreviewIdleMinutes: int(pc.Spec.PreviewIdleMinutes), PreviewWhenFull: pc.Spec.PreviewWhenFull,
+		TeamQuota: cloneQuota(pc.Spec.TeamQuota), Retention: cloneRetention(pc.Spec.Retention),
 	}
 	k.fetched = time.Now()
 	return k.cached, nil
@@ -145,6 +163,7 @@ func (k *KubeInstall) Update(ctx context.Context, info InstallInfo) error {
 	pc.Spec.MaxPreviews = int32(info.MaxPreviews)               //nolint:gosec // validated 0..10000 by the handler
 	pc.Spec.PreviewIdleMinutes = int32(info.PreviewIdleMinutes) //nolint:gosec // validated 1..10080 by the handler
 	pc.Spec.PreviewWhenFull = info.PreviewWhenFull
+	pc.Spec.TeamQuota, pc.Spec.Retention = cloneQuota(info.TeamQuota), cloneRetention(info.Retention)
 	if err := k.Client.Patch(ctx, &pc, client.MergeFrom(base)); err != nil {
 		return err
 	}
@@ -180,6 +199,8 @@ func (s *Server) installSettings(r *http.Request) (apiv1.InstallSettings, error)
 		out.PreviewWhenFull = new(apiv1.InstallSettingsPreviewWhenFull(info.PreviewWhenFull))
 	}
 	out.PlatformAdmins = new(nonNil(slices.Clone(info.PlatformAdmins)))
+	out.TeamQuota = new(quotaToAPI(teamquota.Effective(info.TeamQuota, v1alpha1.TeamQuotaSpec{})))
+	out.Retention = new(retentionToAPI(teamquota.EffectiveRetention(info.Retention)))
 	app := &struct {
 		InstallUrl *string `json:"installUrl,omitempty"`
 		Slug       *string `json:"slug,omitempty"`
@@ -237,25 +258,51 @@ func (s *Server) UpdateInstallSettings(w http.ResponseWriter, r *http.Request) {
 	if in.PreviewWhenFull != nil {
 		info.PreviewWhenFull = string(*in.PreviewWhenFull)
 	}
+	if in.TeamQuota != nil {
+		over := quotaFromAPI(*in.TeamQuota)
+		if err := teamquota.Validate(over); err != nil {
+			s.fail(w, r, errBadRequest("teamQuota: "+err.Error()))
+			return
+		}
+		base := v1alpha1.TeamQuotaSpec{}
+		if info.TeamQuota != nil {
+			base = *info.TeamQuota
+		}
+		info.TeamQuota = new(teamquota.Merge(base, over))
+	}
+	if in.Retention != nil {
+		over := retentionFromAPI(*in.Retention)
+		if err := teamquota.ValidateRetention(over); err != nil {
+			s.fail(w, r, errBadRequest("retention: "+err.Error()))
+			return
+		}
+		base := v1alpha1.RetentionSpec{}
+		if info.Retention != nil {
+			base = *info.Retention
+		}
+		info.Retention = new(teamquota.MergeRetention(base, over))
+	}
 	for _, d := range []string{info.MainDomain, info.PreviewDomain} {
 		if d != "" && !hostnameRE.MatchString(d) {
 			s.fail(w, r, errBadRequest("invalid domain "+d))
 			return
 		}
 	}
+	// install_settings mirrors the PloydConfig spec (and holds the sign-in
+	// rules); keep it current on every change, not only sign-in ones.
+	st, err := s.store.Settings.Get(ctx)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if in.SignIn != nil {
-		st, err := s.store.Settings.Get(ctx)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
 		st.SignIn = signInFromAPI(*in.SignIn)
-		st.MainDomain, st.PreviewDomain = optString(info.MainDomain), optString(info.PreviewDomain)
-		st.MaxPreviews, st.PreviewIdleMinutes, st.PreviewWhenFull = info.MaxPreviews, info.PreviewIdleMinutes, info.PreviewWhenFull
-		if _, err := s.store.Settings.Put(ctx, st); err != nil {
-			s.fail(w, r, err)
-			return
-		}
+	}
+	st.MainDomain, st.PreviewDomain = optString(info.MainDomain), optString(info.PreviewDomain)
+	st.MaxPreviews, st.PreviewIdleMinutes, st.PreviewWhenFull = info.MaxPreviews, info.PreviewIdleMinutes, info.PreviewWhenFull
+	if _, err := s.store.Settings.Put(ctx, st); err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	if err := s.cfg.Install.Update(ctx, info); err != nil {
 		s.fail(w, r, err)

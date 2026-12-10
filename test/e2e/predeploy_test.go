@@ -103,6 +103,7 @@ func startPreSink(t *testing.T, ns string) {
 			"spec": map[string]any{"selector": map[string]any{"app": "ployd-e2e-pre-sink"},
 				"ports": []any{map[string]any{"port": 80, "targetPort": 8080}}}},
 	}
+	restrictPod(objs[0]["spec"].(map[string]any)) // team namespaces enforce "restricted" (WP-18)
 	for i, o := range objs {
 		b, _ := json.Marshal(o)
 		f := filepath.Join(t.TempDir(), fmt.Sprintf("sink-%d.json", i))

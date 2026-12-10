@@ -6,6 +6,7 @@ import { Link, Navigate, Outlet, Route, Routes, useLocation } from "react-router
 
 import { api, ApiError, call, type Me } from "./api.ts";
 import { Loading } from "./components/ui.tsx";
+import { AdminRoutes } from "./pages/admin/Admin.tsx";
 import { BuildLog } from "./pages/BuildLog.tsx";
 import { Deployments } from "./pages/Deployments.tsx";
 import { EnvVars } from "./pages/EnvVars.tsx";
@@ -31,6 +32,7 @@ export function App() {
           <Route path="jobs" element={<Jobs />} />
           <Route path="settings" element={<Settings />} />
         </Route>
+        <Route path="admin/*" element={<AdminRoutes />} />
       </Route>
     </Routes>
   );
@@ -93,6 +95,11 @@ function Shell() {
             </select>
           )}
           <span className="spacer" />
+          {data.platformAdmin && (
+            <Link to="/admin" className="btn btn-ghost">
+              Admin
+            </Link>
+          )}
           <span className="muted">{data.user.githubLogin ?? data.user.name}</span>
           <button className="btn btn-ghost" onClick={logout}>
             Sign out
