@@ -76,10 +76,18 @@ type Config struct {
 	ImageRun image.Runner
 }
 
-// Result is what a successful build reports through ResultFile.
+// Result is what a successful build reports through ResultFile (the
+// pod's termination message: at most 4 KiB, so StaticPaths is capped).
 type Result struct {
 	// ImageDigest is the pushed image's digest (server builds).
 	ImageDigest string `json:"imageDigest,omitempty"`
+	// StaticManifest is true when the server's static assets were
+	// uploaded (Next.js: manifests/<release>.json lists _next/static and
+	// public/).
+	StaticManifest bool `json:"staticManifest,omitempty"`
+	// StaticPaths are public/'s files by URL path (the gateway sends them
+	// to ployd-edge; any left out are served by the app itself).
+	StaticPaths []string `json:"staticPaths,omitempty"`
 }
 
 // FromEnv reads the build pod's environment (see pods.Kube.Objects).
@@ -202,9 +210,12 @@ func Run(ctx context.Context, c Config) error {
 		}
 		p = &rp
 	}
-	say("Framework %s, %s, Node.js %s (%s)", p.Framework, p.PackageManager, p.Node, nodeVersion(ctx))
+	say("Framework %s, %s, Node.js %s (%s)", p.Framework, p.PackageManager, p.Node, nodeSource(*p))
+	for _, n := range plan.NodeNotes(*p, time.Now()) {
+		_, _ = fmt.Fprintf(w, "warning: %s\n", n)
+	}
 	if p.Workload == plan.WorkloadNodeServer {
-		return buildServer(ctx, c, *p, src, env, w, say, start)
+		return buildServer(ctx, c, *p, src, env, w, say, start, s3Key, s3Secret)
 	}
 	if p.Workload != plan.WorkloadSPA {
 		return fmt.Errorf("workload %q is not supported", p.Workload)
@@ -229,15 +240,25 @@ func Run(ctx context.Context, c Config) error {
 	}
 
 	say("Uploading %s", filepath.Join(p.Root, p.Output))
+	if err := upload(ctx, c, w, outDir, p.Sync, s3Key, s3Secret); err != nil {
+		return err
+	}
+	say("Build finished in %s", time.Since(start).Round(100*time.Millisecond))
+	return nil
+}
+
+// upload runs ployd-sync over dir for the release: it writes the blobs
+// and manifests/<release>.json.
+func upload(ctx context.Context, c Config, w io.Writer, dir string, syncConfig map[string]any, s3Key, s3Secret string) error {
 	syncCfg := filepath.Join(c.Workspace, "sync-config.json")
-	cfg, err := json.Marshal(p.Sync)
+	cfg, err := json.Marshal(syncConfig)
 	if err != nil {
 		return err
 	}
 	if err := os.WriteFile(syncCfg, cfg, 0o600); err != nil {
 		return err
 	}
-	args := []string{"--dir", outDir, "--release", c.ReleaseID, "--bucket", c.S3Bucket, "--region", c.S3Region,
+	args := []string{"--dir", dir, "--release", c.ReleaseID, "--bucket", c.S3Bucket, "--region", c.S3Region,
 		"--config", syncCfg}
 	if c.S3Endpoint != "" {
 		args = append(args, "--endpoint", c.S3Endpoint)
@@ -252,14 +273,13 @@ func Run(ctx context.Context, c Config) error {
 	if err := sync.Run(); err != nil {
 		return fmt.Errorf("upload failed: %w", err)
 	}
-	say("Build finished in %s", time.Since(start).Round(100*time.Millisecond))
 	return nil
 }
 
 // buildServer builds and pushes the image (Railpack + the pod's BuildKit)
 // and reports its digest in the result file.
 func buildServer(ctx context.Context, c Config, p plan.Plan, src string, env map[string]string, w io.Writer,
-	say func(string, ...any), start time.Time) error {
+	say func(string, ...any), start time.Time, s3Key, s3Secret string) error {
 	if c.ImageRef == "" {
 		return errors.New("no image reference (PLOYD_IMAGE_REF) for a server build")
 	}
@@ -276,7 +296,14 @@ func buildServer(ctx context.Context, c Config, p plan.Plan, src string, env map
 	}
 	b := &image.BuildKit{Addr: c.BuildKitAddr, Frontend: c.Frontend, Secrets: env, CacheKey: cacheKey(c),
 		Insecure: c.RegistryInsecure, WorkDir: filepath.Join(c.Workspace, "railpack"), BaseEnv: base, Out: w, Run: c.ImageRun}
-	digest, err := b.BuildImage(ctx, p, src, c.ImageRef)
+	res := Result{}
+	var digest string
+	var err error
+	if p.Server != nil && p.Server.Builder == plan.BuilderNextStandalone {
+		digest, res, err = buildNext(ctx, c, p, src, b, w, say, s3Key, s3Secret)
+	} else {
+		digest, err = b.BuildImage(ctx, p, src, c.ImageRef)
+	}
 	if err != nil {
 		return err
 	}
@@ -284,8 +311,9 @@ func buildServer(ctx context.Context, c Config, p plan.Plan, src string, env map
 		return fmt.Errorf("the image build returned no digest (%q)", digest)
 	}
 	say("Pushed %s (%s)", c.ImageRef, digest)
+	res.ImageDigest = digest
 	if c.ResultFile != "" {
-		res, err := json.Marshal(Result{ImageDigest: digest})
+		res, err := json.Marshal(res)
 		if err != nil {
 			return err
 		}
@@ -373,12 +401,13 @@ func run(ctx context.Context, w io.Writer, dir, command string, env []string) er
 	return cmd.Run()
 }
 
-func nodeVersion(ctx context.Context) string {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	b, err := exec.CommandContext(ctx, "node", "--version").Output()
-	if err != nil {
-		return "node not found"
+func nodeSource(p plan.Plan) string {
+	r := p.NodeRequest
+	switch {
+	case r.Source == "" || r.Source == "default":
+		return "the default line"
+	case r.Value != "":
+		return fmt.Sprintf("from %s %q", r.Source, r.Value)
 	}
-	return strings.TrimSpace(string(b))
+	return "from " + r.Source
 }

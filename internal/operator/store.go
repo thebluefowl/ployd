@@ -97,11 +97,14 @@ type ReleaseRow struct {
 	ImageRef   *string `db:"image_ref"`
 	Port       *int32  `db:"port"`
 	HealthPath *string `db:"health_path"`
+	// WP-15 (migration 00080).
+	StaticManifestKey   *string `db:"static_manifest_key"`
+	RouteTimeoutSeconds *int32  `db:"route_timeout_seconds"`
 }
 
 const releaseSelect = `SELECT r.id, r.environment_id, r.build_id, r.source, r.workload, r.resolved_config,
 	r.env_snapshot_hash, r.pinned, r.pruned_at, b.commit_sha,
-	r.image_ref, r.port, r.health_path
+	r.image_ref, r.port, r.health_path, r.static_manifest_key, r.route_timeout_seconds
 	FROM releases r LEFT JOIN builds b ON b.id = r.build_id`
 
 func get[T any](ctx context.Context, q db.DBTX, sql string, args ...any) (T, error) {
