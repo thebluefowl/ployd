@@ -342,3 +342,57 @@ func TestSigner(t *testing.T) {
 		t.Fatal("forged token accepted")
 	}
 }
+
+// A wake changes a preview's state without writing an event (waking,
+// queued); it still announces it on the events channel, so the edge
+// control server rebuilds its route map at once rather than at its next
+// resync and ployd-edge stops holding requests promptly.
+func TestWakeNotifiesTheEdge(t *testing.T) {
+	f := newFixture(t)
+	set := previews.Settings{Max: 1, IdleMinutes: 15, WhenFull: previews.WhenFullQueue}
+	a := f.preview("node-server", set)
+	b := f.preview("node-server", set) // beyond the cap: starts asleep
+	if !f.env(b.ID).Asleep {
+		t.Fatal("the second preview should start asleep")
+	}
+	ctx, cancel := context.WithTimeout(f.ctx, 20*time.Second)
+	defer cancel()
+	ready := make(chan struct{})
+	got := make(chan string, 16)
+	go func() {
+		_ = f.store.ListenEvents(ctx, func() { close(ready) }, func(id string) error {
+			got <- id
+			return nil
+		})
+	}()
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		t.Fatal("listener not ready")
+	}
+	expect := func(what string) {
+		t.Helper()
+		select {
+		case <-got:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no NOTIFY after %s", what)
+		}
+		for len(got) > 0 { // drain extra notifications of the same change
+			<-got
+		}
+	}
+	// Queued: the cap is full.
+	if res, err := previews.Wake(f.ctx, f.store, b.ID, set); err != nil || res.Outcome != previews.Queued {
+		t.Fatalf("wake: %+v %v", res, err)
+	}
+	expect("queued")
+	// Waking: room made by putting the first one to sleep by hand.
+	f.exec(`UPDATE environments SET asleep = true, state = 'sleeping' WHERE id = $1`, a.ID)
+	for len(got) > 0 {
+		<-got
+	}
+	if res, err := previews.Wake(f.ctx, f.store, b.ID, set); err != nil || res.Outcome != previews.Waking {
+		t.Fatalf("wake: %+v %v", res, err)
+	}
+	expect("waking")
+}

@@ -129,6 +129,9 @@ func wakeTx(ctx context.Context, q db.DBTX, envID string, set Settings) (WakeRes
 				updated_at = now() WHERE id = $1`, e.id); err != nil {
 				return WakeResult{}, err
 			}
+			if err := notifyEdge(ctx, q); err != nil {
+				return WakeResult{}, err
+			}
 			return WakeResult{Outcome: Queued, Message: fmt.Sprintf("%d of %d previews are awake", n, set.Max)}, nil
 		}
 		res.Evicted = victim
@@ -143,7 +146,23 @@ func setAwake(ctx context.Context, q db.DBTX, id string) error {
 		queued_at = NULL, updated_at = now() WHERE id = $1`, id); err != nil {
 		return err
 	}
+	if err := notifyEdge(ctx, q); err != nil {
+		return err
+	}
 	return outbox(ctx, q, id)
+}
+
+// notifyEdge announces a preview state change that writes no event
+// (waking, queued, starting asleep) on the events channel, so the edge
+// control server recomputes its route map at once instead of at its next
+// resync (30 s) and ployd-edge stops holding requests promptly. Listeners
+// treat the payload as a hint; an empty one carries no event id.
+// Delivered when the transaction commits.
+func notifyEdge(ctx context.Context, q db.DBTX) error {
+	if _, err := q.Exec(ctx, `SELECT pg_notify($1, '')`, db.EventsChannel); err != nil {
+		return fmt.Errorf("previews: notify: %w", err)
+	}
+	return nil
 }
 
 func outbox(ctx context.Context, q db.DBTX, envID string) error {
@@ -229,8 +248,10 @@ func AdmitDeploy(ctx context.Context, q db.DBTX, envID string, set Settings) err
 			return err
 		}
 	}
-	_, err = q.Exec(ctx, `UPDATE environments SET asleep = true, state = 'sleeping', updated_at = now() WHERE id = $1`, e.id)
-	return err
+	if _, err = q.Exec(ctx, `UPDATE environments SET asleep = true, state = 'sleeping', updated_at = now() WHERE id = $1`, e.id); err != nil {
+		return err
+	}
+	return notifyEdge(ctx, q)
 }
 
 // Delete marks a preview deleted (the operator removes its objects) and
