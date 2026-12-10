@@ -12,6 +12,7 @@ pub mod app;
 pub mod content;
 pub mod control;
 pub mod gc;
+pub mod geo;
 pub mod lru;
 pub mod manifest;
 pub mod metrics;

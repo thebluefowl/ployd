@@ -18,6 +18,7 @@ use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
 use ployd_egress::{Guard, GuardedConnector};
 
+use crate::geo::Geo;
 use crate::serve::{Body, BoxError, text};
 
 type Connector = hyper_rustls::HttpsConnector<GuardedConnector>;
@@ -26,6 +27,7 @@ pub struct Proxy {
     guard: Guard,
     client: Client<Connector, Body>,
     timeout: Duration,
+    geo: Geo,
 }
 
 const HOP_BY_HOP: [&str; 8] = [
@@ -70,7 +72,14 @@ impl Proxy {
             guard,
             client,
             timeout,
+            geo: Geo::none(),
         })
+    }
+
+    /// Sets the client's country on forwarded requests (crate::geo).
+    pub fn with_geo(mut self, geo: Geo) -> Self {
+        self.geo = geo;
+        self
     }
 
     /// Sends `req` to `target` (an absolute http(s) URL, query included).
@@ -102,6 +111,7 @@ impl Proxy {
         if let Some(h) = incoming_host {
             headers.insert("x-forwarded-host", h);
         }
+        self.geo.apply(headers);
         *req.uri_mut() = uri;
         *req.version_mut() = http::Version::HTTP_11;
         match tokio::time::timeout(self.timeout, self.client.request(req)).await {

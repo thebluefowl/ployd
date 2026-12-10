@@ -25,6 +25,7 @@ use tokio::net::TcpListener;
 
 use crate::content::Content;
 use crate::control::{self, ControlConfig};
+use crate::geo::Geo;
 use crate::metrics::Metrics;
 use crate::proxy::{Proxy, full};
 use crate::routes::{RouteTable, Routes, load_disk};
@@ -45,6 +46,8 @@ pub struct Config {
     pub s3_region: String,
     pub cluster_cidrs: Vec<Cidr>,
     pub egress_allow_hosts: Vec<String>,
+    /// PLOYD_EDGE_GEOIP_DB: a MaxMind-format country database (crate::geo).
+    pub geoip_db: Option<PathBuf>,
 }
 
 fn env_or(name: &str, default: &str) -> String {
@@ -102,6 +105,10 @@ impl Config {
             s3_region: env_or("PLOYD_S3_REGION", "us-east-1"),
             cluster_cidrs,
             egress_allow_hosts: list("PLOYD_EDGE_EGRESS_ALLOW_HOSTS"),
+            geoip_db: std::env::var("PLOYD_EDGE_GEOIP_DB")
+                .ok()
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from),
         })
     }
 
@@ -137,6 +144,17 @@ pub async fn bootstrap(
     memory_cache_bytes: usize,
     guard: Option<Guard>,
 ) -> Result<Arc<Edge>> {
+    bootstrap_with_geo(store, state_dir, memory_cache_bytes, guard, Geo::none()).await
+}
+
+/// [`bootstrap`] with a GeoIP database for the proxy's geo headers.
+pub async fn bootstrap_with_geo(
+    store: Arc<dyn ObjectStore>,
+    state_dir: Option<PathBuf>,
+    memory_cache_bytes: usize,
+    guard: Option<Guard>,
+    geo: Geo,
+) -> Result<Arc<Edge>> {
     let metrics = Arc::new(Metrics::default());
     let routes = Arc::new(Routes::new(Arc::clone(&metrics)));
     if let Some(dir) = &state_dir {
@@ -157,7 +175,11 @@ pub async fn bootstrap(
         Arc::clone(&metrics),
     ));
     let proxy = match guard {
-        Some(g) => Some(Proxy::new(g, Duration::from_secs(60)).context("TLS roots")?),
+        Some(g) => Some(
+            Proxy::new(g, Duration::from_secs(60))
+                .context("TLS roots")?
+                .with_geo(geo),
+        ),
         None => None,
     };
     let edge = Arc::new(Edge::new(routes, content, proxy, metrics));
@@ -251,11 +273,12 @@ fn admin(edge: &Edge, path: &str) -> Response<Body> {
 /// The `serve` command: runs until SIGTERM or Ctrl-C.
 pub async fn run(cfg: Config) -> Result<()> {
     let store = cfg.store()?;
-    let edge = bootstrap(
+    let edge = bootstrap_with_geo(
         store,
         cfg.state_dir.clone(),
         cfg.memory_cache_bytes,
         Some(cfg.guard()),
+        Geo::open(cfg.geoip_db.as_deref()),
     )
     .await?;
     let listener = TcpListener::bind(cfg.addr)

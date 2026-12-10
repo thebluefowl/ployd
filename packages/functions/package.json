@@ -1,7 +1,7 @@
 {
   "name": "@ployd/functions",
   "version": "0.0.0",
-  "description": "Drop-in for @vercel/functions on Ployd (waitUntil, graceful drain). Placeholder until WP-16.",
+  "description": "Drop-in for @vercel/functions on Ployd: waitUntil that survives deploys (graceful drain), ipAddress, geolocation.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
@@ -10,20 +10,29 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./preload": "./preload/index.cjs"
   },
-  "files": ["dist", "LICENSE"],
+  "files": [
+    "dist",
+    "preload",
+    "LICENSE"
+  ],
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test 'src/**/*.test.ts'"
+    "test": "vitest run"
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/thebluefowl/ployd.git",
     "directory": "packages/functions"
+  },
+  "devDependencies": {
+    "@vercel/functions": "^3.12.2",
+    "vitest": "^5.1.2"
   }
 }

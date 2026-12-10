@@ -74,6 +74,10 @@ spec:
               value: {{ join "," .Values.edge.clusterCIDRs | quote }}
             - name: PLOYD_EDGE_EGRESS_ALLOW_HOSTS
               value: {{ join "," .Values.edge.egressAllowHosts | quote }}
+            {{- with .Values.edge.geoip.configMap }}
+            - name: PLOYD_EDGE_GEOIP_DB
+              value: /var/lib/ployd-geoip/{{ $.Values.edge.geoip.key }}
+            {{- end }}
           ports:
             - name: http
               containerPort: 8080
@@ -98,7 +102,18 @@ spec:
           volumeMounts:
             - name: state
               mountPath: /var/lib/ployd-edge
+            {{- if .Values.edge.geoip.configMap }}
+            - name: geoip
+              mountPath: /var/lib/ployd-geoip
+              readOnly: true
+            {{- end }}
       volumes:
+        {{- with .Values.edge.geoip.configMap }}
+        # WP-16: the country database for geo headers (binaryData).
+        - name: geoip
+          configMap:
+            name: {{ . }}
+        {{- end }}
         # Last-known-good route map and the blob/manifest disk cache. An
         # emptyDir survives container restarts, not pod rescheduling; a new
         # pod falls back to routes/current.json.

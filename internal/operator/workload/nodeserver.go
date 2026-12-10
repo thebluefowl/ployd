@@ -50,7 +50,7 @@ const (
 	// DefaultPort is the app's port when the release sets none.
 	DefaultPort = 3000
 	// preStopSeconds keeps a terminating pod serving while the Gateway
-	// drops it from its endpoints.
+	// drops it from its endpoints (the drain's minimum, drain.go).
 	preStopSeconds = 5
 )
 
@@ -131,8 +131,9 @@ func (d NodeServer) deployment(in Input, ns *v1alpha1.NodeServerWorkload, port i
 			Limits: corev1.ResourceList{corev1.ResourceMemory: *resource.NewQuantity(int64(mem)<<20, resource.BinarySI)},
 		},
 		ReadinessProbe: probe,
-		Lifecycle: &corev1.Lifecycle{PreStop: &corev1.LifecycleHandler{
-			Sleep: &corev1.SleepAction{Seconds: preStopSeconds}}},
+		// Drain (drain.go): keep serving while the Gateway drops the pod,
+		// then wait for pending waitUntil work before SIGTERM.
+		Lifecycle: &corev1.Lifecycle{PreStop: preStopDrain(grace)},
 		SecurityContext: &corev1.SecurityContext{
 			AllowPrivilegeEscalation: ptr(false),
 			Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
