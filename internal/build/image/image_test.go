@@ -31,6 +31,13 @@ type fake struct {
 
 func (f *fake) run(_ context.Context, c image.Cmd) error {
 	f.cmds = append(f.cmds, c)
+	if c.Name == "railpack" {
+		for i, a := range c.Args {
+			if a == "--plan-out" {
+				return os.WriteFile(c.Args[i+1], []byte(`{"deploy":{"startCommand":"node server.js","variables":{"NODE_ENV":"production"}}}`), 0o600)
+			}
+		}
+	}
 	if c.Name == "buildctl" && slices.Contains(c.Args, "debug") {
 		if f.failDbg > 0 {
 			f.failDbg--

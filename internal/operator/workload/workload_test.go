@@ -4,6 +4,7 @@
 package workload_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -171,6 +172,17 @@ func TestNodeServerVariants(t *testing.T) {
 	to, _, _ := unstructured.NestedString(route.Object["spec"].(map[string]any)["rules"].([]any)[0].(map[string]any), "timeouts", "request")
 	if to != "120s" {
 		t.Fatal("route timeout", to)
+	}
+	// WP-16: the preStop hook drains pending waitUntil work within the
+	// grace period, and the route drops a client's own geo header.
+	pre := dep.Spec.Template.Spec.Containers[0].Lifecycle.PreStop
+	if pre == nil || pre.Exec == nil || pre.Exec.Command[0] != "node" || !strings.Contains(pre.Exec.Command[2], "/__ployd/inflight") ||
+		!strings.Contains(pre.Exec.Command[2], "start + 87 * 1000") {
+		t.Fatal("preStop drain", pre)
+	}
+	filters, _, _ := unstructured.NestedSlice(route.Object["spec"].(map[string]any)["rules"].([]any)[0].(map[string]any), "filters")
+	if len(filters) != 1 || fmt.Sprint(filters[0]) != "map[requestHeaderModifier:map[remove:[x-ployd-ip-country]] type:RequestHeaderModifier]" {
+		t.Fatal("route filters", filters)
 	}
 
 	in = nodeInput()
