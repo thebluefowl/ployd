@@ -68,6 +68,13 @@ func TestCustomDomains(t *testing.T) {
 	}
 	installChart(t)
 	mainDomain := env("PLOYD_E2E_MAIN_DOMAIN", "ployd.test")
+	// The CNAME target is in every domain's DNS instructions, read from
+	// ployd-api's config when a domain is shown: set it before the first
+	// domain is created (the chart's default is cname.<mainDomain>). The
+	// fake DNS server comes later, once the ownership tokens are known.
+	run(t, time.Minute, "kubectl", "-n", namespace, "set", "env", "deployment/"+release+"-api",
+		"PLOYD_DOMAINS_TARGET=gateway."+domainsZone)
+	run(t, 4*time.Minute, "kubectl", "-n", namespace, "rollout", "status", "deployment/"+release+"-api", "--timeout=3m")
 	api := &apiClient{
 		fw:    portForward(t, namespace, "svc/"+release+"-api", 80),
 		token: env("PLOYD_E2E_BOOTSTRAP_TOKEN", "ployd-dev-bootstrap-token-e2e"),
@@ -166,8 +173,7 @@ func TestCustomDomains(t *testing.T) {
 	// The fake DNS server and ployd-api pointed at it.
 	startFakeDNS(t, tokens, "notxt."+domainsZone)
 	run(t, time.Minute, "kubectl", "-n", namespace, "set", "env", "deployment/"+release+"-api",
-		"PLOYD_DOMAINS_NAMESERVER="+fakeDNSName+"."+namespace+".svc.cluster.local:53",
-		"PLOYD_DOMAINS_TARGET=gateway."+domainsZone, "PLOYD_DOMAINS_INTERVAL=5s")
+		"PLOYD_DOMAINS_NAMESERVER="+fakeDNSName+"."+namespace+".svc.cluster.local:53", "PLOYD_DOMAINS_INTERVAL=5s")
 	run(t, 4*time.Minute, "kubectl", "-n", namespace, "rollout", "status", "deployment/"+release+"-api", "--timeout=3m")
 	api.fw.stop()
 	api.fw = portForward(t, namespace, "svc/"+release+"-api", 80)

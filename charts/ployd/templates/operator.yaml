@@ -39,15 +39,18 @@ metadata:
     app.kubernetes.io/component: operator
 rules:
   # Ployd's CRs: projected from Postgres, status written back.
+  # Every CRD in charts/ployd/crds is listed here (test/chart checks it).
   - apiGroups: ["ployd.dev"]
-    resources: ["projects", "environments", "releases", "jobs", "ploydconfigs"]
+    resources: ["projects", "environments", "releases", "jobs", "ploydconfigs", "domains"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["ployd.dev"]
-    resources: ["projects/status", "environments/status", "releases/status", "jobs/status", "ploydconfigs/status"]
+    resources: ["projects/status", "environments/status", "releases/status", "jobs/status", "ploydconfigs/status",
+                "domains/status"]
     verbs: ["get", "update", "patch"]
-  # Owner references with blockOwnerDeletion.
+  # Owner references with blockOwnerDeletion (a Domain owns its
+  # Certificate and ListenerSet, WP-17).
   - apiGroups: ["ployd.dev"]
-    resources: ["projects/finalizers", "environments/finalizers", "ploydconfigs/finalizers"]
+    resources: ["projects/finalizers", "environments/finalizers", "ploydconfigs/finalizers", "domains/finalizers"]
     verbs: ["update"]
   # Team namespaces ployd-t-<team-slug> (WP-18: watched, and deleted with
   # their team) and their ResourceQuota and LimitRange.
@@ -87,7 +90,9 @@ rules:
     resources: ["networkpolicies"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   {{- if .Values.gateway.enabled }}
-  # WP-08: the shared Gateway, SPA HTTPRoutes and the edge ReferenceGrants.
+  # WP-08: the shared Gateway, SPA HTTPRoutes and the edge ReferenceGrants
+  # (also the preview wake routes', WP-16); WP-17: a custom domain's
+  # ListenerSet and cert-manager Certificate.
   - apiGroups: ["gateway.networking.k8s.io"]
     resources: ["gateways", "httproutes", "referencegrants", "listenersets"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
