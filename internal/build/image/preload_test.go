@@ -47,6 +47,21 @@ func TestBuildImageAddsThePreload(t *testing.T) {
 			t.Errorf("preload file %s not in the build context: %v", name, err)
 		}
 	}
+	// The app runs as uid 1000, not the build's user: the preload must be
+	// readable by anyone, its directories searchable.
+	for _, rel := range []string{".ployd", ".ployd/functions", ".ployd/functions/index.cjs", ".ployd/functions/core.cjs"} {
+		fi, err := os.Stat(filepath.Join(src, "apps", "api", filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := os.FileMode(0o004)
+		if fi.IsDir() {
+			want = 0o005
+		}
+		if fi.Mode().Perm()&want != want {
+			t.Errorf("%s is %v: other users cannot read it", rel, fi.Mode().Perm())
+		}
+	}
 	var p struct {
 		Deploy struct {
 			StartCommand string            `json:"startCommand"`
