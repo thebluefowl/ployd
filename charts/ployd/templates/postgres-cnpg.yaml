@@ -17,6 +17,13 @@
 {{- $store := include "ployd.cnpg.objectStore" . }}
 {{- $plugin := include "ployd.cnpg.plugin" . }}
 {{- $c := .Values.postgres.cnpg }}
+{{- /* Against a cluster that runs CloudNativePG but not the barman-cloud
+       plugin, say so instead of Helm's "no matches for kind ObjectStore"
+       (Helm checks every kind before the preflight hook could run).
+       `helm template` knows neither API, so it renders as before. */ -}}
+{{- if and (or .Values.backup.enabled .Values.restore.enabled) (.Capabilities.APIVersions.Has "postgresql.cnpg.io/v1") (not (.Capabilities.APIVersions.Has "barmancloud.cnpg.io/v1")) }}
+{{- fail "backup.enabled (on in values-small.yaml and values-standard.yaml) needs CloudNativePG's barman-cloud plugin, which this cluster does not have: install it (hack/install-prereqs.sh, plugin-barman-cloud v0.6.0, after cert-manager) or set backup.enabled=false (docs/RESTORE.md)" }}
+{{- end }}
 {{- if or .Values.backup.enabled .Values.restore.enabled }}
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
@@ -50,6 +57,11 @@ spec:
       maxParallel: 2
     data:
       compression: {{ .Values.backup.objectStore.compression }}
+  {{- with .Values.backup.sidecar.resources }}
+  instanceSidecarConfiguration:
+    resources:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
 ---
 {{- end }}
 apiVersion: postgresql.cnpg.io/v1

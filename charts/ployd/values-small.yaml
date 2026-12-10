@@ -71,10 +71,8 @@ edge:
     limits:
       memory: 384Mi
 
-# One CloudNativePG instance (templates/postgres-cnpg.yaml, WP-32). Turn on
-# continuous backup to the object store with backup.enabled (needs the
-# CloudNativePG barman-cloud plugin: docs/RESTORE.md). Use mode external to
-# bring your own.
+# One CloudNativePG instance (templates/postgres-cnpg.yaml, WP-32), backed
+# up continuously (backup, below). Use mode external to bring your own.
 postgres:
   mode: cnpg
   cnpg:
@@ -83,6 +81,25 @@ postgres:
       requests:
         cpu: 250m
         memory: 512Mi
+
+# Backups on by default (WP-32, docs/RESTORE.md): WAL archived continuously
+# and a base backup every night at 03:00 to
+# s3://<storage.bucket>/backups/postgres/ployd-pg, kept 30 days. Needs
+# CloudNativePG's barman-cloud plugin (hack/install-prereqs.sh installs it;
+# the preflight refuses the install without it). Also export the install
+# key once after the first install: a backup is useless without it. To
+# turn them off: --set backup.enabled=false.
+backup:
+  enabled: true
+  schedule: "0 0 3 * * *"
+  retention: 30d
+  sidecar:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 1Gi
 
 # The bundled SeaweedFS from hack/install-prereqs.sh (single copy: point
 # this at cloud object storage for data you cannot lose). The script stores

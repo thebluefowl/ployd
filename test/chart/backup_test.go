@@ -45,8 +45,17 @@ func helmBin(t *testing.T) string {
 // objects, or the error output when helm fails.
 func render(t *testing.T, sets ...string) ([]object, string) {
 	t.Helper()
-	args := []string{"template", "ployd", chartDir(), "-n", "ployd-system", "--kube-version", "1.33.0",
-		"-f", filepath.Join(chartDir(), "values-kind.yaml")}
+	return renderWith(t, []string{filepath.Join(chartDir(), "values-kind.yaml")}, nil, sets...)
+}
+
+// renderWith is render with other values files and extra helm flags.
+func renderWith(t *testing.T, files, flags []string, sets ...string) ([]object, string) {
+	t.Helper()
+	args := []string{"template", "ployd", chartDir(), "-n", "ployd-system", "--kube-version", "1.33.0"}
+	for _, f := range files {
+		args = append(args, "-f", f)
+	}
+	args = append(args, flags...)
 	for _, s := range sets {
 		args = append(args, "--set", s)
 	}
@@ -329,5 +338,95 @@ func TestRegistryImagesInObjectStore(t *testing.T) {
 
 	if find(mustRender(t), "PersistentVolumeClaim", "ployd-registry") == nil {
 		t.Error("the default keeps images on a PVC")
+	}
+}
+
+// profileFiles are the values files of an install profile as installed:
+// small on kind as CI installs it, standard with its install-time values.
+func profileFiles(profile string) ([]string, []string) {
+	root := filepath.Join(chartDir(), "..", "..")
+	if profile == "small" {
+		return []string{filepath.Join(chartDir(), "values-small.yaml"), filepath.Join(root, "hack", "kind", "values-small-kind.yaml")}, nil
+	}
+	return []string{filepath.Join(chartDir(), "values-standard.yaml")},
+		[]string{"storage.endpoint=https://s3.example.com", "gateway.acme.email=ops@example.com",
+			"gateway.acme.cloudflareApiToken=token", "ployd.platformAdmins={ci@example.com}"}
+}
+
+// Acceptance (w6bak): backups are on by default in both install profiles:
+// WAL archiving on the Cluster, a nightly ScheduledBackup with an
+// immediate first backup, the archive under the bucket, the plugin's
+// sidecar sized, PloydConfig saying so, and the preflight told to check
+// for the plugin (with the right to list its Service).
+func TestProfilesBackUpByDefault(t *testing.T) {
+	for _, profile := range []string{"small", "standard"} {
+		t.Run(profile, func(t *testing.T) {
+			files, sets := profileFiles(profile)
+			objs, errOut := renderWith(t, files, nil, sets...)
+			if errOut != "" {
+				t.Fatalf("helm template: %s", errOut)
+			}
+			cl := find(objs, "Cluster", "ployd-pg")
+			expect(t, cl, "spec.plugins[0].name", "barman-cloud.cloudnative-pg.io")
+			expect(t, cl, "spec.plugins[0].isWALArchiver", true)
+			expect(t, cl, "spec.plugins[0].parameters.serverName", "ployd-pg")
+			sb := find(objs, "ScheduledBackup", "ployd-pg-scheduled")
+			expect(t, sb, "spec.schedule", "0 0 3 * * *")
+			expect(t, sb, "spec.immediate", true)
+			expect(t, sb, "spec.method", "plugin")
+			st := find(objs, "ObjectStore", "ployd-pg-backup")
+			expect(t, st, "spec.configuration.destinationPath", "s3://ployd/backups/postgres")
+			expect(t, st, "spec.retentionPolicy", "30d")
+			if get(st, "spec.instanceSidecarConfiguration.resources.requests.cpu") == nil ||
+				get(st, "spec.instanceSidecarConfiguration.resources.limits.memory") == nil {
+				t.Errorf("the plugin's sidecar is not sized: %v", get(st, "spec.instanceSidecarConfiguration"))
+			}
+			if profile == "small" {
+				expect(t, st, "spec.configuration.s3Credentials.accessKeyId.name", "ployd-seaweedfs-s3")
+				expect(t, st, "spec.configuration.endpointURL", "http://seaweedfs.seaweedfs.svc:8333")
+			}
+			expect(t, find(objs, "PloydConfig", "ployd"), "spec.backup.enabled", true)
+
+			job := find(objs, "Job", "ployd-preflight")
+			if args := fmt.Sprint(get(job, "spec.template.spec.containers[0].args")); !strings.Contains(args, "--backup=true") ||
+				!strings.Contains(args, "--postgres-mode=cnpg") {
+				t.Errorf("preflight args %s", args)
+			}
+			role := find(objs, "ClusterRole", "ployd-preflight-ployd-system")
+			rules := fmt.Sprint(get(role, "rules"))
+			if !strings.Contains(rules, "resources:[services] verbs:[list]") {
+				t.Errorf("the preflight cannot list the plugin's Service: %s", rules)
+			}
+		})
+	}
+	// Turned off, nothing of it is rendered.
+	files, sets := profileFiles("small")
+	objs, errOut := renderWith(t, files, nil, append(sets, "backup.enabled=false")...)
+	if errOut != "" {
+		t.Fatal(errOut)
+	}
+	if find(objs, "ScheduledBackup", "ployd-pg-scheduled") != nil || find(objs, "ObjectStore", "ployd-pg-backup") != nil {
+		t.Error("backup objects rendered with backup.enabled=false")
+	}
+	if get(find(objs, "Cluster", "ployd-pg"), "spec.plugins") != nil {
+		t.Error("WAL archiving with backup.enabled=false")
+	}
+}
+
+// Against a cluster that has CloudNativePG but not the barman-cloud
+// plugin, the profile fails with a reason, not Helm's "no matches for
+// kind ObjectStore"; with the plugin (or with backups off) it renders.
+func TestProfileNeedsBarmanPlugin(t *testing.T) {
+	files, sets := profileFiles("small")
+	cnpgOnly := []string{"--api-versions", "postgresql.cnpg.io/v1"}
+	_, errOut := renderWith(t, files, cnpgOnly, sets...)
+	if !strings.Contains(errOut, "barman-cloud plugin") || !strings.Contains(errOut, "backup.enabled=false") {
+		t.Errorf("without the plugin: %q", errOut)
+	}
+	if _, errOut := renderWith(t, files, append(cnpgOnly, "--api-versions", "barmancloud.cnpg.io/v1"), sets...); errOut != "" {
+		t.Errorf("with the plugin: %s", errOut)
+	}
+	if _, errOut := renderWith(t, files, cnpgOnly, append(sets, "backup.enabled=false")...); errOut != "" {
+		t.Errorf("backups off: %s", errOut)
 	}
 }
