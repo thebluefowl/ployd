@@ -1,0 +1,136 @@
+{{- /* SPDX-License-Identifier: AGPL-3.0-only */ -}}
+{{- /*
+  WP-32: the control-plane Postgres as a CloudNativePG Cluster "ployd-pg"
+  (postgres.mode cnpg), with continuous backup to object storage through
+  the barman-cloud CNPG-I plugin: WAL archiving on the Cluster, base backups
+  from a ScheduledBackup, both into the ObjectStore "ployd-pg-backup".
+  restore.enabled bootstraps the Cluster by recovery from that archive
+  (docs/RESTORE.md). Needs the CNPG operator (>= 1.26) and the plugin
+  (KIND_CNPG=1 hack/kind-up.sh installs both). Components read the DSN from
+  the Secret CNPG creates, ployd-pg-app, key uri (ployd.env.database).
+*/ -}}
+{{- if include "ployd.cnpg.enabled" . }}
+{{- if and .Values.restore.enabled .Values.backup.enabled (eq .Values.restore.serverName .Values.backup.serverName) }}
+{{- fail (printf "restore: backup.serverName must differ from restore.serverName (%q): a restored cluster archives under a new name, CloudNativePG refuses to archive into a non-empty one" .Values.restore.serverName) }}
+{{- end }}
+{{- $cluster := include "ployd.cnpg.cluster" . }}
+{{- $store := include "ployd.cnpg.objectStore" . }}
+{{- $plugin := include "ployd.cnpg.plugin" . }}
+{{- $c := .Values.postgres.cnpg }}
+{{- if or .Values.backup.enabled .Values.restore.enabled }}
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: {{ $store }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+spec:
+  retentionPolicy: {{ .Values.backup.retention | quote }}
+  configuration:
+    destinationPath: {{ include "ployd.backup.path" . | quote }}
+    {{- with include "ployd.backup.endpoint" . }}
+    endpointURL: {{ . | quote }}
+    {{- end }}
+    {{- with include "ployd.backup.secret" . }}
+    s3Credentials:
+      accessKeyId:
+        name: {{ . }}
+        key: access-key-id
+      secretAccessKey:
+        name: {{ . }}
+        key: secret-access-key
+    {{- else }}
+    s3Credentials:
+      inheritFromIAMRole: true
+    {{- end }}
+    wal:
+      compression: {{ .Values.backup.objectStore.compression }}
+      maxParallel: 2
+    data:
+      compression: {{ .Values.backup.objectStore.compression }}
+---
+{{- end }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $cluster }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+spec:
+  instances: {{ $c.instances }}
+  {{- with $c.imageName }}
+  imageName: {{ . | quote }}
+  {{- end }}
+  inheritedMetadata:
+    labels:
+      app.kubernetes.io/part-of: ployd
+      app.kubernetes.io/component: postgres
+  storage:
+    size: {{ $c.storage.size }}
+    {{- with $c.storage.storageClass }}
+    storageClass: {{ . | quote }}
+    {{- end }}
+  {{- with $c.resources }}
+  resources:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  bootstrap:
+    {{- if .Values.restore.enabled }}
+    # Recovery from the archive of the lost install (docs/RESTORE.md); the
+    # operator then recreates every CR from the restored rows.
+    recovery:
+      source: origin
+      database: {{ $c.database }}
+      owner: {{ $c.owner }}
+      {{- with .Values.restore.targetTime }}
+      recoveryTarget:
+        targetTime: {{ . | quote }}
+      {{- end }}
+    {{- else }}
+    initdb:
+      database: {{ $c.database }}
+      owner: {{ $c.owner }}
+    {{- end }}
+  {{- if .Values.restore.enabled }}
+  externalClusters:
+    - name: origin
+      plugin:
+        name: {{ $plugin }}
+        parameters:
+          barmanObjectName: {{ $store }}
+          serverName: {{ .Values.restore.serverName }}
+  {{- end }}
+  {{- if .Values.backup.enabled }}
+  # Continuous WAL archiving (the plugin's sidecar in each instance).
+  plugins:
+    - name: {{ $plugin }}
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: {{ $store }}
+        serverName: {{ .Values.backup.serverName }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ $cluster }}-scheduled
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  immediate: {{ .Values.backup.immediate }}
+  backupOwnerReference: self
+  cluster:
+    name: {{ $cluster }}
+  method: plugin
+  pluginConfiguration:
+    name: {{ $plugin }}
+  {{- end }}
+{{- else if .Values.restore.enabled }}
+{{- fail "restore.enabled needs postgres.mode cnpg; restore an external Postgres with its own tooling, then install with postgres.url (docs/RESTORE.md)" }}
+{{- end }}

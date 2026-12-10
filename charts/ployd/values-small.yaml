@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The "small" install profile: one replica of everything, sized for the
+# documented floor (charts/ployd/README.md, "Profiles"): Ployd and its
+# bundled dependencies request at most 2.5 vCPU and 6 GiB when idle, on a
+# cluster of 3 nodes of 4 vCPU / 16 GiB. No high availability: a node drain
+# briefly interrupts the control plane (SPAs keep serving from ployd-edge's
+# disk copy only while the edge pod stays up).
+#
+# Install the bundled dependencies first, then the chart with this file and
+# the install-time values (charts/ployd/README.md, "Install"):
+#
+#   hack/install-prereqs.sh --profile small
+#   helm upgrade --install ployd charts/ployd -n ployd-system --create-namespace \
+#     -f charts/ployd/values-small.yaml \
+#     --set ployd.mainDomain=apps.example.com \
+#     --set 'ployd.platformAdmins={you@example.com}' ...
+#
+# The idle requests this file adds up to are the committed baseline
+# charts/ployd/footprint/small.json; CI fails when they grow by more than
+# 10% (test/footprint). Change both together: make footprint-baseline.
+
+profile: small
+
+ployd:
+  # Previews are the main thing that grows a small install.
+  maxPreviews: 5
+
+api:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+operator:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+build:
+  replicas: 1
+  # One build at a time beside the control plane; builds are the one part
+  # that is not idle (a build pod requests build.pod.cpu and the project's
+  # build memory).
+  maxConcurrent: 2
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  # No separate builder pool: build pods run on any node.
+  pod:
+    nodeSelector: {}
+    tolerations: []
+
+edge:
+  replicas: 1
+  memoryCacheMB: 128
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
+
+# One CloudNativePG instance (templates/postgres-cnpg.yaml, WP-32). Turn on
+# continuous backup to the object store with backup.enabled (needs the
+# CloudNativePG barman-cloud plugin: docs/RESTORE.md). Use mode external to
+# bring your own.
+postgres:
+  mode: cnpg
+  cnpg:
+    instances: 1
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+
+# The bundled SeaweedFS from hack/install-prereqs.sh (single copy: point
+# this at cloud object storage for data you cannot lose). The script stores
+# its generated credentials in the Secret ployd-seaweedfs-s3 and creates the
+# bucket.
+storage:
+  endpoint: http://seaweedfs.seaweedfs.svc:8333
+  bucket: ployd
+  existingSecret: ployd-seaweedfs-s3
+
+# The bundled Loki and Prometheus with 7 days of history.
+observability:
+  level: lite
+
+# Server apps (WP-13): production keeps 1 replica in small.
+workloads:
+  minReplicas: 1
+
+# The in-cluster registry (WP-13, templates/registry.yaml).
+registry:
+  mode: dev

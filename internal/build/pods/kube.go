@@ -81,7 +81,30 @@ type Config struct {
 	ImagePullPolicy corev1.PullPolicy
 	// WorkspaceSizeLimit bounds the workspace emptyDir (default 20Gi).
 	WorkspaceSizeLimit string
+	// BuildKitImage is the rootless BuildKit sidecar of server builds
+	// (DefaultBuildKitImage).
+	BuildKitImage string
+	// RailpackFrontend is the Railpack BuildKit frontend image; empty is
+	// the agent's pinned default.
+	RailpackFrontend string
 }
+
+// Server builds (WP-13): a rootless BuildKit sidecar per build pod.
+const (
+	DefaultBuildKitImage = "moby/buildkit:v0.35.1-rootless"
+	BuildKitContainer    = "buildkitd"
+	BuildKitSocketDir    = "/run/buildkit"
+	BuildKitAddr         = "unix://" + BuildKitSocketDir + "/buildkitd.sock"
+	// BuildKitRoot is BuildKit's state on the project's cache volume, so
+	// layer and mount caches survive between the project's builds.
+	BuildKitRoot = CacheDir + "/buildkit"
+	// DockerConfigDir holds registry push credentials for buildctl.
+	DockerConfigDir = SecretsDir + "/registry"
+	// agentMemoryMiB is the agent container's memory in a server build:
+	// it only runs railpack prepare and buildctl; the build runs in
+	// BuildKit, which gets the build's memory.
+	agentMemoryMiB = 512
+)
 
 // Kube is the Runner on a cluster: a controller-runtime client for pods,
 // secrets, PVCs and nodes, and the typed core client for log streams.
@@ -111,6 +134,9 @@ func (k *Kube) cfg() Config {
 	}
 	if c.WorkspaceSizeLimit == "" {
 		c.WorkspaceSizeLimit = "20Gi"
+	}
+	if c.BuildKitImage == "" {
+		c.BuildKitImage = DefaultBuildKitImage
 	}
 	return c
 }
@@ -254,6 +280,38 @@ func (k *Kube) Objects(s Spec, node string) (*corev1.Pod, *corev1.Secret, error)
 	if s.Timeout > 0 {
 		deadline = ref(int64(s.Timeout / time.Second))
 	}
+	var sidecars []corev1.Container
+	if si := s.ServerImage; si != nil {
+		if si.Ref == "" {
+			return nil, nil, errors.New("pods: a server build needs an image reference")
+		}
+		env = append(env, corev1.EnvVar{Name: "PLOYD_IMAGE_REF", Value: si.Ref},
+			corev1.EnvVar{Name: "PLOYD_BUILDKIT_ADDR", Value: BuildKitAddr},
+			corev1.EnvVar{Name: "PLOYD_REGISTRY_INSECURE", Value: strconv.FormatBool(si.Insecure)},
+			corev1.EnvVar{Name: "PLOYD_PROJECT_ID", Value: s.ProjectID})
+		if c.RailpackFrontend != "" {
+			env = append(env, corev1.EnvVar{Name: "PLOYD_RAILPACK_FRONTEND", Value: c.RailpackFrontend})
+		}
+		vols = append(vols, corev1.Volume{Name: "buildkit-run", VolumeSource: corev1.VolumeSource{
+			EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory}}})
+		mounts = append(mounts, corev1.VolumeMount{Name: "buildkit-run", MountPath: BuildKitSocketDir})
+		if si.AuthSecret != "" {
+			vols = append(vols, corev1.Volume{Name: "registry-auth", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
+				SecretName: si.AuthSecret, DefaultMode: ref[int32](0o400),
+				Items: []corev1.KeyToPath{{Key: corev1.DockerConfigJsonKey, Path: "config.json"}}}}})
+			mounts = append(mounts, corev1.VolumeMount{Name: "registry-auth", MountPath: DockerConfigDir, ReadOnly: true})
+			env = append(env, corev1.EnvVar{Name: "PLOYD_DOCKER_CONFIG", Value: DockerConfigDir})
+		}
+		// The build itself runs in BuildKit: it gets the build's CPU and
+		// memory; the agent keeps a small share.
+		bkRes := res
+		agentMem := resource.MustParse(strconv.Itoa(agentMemoryMiB) + "Mi")
+		res = corev1.ResourceRequirements{
+			Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m"), corev1.ResourceMemory: agentMem},
+			Limits:   corev1.ResourceList{corev1.ResourceMemory: agentMem},
+		}
+		sidecars = append(sidecars, buildKitSidecar(c, bkRes))
+	}
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: c.Namespace, Labels: lbl},
 		Spec: corev1.PodSpec{
@@ -269,10 +327,11 @@ func (k *Kube) Objects(s Spec, node string) (*corev1.Pod, *corev1.Secret, error)
 				FSGroup:        ref(c.UID),
 				SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 			},
-			NodeSelector: c.NodeSelector,
-			Tolerations:  c.Tolerations,
-			Affinity:     affinity(node, s.AvoidNodes),
-			Volumes:      vols,
+			NodeSelector:   c.NodeSelector,
+			Tolerations:    c.Tolerations,
+			Affinity:       affinity(node, s.AvoidNodes),
+			Volumes:        vols,
+			InitContainers: sidecars,
 			Containers: []corev1.Container{{
 				Name:                     ContainerName,
 				Image:                    s.Image,
@@ -296,6 +355,49 @@ func (k *Kube) Objects(s Spec, node string) (*corev1.Pod, *corev1.Secret, error)
 		},
 	}
 	return pod, sec, nil
+}
+
+// buildKitSidecar is rootless buildkitd as a native sidecar (an init
+// container that keeps running; the pod ends when the build container
+// does). Rootless BuildKit needs user namespaces, which the runtime's
+// default seccomp and AppArmor profiles refuse, so this one container runs
+// them Unconfined: still non-root (uid 1000), no added capabilities, no
+// host namespaces or mounts, no service account token, no Kubernetes API (NetworkPolicy). That is why
+// the builds namespace runs PodSecurity "privileged" when server builds
+// are on (charts/ployd/templates/namespaces.yaml). No process sandbox
+// (--oci-worker-no-process-sandbox): build steps share the sidecar's PID
+// namespace, which only ever holds this one build.
+func buildKitSidecar(c Config, res corev1.ResourceRequirements) corev1.Container {
+	probe := &corev1.Probe{
+		ProbeHandler: corev1.ProbeHandler{Exec: &corev1.ExecAction{
+			Command: []string{"buildctl", "--addr", BuildKitAddr, "debug", "workers"}}},
+		PeriodSeconds: 1, FailureThreshold: 120, TimeoutSeconds: 5,
+	}
+	return corev1.Container{
+		Name:            BuildKitContainer,
+		Image:           c.BuildKitImage,
+		ImagePullPolicy: corev1.PullIfNotPresent,
+		RestartPolicy:   ref(corev1.ContainerRestartPolicyAlways),
+		Args: []string{"--addr", BuildKitAddr, "--root", BuildKitRoot, "--oci-worker-no-process-sandbox",
+			"--oci-worker-gc", "--oci-worker-gc-keepstorage", "10000"},
+		Resources:    res,
+		StartupProbe: probe,
+		VolumeMounts: []corev1.VolumeMount{
+			{Name: "buildkit-run", MountPath: BuildKitSocketDir},
+			{Name: "cache", MountPath: CacheDir},
+		},
+		SecurityContext: &corev1.SecurityContext{
+			RunAsNonRoot: ref(true),
+			RunAsUser:    ref[int64](1000),
+			RunAsGroup:   ref[int64](1000),
+			// No capability is added. The bounding set is left alone and
+			// privilege escalation allowed because rootlesskit's
+			// newuidmap/newgidmap need their file capabilities to map
+			// the user namespace.
+			SeccompProfile:  &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeUnconfined},
+			AppArmorProfile: &corev1.AppArmorProfile{Type: corev1.AppArmorProfileTypeUnconfined},
+		},
+	}
 }
 
 func defaultStr(s, d string) string {
@@ -498,6 +600,9 @@ func StateOf(pod *corev1.Pod) State {
 		st.Phase = Running
 	case corev1.PodSucceeded:
 		st.Phase = Succeeded
+		if term != nil {
+			st.Result = strings.TrimSpace(term.Message)
+		}
 	case corev1.PodFailed:
 		st.Phase, st.Reason = Failed, ReasonError
 		if term != nil {

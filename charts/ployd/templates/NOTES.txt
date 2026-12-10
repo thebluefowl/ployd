@@ -1,6 +1,26 @@
-Ployd {{ .Chart.AppVersion }} is installed in {{ .Release.Namespace }}.
+Ployd {{ .Chart.AppVersion }} is installed in {{ .Release.Namespace }}{{ with .Values.profile }} with the {{ . }} profile{{ end }}.
 
-This is the chart skeleton: only the API placeholder runs. Check it with
+  Main domain:   {{ .Values.ployd.mainDomain | default "(none: custom domains only, no previews)" }}
+  Postgres:      {{ include "ployd.postgres.mode" . }} (Secret {{ include "ployd.secret.database" . }}, key {{ include "ployd.secret.databaseKey" . }})
+  Object store:  {{ .Values.storage.endpoint | default "(storage.endpoint is not set)" }} bucket {{ .Values.storage.bucket }}
+  Observability: {{ .Values.observability.level }}
+  Preview cap:   {{ .Values.ployd.maxPreviews }}
 
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ployd.fullname" . }}-api 8080:80
-  curl localhost:8080/healthz
+Check that every pod is Ready:
+
+  kubectl -n {{ .Release.Namespace }} get pods
+  kubectl get --raw /api/v1/namespaces/{{ .Release.Namespace }}/services/http:{{ include "ployd.fullname" . }}-api:http/proxy/readyz
+{{- if eq (include "ployd.postgres.mode" .) "dev" }}
+
+WARNING: postgres.mode is dev: the database lives in an emptyDir and is lost
+when its pod restarts. Use cnpg or external for anything you keep.
+{{- end }}
+
+{{- include "ployd.notes.installKey" . }}
+{{- if .Values.preflight.enabled }}
+
+Preflight (every check it ran, and why one warned or failed):
+
+  kubectl -n {{ .Release.Namespace }} get configmap ployd-preflight -o jsonpath='{.data.report\.txt}'
+  kubectl -n {{ .Release.Namespace }} logs job/{{ include "ployd.fullname" . }}-preflight
+{{- end }}

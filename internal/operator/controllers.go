@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 
-	"k8s.io/apimachinery/pkg/api/equality"
+	appsv1 "k8s.io/api/apps/v1"
+	autoscalingv2 "k8s.io/api/autoscaling/v2"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -17,10 +19,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
-	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
+	"github.com/thebluefowl/ployd/internal/operator/workload"
 )
 
 // PloydConfigName is the one install-wide PloydConfig.
@@ -109,127 +111,6 @@ func (r *ReleaseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	return ctrl.Result{}, setReady(ctx, r.Client, &rel, &rel.Status.Conditions, nil, status, reason, msg)
 }
 
-// EnvironmentReconciler keeps each Environment CR equal to its Postgres
-// row and, for SPAs, makes it serve its Release: status (current release,
-// manifest key, Ready), the HTTPRoute to ployd-edge, the deploy.succeeded
-// event and the state mirrored to Postgres. It also garbage-collects the
-// environment's old releases.
-type EnvironmentReconciler struct {
-	Client    client.Client
-	Store     *Store
-	Projector *Projector
-	Gateway   GatewayConfig
-	// Keep is how many releases GC keeps (default KeepReleases).
-	Keep int
-}
-
-// phaseOf maps a Postgres environment state to the CR phase.
-var phaseOf = map[string]v1alpha1.EnvironmentPhase{
-	"building": v1alpha1.PhaseBuilding, "running": v1alpha1.PhaseRunning, "sleeping": v1alpha1.PhaseSleeping,
-	"waking": v1alpha1.PhaseWaking, "queued": v1alpha1.PhaseQueued, "failed": v1alpha1.PhaseFailed,
-}
-
-// Reconcile implements reconcile.Reconciler.
-func (r *EnvironmentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	logger := log.FromContext(ctx)
-	var env v1alpha1.Environment
-	err := r.Client.Get(ctx, req.NamespacedName, &env)
-	if err != nil && !apierrors.IsNotFound(err) {
-		return ctrl.Result{}, err
-	}
-	if err == nil && paused(env.Annotations) {
-		return ctrl.Result{}, nil
-	}
-	id := IDFromCRName(req.Name)
-	if err := r.Projector.ApplyEnvironment(ctx, id); err != nil {
-		return ctrl.Result{}, err
-	}
-	if err := r.gc(ctx, id, req.Namespace); err != nil {
-		return ctrl.Result{}, err
-	}
-	if err := r.Client.Get(ctx, req.NamespacedName, &env); err != nil {
-		return ctrl.Result{}, client.IgnoreNotFound(err)
-	}
-	row, err := r.Store.Environment(ctx, id)
-	if errors.Is(err, ErrNotFound) {
-		return ctrl.Result{}, nil
-	}
-	if err != nil {
-		return ctrl.Result{}, err
-	}
-
-	before := env.Status.DeepCopy()
-	var rel *v1alpha1.Release
-	if env.Spec.ReleaseRef != nil {
-		rel = &v1alpha1.Release{}
-		err := r.Client.Get(ctx, types.NamespacedName{Namespace: env.Namespace, Name: env.Spec.ReleaseRef.Name}, rel)
-		if apierrors.IsNotFound(err) {
-			rel = nil // the Release watch brings us back when it appears
-		} else if err != nil {
-			return ctrl.Result{}, err
-		}
-	}
-	ready := rel != nil && meta.IsStatusConditionTrue(rel.Status.Conditions, v1alpha1.ConditionReady)
-
-	switch {
-	case env.Spec.ReleaseRef == nil:
-		env.Status.Phase = phaseOr(row.State, v1alpha1.PhaseBuilding)
-		meta.SetStatusCondition(&env.Status.Conditions, cond(metav1.ConditionFalse, "NoRelease", "no release yet", env.Generation))
-	case !ready:
-		if env.Status.Phase == "" {
-			env.Status.Phase = v1alpha1.PhaseBuilding
-		}
-		meta.SetStatusCondition(&env.Status.Conditions, cond(metav1.ConditionFalse, "ReleasePending",
-			"waiting for release "+env.Spec.ReleaseRef.Name, env.Generation))
-	case rel.Spec.Workload.Type != v1alpha1.WorkloadSPA:
-		// Server apps (Deployments, Services) are WP-13.
-		meta.SetStatusCondition(&env.Status.Conditions, cond(metav1.ConditionFalse, "WorkloadNotSupported",
-			"workload "+string(rel.Spec.Workload.Type)+" is not served yet", env.Generation))
-	default:
-		env.Status.Phase = v1alpha1.PhaseRunning
-		env.Status.CurrentRelease = rel.Name
-		env.Status.ManifestKey = rel.Spec.Workload.SPA.ManifestKey
-		meta.SetStatusCondition(&env.Status.Conditions, cond(metav1.ConditionTrue, "Serving",
-			"serving "+rel.Spec.Workload.SPA.ManifestKey, env.Generation))
-	}
-	env.Status.ObservedGeneration = env.Generation
-
-	serving := ready && rel.Spec.Workload.Type == v1alpha1.WorkloadSPA
-	if err := r.route(ctx, &env, serving); err != nil {
-		return ctrl.Result{}, err
-	}
-	if !equality.Semantic.DeepEqual(before, &env.Status) {
-		if err := r.Client.Status().Update(ctx, &env); err != nil {
-			return ctrl.Result{}, err
-		}
-	}
-	if serving {
-		relRow, err := r.Store.Release(ctx, IDFromCRName(rel.Name))
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		wrote, err := r.Store.MarkDeployed(ctx, Deploy{
-			TeamID: env.Labels[v1alpha1.LabelTeam], ProjectID: env.Labels[v1alpha1.LabelProject],
-			EnvironmentID: id, Release: relRow, URL: "https://" + env.Spec.Hostnames[0] + "/",
-		})
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		if wrote {
-			deploysTotal.Inc()
-			logger.Info("deploy succeeded", "environment", id, "release", relRow.ID)
-		}
-	}
-	return ctrl.Result{}, nil
-}
-
-func phaseOr(state string, def v1alpha1.EnvironmentPhase) v1alpha1.EnvironmentPhase {
-	if p, ok := phaseOf[state]; ok {
-		return p
-	}
-	return def
-}
-
 // gc prunes the environment's releases beyond the newest Keep (pinned
 // ones and the one serving stay) and deletes their CRs. Postgres keeps the
 // rows (pruned_at) for history.
@@ -251,37 +132,6 @@ func (r *EnvironmentReconciler) gc(ctx context.Context, envID, ns string) error 
 		releasesPrunedTotal.Inc()
 	}
 	return nil
-}
-
-// route makes the environment's HTTPRoute (and its team's ReferenceGrant to
-// the edge Service) when it serves an SPA under a Gateway domain, and
-// removes the route otherwise.
-func (r *EnvironmentReconciler) route(ctx context.Context, env *v1alpha1.Environment, serving bool) error {
-	if !r.Gateway.Enabled {
-		return nil
-	}
-	var cfg v1alpha1.PloydConfig
-	if err := r.Client.Get(ctx, types.NamespacedName{Name: PloydConfigName}, &cfg); client.IgnoreNotFound(err) != nil {
-		return err
-	}
-	doms := domains(&cfg)
-	hosts := routeHostnames(env.Spec.Hostnames, doms)
-	if !serving || len(hosts) == 0 {
-		u := &unstructured.Unstructured{}
-		u.SetGroupVersionKind(HTTPRouteGVK)
-		u.SetNamespace(env.Namespace)
-		u.SetName(env.Name)
-		return client.IgnoreNotFound(r.Client.Delete(ctx, u))
-	}
-	if err := applyUnstructured(ctx, r.Client,
-		referenceGrantObject(r.Gateway, env.Namespace, env.Labels[v1alpha1.LabelTeam])); err != nil {
-		return err
-	}
-	u := httpRouteObject(r.Gateway, env, hosts, doms)
-	t := true
-	u.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: v1alpha1.GroupVersion.String(), Kind: "Environment",
-		Name: env.Name, UID: env.UID, Controller: &t, BlockOwnerDeletion: &t}})
-	return applyUnstructured(ctx, r.Client, u)
 }
 
 // PloydConfigReconciler owns the install-wide objects WP-08 adds: the
@@ -382,12 +232,20 @@ func setupControllers(mgr ctrl.Manager, store *Store, p *Projector, cfg Config) 
 		Watches(&v1alpha1.Release{}, envOfRelease).
 		Watches(&v1alpha1.PloydConfig{}, allEnvs)
 	cfgB := ctrl.NewControllerManagedBy(mgr).Named("ploydconfig").For(&v1alpha1.PloydConfig{})
+	envB = envB.Owns(&appsv1.Deployment{}).Owns(&corev1.Service{}).Owns(&autoscalingv2.HorizontalPodAutoscaler{})
 	if cfg.Gateway.Enabled {
 		envB = envB.Owns(unstructuredOf(HTTPRouteGVK))
 		cfgB = cfgB.Owns(unstructuredOf(GatewayGVK)).Owns(unstructuredOf(CertificateGVK)).Owns(unstructuredOf(HTTPRouteGVK))
 	}
-	if err := envB.Complete(&EnvironmentReconciler{Client: c, Store: store, Projector: p, Gateway: cfg.Gateway,
-		Keep: cfg.KeepReleases}); err != nil {
+	drivers, err := workload.NewRegistry(
+		workload.SPA{EdgeNamespace: cfg.Gateway.Namespace, EdgeService: cfg.Gateway.EdgeService, EdgePort: cfg.Gateway.EdgePort},
+		cfg.Workloads.NodeServer,
+	)
+	if err != nil {
+		return err
+	}
+	if err := envB.Complete(&EnvironmentReconciler{Client: c, Reader: mgr.GetAPIReader(), Store: store, Projector: p,
+		Gateway: cfg.Gateway, Drivers: drivers, Workloads: cfg.Workloads, Keep: cfg.KeepReleases}); err != nil {
 		return err
 	}
 	return cfgB.Complete(&PloydConfigReconciler{Client: c, Gateway: cfg.Gateway})

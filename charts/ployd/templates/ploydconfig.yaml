@@ -20,3 +20,11 @@ spec:
   previewDomain: {{ . | lower | quote }}
   {{- end }}
   maxPreviews: {{ .Values.ployd.maxPreviews }}
+  # WP-32: the backup settings (values "backup"), for the API and the
+  # admin area; postgres-cnpg.yaml renders the CNPG objects from the same.
+  backup:
+    enabled: {{ .Values.backup.enabled }}
+    schedule: {{ .Values.backup.schedule | quote }}
+    retention: {{ .Values.backup.retention | quote }}
+    objectStore:
+      path: {{ include "ployd.backup.path" . | quote }}

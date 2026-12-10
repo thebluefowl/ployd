@@ -297,3 +297,44 @@ func TestPloydConfigRules(t *testing.T) {
 	c.Spec.MaxPreviews = -1
 	mustReject(t, "negative maxPreviews", k8sClient.Create(ctx, c), "spec.maxPreviews")
 }
+
+// WP-32: PloydConfig spec.backup is optional; when set, the schedule is a
+// six-field cron, the retention CloudNativePG's form and the path s3://.
+func TestPloydConfigBackup(t *testing.T) {
+	ctx := context.Background()
+	bad := []struct {
+		what, want string
+		b          v1alpha1.BackupSpec
+	}{
+		{"five-field schedule", "spec.backup.schedule", v1alpha1.BackupSpec{Enabled: true, Schedule: "0 3 * * *"}},
+		{"retention in hours", "spec.backup.retention", v1alpha1.BackupSpec{Enabled: true, Retention: "12h"}},
+		{"path without s3://", "spec.backup.objectStore.path", v1alpha1.BackupSpec{Enabled: true, ObjectStore: v1alpha1.BackupObjectStore{Path: "ployd/backups"}}},
+	}
+	for _, tc := range bad {
+		c := config("ployd", "")
+		c.Spec.Backup = &tc.b
+		mustReject(t, tc.what, k8sClient.Create(ctx, c), tc.want)
+	}
+
+	// TestValidObjectsAccepted may have created the one PloydConfig: update
+	// it, or create it.
+	c := &v1alpha1.PloydConfig{}
+	backup := &v1alpha1.BackupSpec{Enabled: true, ObjectStore: v1alpha1.BackupObjectStore{Path: "s3://ployd/backups/postgres"}}
+	if err := k8sClient.Get(ctx, client.ObjectKey{Name: "ployd"}, c); err == nil {
+		c.Spec.Backup = backup
+		if err := k8sClient.Update(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		c = config("ployd", "")
+		c.Spec.Backup = backup
+		mustCreate(t, c)
+	}
+	got := &v1alpha1.PloydConfig{}
+	if err := k8sClient.Get(ctx, client.ObjectKey{Name: "ployd"}, got); err != nil {
+		t.Fatal(err)
+	}
+	if b := got.Spec.Backup; b == nil || b.Schedule != "0 0 3 * * *" || b.Retention != "30d" {
+		t.Fatalf("defaults not applied: %+v", b)
+	}
+}
