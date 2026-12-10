@@ -459,7 +459,7 @@ jobs:
     name: e2e install, small profile on 3-node kind
     runs-on: ubuntu-latest
     needs: [go]
-    timeout-minutes: 60
+    timeout-minutes: 70
     env:
       PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
     steps:
@@ -482,16 +482,18 @@ jobs:
       - name: Build and load every image
         timeout-minutes: 25
         run: make kind-load
-      - name: helm install with the small profile (Ready < 5 min, footprint)
-        timeout-minutes: 15
+      - name: helm install with the small profile (Ready < 5 min, footprint, backups on)
+        timeout-minutes: 22
         run: |
           PLOYD_E2E_PROFILE=small PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
-            go test -tags e2e -count=1 -timeout 12m -v -run 'TestInstallSmallProfile' ./test/e2e/...
+            go test -tags e2e -count=1 -timeout 20m -v -run 'TestInstallSmallProfile' ./test/e2e/...
       - name: Cluster state on failure
         if: failure()
         run: |
           kubectl get pods -A -o wide || true
           kubectl get events -A --sort-by=.lastTimestamp | tail -50 || true
+          kubectl get clusters.postgresql.cnpg.io,scheduledbackups.postgresql.cnpg.io,backups.postgresql.cnpg.io,objectstores.barmancloud.cnpg.io -A -o yaml || true
+          kubectl -n cnpg-system logs deploy/barman-cloud --tail=100 || true
           mkdir -p "$PLOYD_E2E_ARTIFACTS"
           kind export logs --name ployd "$PLOYD_E2E_ARTIFACTS/kind-logs" || true
       - name: Upload e2e diagnostics

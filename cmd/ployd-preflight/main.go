@@ -127,6 +127,7 @@ type options struct {
 	bucketCreatedByChart           bool
 
 	postgresMode string
+	backup       bool
 }
 
 func run(ctx context.Context, args []string) int {
@@ -158,6 +159,7 @@ func run(ctx context.Context, args []string) int {
 	fs.StringVar(&o.s3Region, "s3-region", envOr("PLOYD_S3_REGION", "us-east-1"), "region")
 	fs.BoolVar(&o.bucketCreatedByChart, "bucket-created-by-chart", false, "a later hook creates the bucket (storage.createBucket)")
 	fs.StringVar(&o.postgresMode, "postgres-mode", "dev", "dev, cnpg or external ($PLOYD_DATABASE_URL)")
+	fs.BoolVar(&o.backup, "backup", false, "backups are on (backup.enabled): check the barman-cloud plugin")
 	_ = fs.Parse(args)
 
 	rc, err := restConfig(o.kubeconfig)
@@ -225,6 +227,7 @@ func checks(ctx context.Context, o options, cs kubernetes.Interface, dc dynamic.
 			AccessKeyID: os.Getenv("AWS_ACCESS_KEY_ID"), SecretKey: os.Getenv("AWS_SECRET_ACCESS_KEY"),
 			BucketCreatedByChart: o.bucketCreatedByChart},
 		&preflight.Postgres{External: o.postgresMode == "external", Mode: o.postgresMode, DSN: os.Getenv("PLOYD_DATABASE_URL")},
+		&preflight.BackupPlugin{Enabled: o.backup, Mode: o.postgresMode, CRDs: dc, Kube: cs},
 	}
 }
 

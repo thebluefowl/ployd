@@ -17,11 +17,34 @@ be decrypted (the drill checks this). Without the object store no SPA serves.
 
 ## Setting it up
 
+**Backups are on by default** in both install profiles
+(`values-small.yaml`, `values-standard.yaml`: `backup.enabled: true`, WAL
+archived continuously, a base backup at 03:00 every night and one right
+after install, kept 30 days, to `s3://<storage.bucket>/backups/postgres/ployd-pg`).
+What is left to you: export the install key once (below), and in
+production point `backup.objectStore` at a second bucket or account and
+turn on versioning or replication for the object store.
+
+`hack/install-prereqs.sh` installs what backups need: the CloudNativePG
+operator, then its
+[barman-cloud plugin](https://github.com/cloudnative-pg/plugin-barman-cloud)
+v0.6.0 in `cnpg-system`, after cert-manager (the plugin's TLS certificates
+come from it; the script stops if cert-manager or CloudNativePG is
+missing). Bringing your own CloudNativePG? Install the plugin beside its
+operator (`--skip cnpg` keeps the plugin step), or turn backups off with
+`--set backup.enabled=false` (and `--skip barman-cloud`).
+
+The install refuses to go on without the plugin: against a cluster that
+runs CloudNativePG but lacks the plugin's API, the chart fails with that
+reason; and the preflight check `backup-plugin` fails when the plugin's
+CRD or its Service (label `cnpg.io/pluginName=barman-cloud.cloudnative-pg.io`)
+is missing, since a Cluster that names an absent plugin never starts. With
+`postgres.mode: dev` and backups on it warns (nothing can be backed up);
+with `external` it is skipped.
+
 ### Postgres on CloudNativePG
 
-Install the CloudNativePG operator (1.26 or later) and its
-[barman-cloud plugin](https://github.com/cloudnative-pg/plugin-barman-cloud)
-(it needs cert-manager), then:
+The settings, with the profiles' values:
 
 ```yaml
 # values
@@ -39,7 +62,16 @@ backup:
     path: ""                # default s3://<storage.bucket>/backups/postgres
     endpoint: ""            # default storage.endpoint
     existingSecret: ""      # default the storage Secret; none: the pod's IAM role
+  sidecar:                  # the plugin's sidecar in every Postgres pod
+    resources:              # small: 50m / 128Mi (limit 1Gi); standard: 100m / 256Mi (2Gi)
+      requests: { cpu: 50m, memory: 128Mi }
 ```
+
+The sidecar's requests count in the small profile's idle footprint
+(`charts/ployd/footprint/small.json`, with the plugin's own pod from
+`hack/prereqs/small.env`); CI's `e2e-install-small` installs the profile
+with backups on and checks the ScheduledBackup and that the first WAL
+segment lands in the object store.
 
 The chart renders a barman-cloud `ObjectStore` (`ployd-pg-backup`), WAL
 archiving on the Cluster (`plugins[].isWALArchiver`) and a `ScheduledBackup`
