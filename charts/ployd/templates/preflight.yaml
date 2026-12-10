@@ -71,6 +71,11 @@ rules:
   - apiGroups: [gateway.networking.k8s.io]
     resources: [gatewayclasses]
     verbs: [get, list]
+  # The barman-cloud plugin's Service (backup.enabled), wherever the CNPG
+  # operator runs.
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [list]
   # The NetworkPolicy probe's temporary namespace, its two pods and its
   # deny policy.
   - apiGroups: [""]
@@ -270,6 +275,7 @@ spec:
             {{- end }}
             - --bucket-created-by-chart={{ .Values.storage.createBucket }}
             - --postgres-mode={{ $pgMode }}
+            - --backup={{ .Values.backup.enabled }}
           env:
             - name: POD_NAMESPACE
               valueFrom:

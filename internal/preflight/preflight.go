@@ -5,8 +5,9 @@
 // cluster can run it safely (WP-31): the CNI enforces NetworkPolicy, a
 // default StorageClass exists, a builder node pool exists (warning only),
 // the Gateway API CRDs are installed at a supported version, the DNS-01
-// credentials work, the object store answers and an external Postgres is
-// reachable. cmd/ployd-preflight runs it as a Helm pre-install and
+// credentials work, the object store answers, an external Postgres is
+// reachable and, with backup.enabled, CloudNativePG's barman-cloud plugin
+// is installed. cmd/ployd-preflight runs it as a Helm pre-install and
 // pre-upgrade hook Job; the report goes to the Job's log and to the
 // ConfigMap "ployd-preflight" in the release namespace, which the admin
 // area reads.
