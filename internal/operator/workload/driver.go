@@ -146,9 +146,19 @@ type Endpoint struct {
 // Hooks are deploy-time extension points.
 type Hooks struct {
 	// PreDeploy (WP-30) runs once on a new release before traffic switches;
-	// done=false means "not yet, reconcile again". Nil is a no-op.
+	// done=false means "not yet, reconcile again". Nil is a no-op. A
+	// *PreDeployError fails the deploy (the previous release keeps
+	// serving); any other error is retried.
 	PreDeploy func(ctx context.Context, in Input) (done bool, err error)
 }
+
+// PreDeployError is a pre-deploy command that failed or timed out: the
+// deploy fails with reason pre_deploy_failed and is not retried.
+type PreDeployError struct {
+	Message string
+}
+
+func (e *PreDeployError) Error() string { return "pre-deploy command: " + e.Message }
 
 // RunPreDeploy runs the pre-deploy hook, a no-op when unset.
 func (h Hooks) RunPreDeploy(ctx context.Context, in Input) (bool, error) {

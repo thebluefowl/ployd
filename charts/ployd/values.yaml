@@ -93,6 +93,10 @@ workloads:
   # How long new pods may take to become ready before the deploy fails and
   # the previous release keeps serving.
   rolloutTimeout: 5m
+  # How long a pre-deploy command (ployd.toml [deploy] pre) may run when
+  # ployd.toml sets no deploy.pre_timeout; past it the deploy fails and the
+  # previous release keeps serving.
+  preDeployTimeout: 10m
   networkPolicies:
     # Default-deny NetworkPolicies in every team namespace. App pods then
     # reach DNS, their team's pods and the internet only.
