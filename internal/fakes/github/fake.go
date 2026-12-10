@@ -153,6 +153,9 @@ type Server struct {
 	codes             map[string]oauthCode
 	userTokens        map[string]string // token -> login
 	control           bool
+
+	// Deployments and comments (deployments.go).
+	ext extra
 }
 
 // New starts a fake GitHub on a loopback port. Call Close when done.

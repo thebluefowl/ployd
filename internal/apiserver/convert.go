@@ -78,8 +78,14 @@ func projectToAPI(p db.Project, prodHostname string) apiv1.Project {
 }
 
 func envToAPI(e db.Environment) apiv1.Environment {
+	state := e.State
+	if e.QueuedAt != nil && e.Asleep && state != "deleted" {
+		// The operator mirrors a sleeping Deployment as "sleeping"; a wake
+		// the cap refused is still waiting.
+		state = "queued"
+	}
 	out := apiv1.Environment{Id: e.ID, ProjectId: e.ProjectID, Kind: apiv1.EnvironmentKind(e.Kind),
-		Hostname: e.Hostname, Url: urlOf(e.Hostname), State: apiv1.EnvironmentState(e.State),
+		Hostname: e.Hostname, Url: urlOf(e.Hostname), State: apiv1.EnvironmentState(state),
 		CurrentReleaseId: e.CurrentReleaseID, LastRequestAt: e.LastRequestAt, CountsTowardCap: new(false),
 		CreatedAt: new(e.CreatedAt.UTC())}
 	out.Ref.Branch, out.Ref.PullRequest = e.RefBranch, e.RefPR

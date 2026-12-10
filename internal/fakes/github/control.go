@@ -71,6 +71,7 @@ func (s *Server) controlRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /__fake/state", s.controlState)
 	m.HandleFunc("POST /__fake/commit", s.controlCommit)
 	m.HandleFunc("POST /__fake/push", s.controlPush)
+	s.previewControlRoutes(m)
 }
 
 // State returns what /__fake/state reports.

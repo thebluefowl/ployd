@@ -415,7 +415,7 @@ export interface paths {
          */
         get: operations["listEnvVars"];
         put?: never;
-        /** @description Phase 1 accepts the production scope only; preview and branch scopes arrive in Phase 2. */
+        /** @description Scope production, preview (every preview) or branch:<name> (the previews of that branch; wins over preview for them). */
         post: operations["createEnvVar"];
         delete?: never;
         options?: never;

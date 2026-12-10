@@ -448,8 +448,10 @@ func TestEnvVars(t *testing.T) {
 	if code, b := mk(bob, "API_KEY", "runtime", "production"); code != http.StatusForbidden {
 		t.Fatalf("developer writing a production var: %d %s", code, b)
 	}
-	if code, b := mk(alice, "API_KEY", "runtime", "preview"); code != http.StatusBadRequest {
-		t.Fatalf("preview scope in Phase 1: %d %s", code, b)
+	for _, scope := range []string{"staging", "branch:", "branch:a b"} {
+		if code, b := mk(alice, "API_KEY", "runtime", scope); code != http.StatusBadRequest {
+			t.Fatalf("scope %q: %d %s", scope, code, b)
+		}
 	}
 	if code, b := mk(alice, "PUBLIC_X", "runtime_public", "production"); code != http.StatusBadRequest {
 		t.Fatalf("runtime_public without runtimePublicEnv: %d %s", code, b)

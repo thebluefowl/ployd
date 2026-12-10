@@ -43,9 +43,6 @@ const releasePhase = 2
 // implemented yet; they answer 501 until it lands. Each package deletes
 // its own entries.
 var notYet = map[string]string{
-	// WP-12 previews, cap and promote
-	"approveBuild": "WP-12", "deleteEnvironment": "WP-12", "wakeEnvironment": "WP-12",
-	"createShareLink": "WP-12", "promoteRelease": "WP-12",
 	// WP-17 custom domains
 	"listDomains": "WP-17", "createDomain": "WP-17", "getDomain": "WP-17",
 	"deleteDomain": "WP-17", "verifyDomain": "WP-17",

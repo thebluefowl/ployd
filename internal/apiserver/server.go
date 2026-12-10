@@ -21,10 +21,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
 	"github.com/thebluefowl/ployd/internal/db"
+	"github.com/thebluefowl/ployd/internal/previews"
 )
 
 // BasePath is where the API is served (openapi.yaml servers).
@@ -63,6 +65,9 @@ type Config struct {
 	Logger     *slog.Logger
 	// Now is the clock (tests).
 	Now func() time.Time
+	// Signer signs preview access tokens and share links; nil loads the
+	// install's key from Postgres on first use (internal/previews).
+	Signer *previews.Signer
 }
 
 // Server implements apiv1.ServerInterface.
@@ -73,6 +78,8 @@ type Server struct {
 	log   *slog.Logger
 	now   func() time.Time
 	ops   map[string]opInfo // by "METHOD /api/v1/path"
+
+	signerMu sync.Mutex
 }
 
 var _ apiv1.ServerInterface = (*Server)(nil)
@@ -111,6 +118,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc(BasePath+"/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such operation")
 	})
+	// Not an API operation: the browser hop that gives a team member's
+	// browser access to a protected preview (EdgeSettings.auth_url).
+	mux.HandleFunc("GET "+EdgeAuthPath, s.edgeAuth)
 	return apiv1.HandlerWithOptions(s, apiv1.StdHTTPServerOptions{
 		BaseURL:    BasePath,
 		BaseRouter: &guardedMux{mux: mux, s: s},

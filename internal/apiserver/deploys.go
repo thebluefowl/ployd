@@ -26,14 +26,27 @@ func (s *Server) ListEnvironments(w http.ResponseWriter, r *http.Request, _ apiv
 		if params.Kind != nil && string(*params.Kind) != e.Kind {
 			continue
 		}
-		out = append(out, envToAPI(e))
+		out = append(out, s.envToAPI(r.Context(), e))
 	}
 	writeJSON(w, http.StatusOK, apiv1.EnvironmentList{Items: out})
 }
 
 // GetEnvironment implements GET /environments/{environment}.
 func (s *Server) GetEnvironment(w http.ResponseWriter, r *http.Request, _ apiv1.EnvironmentId) {
-	writeJSON(w, http.StatusOK, envToAPI(*targetFrom(r).Env))
+	writeJSON(w, http.StatusOK, s.envToAPI(r.Context(), *targetFrom(r).Env))
+}
+
+// envToAPI is envToAPI with countsTowardCap: an awake preview whose
+// release is a server app.
+func (s *Server) envToAPI(ctx context.Context, e db.Environment) apiv1.Environment {
+	out := envToAPI(e)
+	if e.Kind != "preview" || e.Asleep || e.State == "deleted" || e.CurrentReleaseID == nil {
+		return out
+	}
+	if rel, err := s.store.Releases.Get(ctx, *e.CurrentReleaseID); err == nil && rel.Workload == "node-server" {
+		out.CountsTowardCap = new(true)
+	}
+	return out
 }
 
 func (s *Server) commitOf(ctx context.Context, buildID *string, cache map[string]string) string {

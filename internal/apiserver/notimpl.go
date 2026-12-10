@@ -30,20 +30,7 @@ func (s *Server) UpdateRole(w http.ResponseWriter, _ *http.Request, _ apiv1.Team
 func (s *Server) DeleteRole(w http.ResponseWriter, _ *http.Request, _ apiv1.TeamId, _ apiv1.RoleId) {
 	s.later(w)
 }
-func (s *Server) RevealEnvVar(w http.ResponseWriter, _ *http.Request, _ string)        { s.later(w) }
-func (s *Server) ApproveBuild(w http.ResponseWriter, _ *http.Request, _ apiv1.BuildId) { s.later(w) }
-func (s *Server) DeleteEnvironment(w http.ResponseWriter, _ *http.Request, _ apiv1.EnvironmentId) {
-	s.later(w)
-}
-func (s *Server) WakeEnvironment(w http.ResponseWriter, _ *http.Request, _ apiv1.EnvironmentId) {
-	s.later(w)
-}
-func (s *Server) CreateShareLink(w http.ResponseWriter, _ *http.Request, _ apiv1.EnvironmentId) {
-	s.later(w)
-}
-func (s *Server) PromoteRelease(w http.ResponseWriter, _ *http.Request, _ apiv1.ReleaseId) {
-	s.later(w)
-}
+func (s *Server) RevealEnvVar(w http.ResponseWriter, _ *http.Request, _ string)          { s.later(w) }
 func (s *Server) ListDomains(w http.ResponseWriter, _ *http.Request, _ apiv1.ProjectId)  { s.later(w) }
 func (s *Server) CreateDomain(w http.ResponseWriter, _ *http.Request, _ apiv1.ProjectId) { s.later(w) }
 func (s *Server) GetDomain(w http.ResponseWriter, _ *http.Request, _ string)             { s.later(w) }
