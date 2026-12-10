@@ -346,9 +346,17 @@ spec:
           ports:
             - {containerPort: 1053, protocol: UDP}
             - {containerPort: 1053, protocol: TCP}
+          # The CoreDNS image's binary carries the file capability
+          # NET_BIND_SERVICE; with every capability dropped and no
+          # privilege escalation the kernel refuses to exec it ("exec
+          # /coredns: operation not permitted"), so keep that one, as
+          # kube-system's CoreDNS does (restricted PSA allows it).
           securityContext:
             allowPrivilegeEscalation: false
-            capabilities: {drop: [ALL]}
+            capabilities: {drop: [ALL], add: [NET_BIND_SERVICE]}
+          readinessProbe:
+            tcpSocket: {port: 1053}
+            periodSeconds: 2
           volumeMounts:
             - {name: zone, mountPath: /etc/coredns}
       volumes:
