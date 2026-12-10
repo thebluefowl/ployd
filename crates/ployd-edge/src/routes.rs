@@ -138,6 +138,11 @@ impl Routes {
         self.persist.send_replace(Some(t));
     }
 
+    /// Notified on every installed map (the wake proxy waits on it).
+    pub fn subscribe(&self) -> watch::Receiver<Option<Arc<RouteTable>>> {
+        self.persist.subscribe()
+    }
+
     /// Applies an update to the current map.
     pub fn update(&self, u: pb::RouteUpdate) {
         let next = self.current().with_update(u);

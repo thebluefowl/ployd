@@ -70,6 +70,8 @@ spec:
               value: {{ .Values.edge.memoryCacheMB | quote }}
             - name: PLOYD_EDGE_DISK_CACHE_MB
               value: {{ .Values.edge.diskCacheMB | quote }}
+            - name: PLOYD_EDGE_WAKE_QUEUE
+              value: {{ .Values.edge.wakeQueue | default 1000 | quote }}
             - name: PLOYD_EDGE_CLUSTER_CIDRS
               value: {{ join "," .Values.edge.clusterCIDRs | quote }}
             - name: PLOYD_EDGE_EGRESS_ALLOW_HOSTS

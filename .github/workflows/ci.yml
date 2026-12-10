@@ -366,6 +366,59 @@ jobs:
           path: ${{ env.PLOYD_E2E_ARTIFACTS }}
           if-no-files-found: ignore
 
+  e2e-wake:
+    name: e2e wake proxy on kind
+    runs-on: ubuntu-latest
+    needs: [go]
+    # WP-14: a sleeping server-app preview is woken by ployd-edge on its
+    # first request (under 5 s added) and 100 concurrent first requests
+    # send exactly one Wake. Its own job: a server build would not fit the
+    # main suite.
+    timeout-minutes: 45
+    env:
+      PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install kind
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSLo "$RUNNER_TEMP/bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Allow unprivileged user namespaces (rootless BuildKit)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: make kind-up
+        timeout-minutes: 10
+        run: make kind-up
+      - name: Build and load every image
+        timeout-minutes: 25
+        run: make kind-load
+      - name: e2e wake proxy
+        timeout-minutes: 20
+        run: |
+          PLOYD_E2E_WAKE=1 PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
+            go test -tags e2e -count=1 -timeout 18m -v -run TestPreviewWakesOnFirstRequest ./test/e2e/...
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          mkdir -p "$PLOYD_E2E_ARTIFACTS"
+          kubectl get all -A -o wide > "$PLOYD_E2E_ARTIFACTS/all.txt" 2>&1 || true
+          kind export logs --name ployd "$PLOYD_E2E_ARTIFACTS/kind-logs" || true
+      - name: Upload e2e diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-wake-diagnostics
+          path: ${{ env.PLOYD_E2E_ARTIFACTS }}
+          if-no-files-found: ignore
+
   chart-profiles:
     name: Chart install profiles and idle footprint
     runs-on: ubuntu-latest
