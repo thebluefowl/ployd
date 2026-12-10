@@ -127,17 +127,12 @@ func fakeGet(t *testing.T, gh *forward, path string, out any) {
 	}
 }
 
-// setPreviewInstall sets the cap through PATCH /install. signIn is sent
-// back as it stands so the install_settings row (read by ployd-build)
-// gets the same numbers as the PloydConfig (read by ployd-api).
+// setPreviewInstall sets the cap through PATCH /install, which keeps the
+// PloydConfig (read by ployd-api) and its install_settings mirror (read by
+// ployd-build) in step on every change.
 func setPreviewInstall(t *testing.T, api *apiClient, max int, whenFull string) {
 	t.Helper()
-	var cur map[string]any
-	api.must(t, http.StatusOK, http.MethodGet, "/api/v1/install", nil, &cur)
 	body := map[string]any{"maxPreviews": max, "previewWhenFull": whenFull}
-	if si, ok := cur["signIn"]; ok {
-		body["signIn"] = si
-	}
 	api.must(t, http.StatusOK, http.MethodPatch, "/api/v1/install", body, nil)
 }
 
