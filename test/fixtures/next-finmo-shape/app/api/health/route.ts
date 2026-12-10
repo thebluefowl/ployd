@@ -4,10 +4,18 @@
 import { marker } from "@/lib/marker";
 import { backgroundCounts } from "@/lib/background";
 import { configuredNames } from "@/lib/env";
+import { preDeployMarker } from "@/lib/predeploy";
 
 export const dynamic = "force-dynamic";
 
-// Public: the readiness check and the benchmark's content probe.
+// Public: the readiness check and the benchmark's content probe. preDeploy
+// is what the pre-deploy sink held at this process's first request.
 export async function GET() {
-  return Response.json({ ok: true, marker, background: backgroundCounts(), envConfigured: configuredNames().length });
+  return Response.json({
+    ok: true,
+    marker,
+    background: backgroundCounts(),
+    envConfigured: configuredNames().length,
+    preDeploy: await preDeployMarker(),
+  });
 }

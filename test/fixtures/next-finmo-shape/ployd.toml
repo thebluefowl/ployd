@@ -12,6 +12,9 @@ health_path = "/api/health"
 route_timeout = "60s"
 shutdown_grace = "90s"
 
+[deploy]
+pre = "node scripts/pre-deploy.mjs"
+
 [[jobs]]
 name = "refresh"
 schedule = "*/30 * * * *"

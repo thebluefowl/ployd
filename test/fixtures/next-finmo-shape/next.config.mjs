@@ -9,9 +9,11 @@ const nextConfig = {
   experimental: {
     // The deck route reads a bundled .pptx with fs at runtime; tracing
     // includes it in .next/standalone (Next.js 14 keeps this option under
-    // experimental).
+    // experimental). ployd.toml's [deploy] pre runs scripts/pre-deploy.mjs
+    // on the release image, so it rides along with the health route.
     outputFileTracingIncludes: {
       "/api/analytics/board-deck": ["./lib/assets/deck-template.pptx"],
+      "/api/health": ["./scripts/pre-deploy.mjs"],
     },
   },
 };

@@ -42,17 +42,44 @@ var FinmoCrons = []Cron{
 type WaitUntilRoute struct {
 	Dir  string // under app/
 	Auth string // signature | secret | session | bearer
+	// Pkg is the module waitUntil is imported from.
+	Pkg string
 }
 
-// FinmoWaitUntil are the five waitUntil routes (from @vercel/functions,
-// to be swapped for @ployd/functions).
+// The two waitUntil providers the fixture imports.
+const (
+	VercelFunctions = "@vercel/functions"
+	PloydFunctions  = "@ployd/functions"
+)
+
+// FinmoWaitUntil are the five waitUntil routes. Four keep importing
+// @vercel/functions (an unmodified Vercel app must work on Ployd); one was
+// switched to @ployd/functions, the drop-in (wave 6, the Phase 1 gate).
 var FinmoWaitUntil = []WaitUntilRoute{
-	{"api/slack/events", "signature"},
-	{"api/slack/interactivity", "signature"},
-	{"api/webhooks/meetings", "secret"},
-	{"api/ingest/notes", "session"},
-	{"api/agent/proposals/[id]/assign", "bearer"},
+	{"api/slack/events", "signature", VercelFunctions},
+	{"api/slack/interactivity", "signature", VercelFunctions},
+	{"api/webhooks/meetings", "secret", VercelFunctions},
+	{"api/ingest/notes", "session", PloydFunctions},
+	{"api/agent/proposals/[id]/assign", "bearer", VercelFunctions},
 }
+
+// PreDeployCommand is ployd.toml's [deploy] pre: it runs the generated
+// scripts/pre-deploy.mjs (traced into the standalone output by
+// next.config.mjs) once per deploy, before traffic moves.
+const PreDeployCommand = "node scripts/pre-deploy.mjs"
+
+// PreDeploySink is where the pre-deploy script writes its marker and where
+// lib/predeploy.ts reads it on the app's first request. Only the Phase 1
+// gate e2e runs a Service of that name (in the team namespace); anywhere
+// else the name does not resolve and both sides carry on without it.
+const PreDeploySink = "http://ployd-e2e-sink:8080/marker"
+
+// PublicFile is a file under public/ (served by ployd-edge from the
+// release's static manifest) and PublicText its content.
+const (
+	PublicFile = "public/finmo-shape.txt"
+	PublicText = "next-finmo-shape public file\n"
+)
 
 // group is a family of plain JSON route handlers.
 type group struct {
@@ -95,16 +122,24 @@ func Finmo() map[string][]byte {
 	add("app/api/health/route.ts", genHeader+`import { marker } from "@/lib/marker";
 import { backgroundCounts } from "@/lib/background";
 import { configuredNames } from "@/lib/env";
+import { preDeployMarker } from "@/lib/predeploy";
 
 export const dynamic = "force-dynamic";
 
-// Public: the readiness check and the benchmark's content probe.
+// Public: the readiness check and the benchmark's content probe. preDeploy
+// is what the pre-deploy sink held at this process's first request.
 export async function GET() {
-  return Response.json({ ok: true, marker, background: backgroundCounts(), envConfigured: configuredNames().length });
+  return Response.json({
+    ok: true,
+    marker,
+    background: backgroundCounts(),
+    envConfigured: configuredNames().length,
+    preDeploy: await preDeployMarker(),
+  });
 }
 `)
 	for _, c := range FinmoCrons {
-		add("app"+c.Path+"/route.ts", genHeader+fmt.Sprintf(`import { checkCron } from "@/lib/cron";
+		add("app"+c.Path+"/route.ts", genHeader+fmt.Sprintf(`import { checkCron, holdFor } from "@/lib/cron";
 import { summarize } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
@@ -114,6 +149,7 @@ export const maxDuration = 60;
 export async function GET(req: Request) {
   const denied = checkCron(req);
   if (denied) return denied;
+  await holdFor(req);
   const s = summarize("cron/%s");
   return Response.json({ ok: true, job: %q, rows: s.rows.length, ranAt: new Date().toISOString() });
 }
@@ -174,6 +210,8 @@ export default function Page() {
 	add("lib/sections.ts", genHeader+"export const SECTIONS = ["+strings.Join(quoted, ", ")+"];\n")
 	add("vercel.json", vercelJSON())
 	add("ployd.toml", ploydToml())
+	add("scripts/pre-deploy.mjs", genHeader+preDeployScript)
+	add(PublicFile, PublicText)
 	out["lib/assets/deck-template.pptx"] = Pptx()
 	return out
 }
@@ -224,9 +262,11 @@ export async function POST(req: NextRequest%s) {
 
 func waitUntilRoute(w WaitUntilRoute) string {
 	var b strings.Builder
-	b.WriteString(`import { waitUntil } from "@vercel/functions";
-import { backgroundWork, delayFrom } from "@/lib/background";
-`)
+	pkg := w.Pkg
+	if pkg == "" {
+		pkg = VercelFunctions
+	}
+	fmt.Fprintf(&b, "import { waitUntil } from %q;\nimport { backgroundWork, delayFrom } from \"@/lib/background\";\n", pkg)
 	var check string
 	switch w.Auth {
 	case "signature":
@@ -308,6 +348,25 @@ export async function GET(_req: NextRequest) {
 }
 `
 
+// preDeployScript is the fixture's [deploy] pre command: it writes a fresh
+// marker to the e2e sink, so the Phase 1 gate can see that it ran on this
+// deploy before the new release's first request (which reads the sink).
+// With no sink (a local build, the benchmark) it writes nothing and exits 0.
+const preDeployScript = `const SINK = "` + PreDeploySink + `";
+const marker = ` + "`pre-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`" + `;
+
+try {
+  const res = await fetch(SINK, { method: "PUT", body: marker, signal: AbortSignal.timeout(5000) });
+  if (!res.ok) {
+    console.error(` + "`[pre-deploy] the sink refused ${marker}: ${res.status}`" + `);
+    process.exit(1);
+  }
+  console.log(` + "`[pre-deploy] wrote ${marker}`" + `);
+} catch (err) {
+  console.log(` + "`[pre-deploy] no sink (${err?.cause?.code ?? err?.name ?? err}); nothing to write`" + `);
+}
+`
+
 func vercelJSON() string {
 	var b bytes.Buffer
 	b.WriteString("{\n  \"crons\": [\n")
@@ -337,6 +396,9 @@ port = 3000
 health_path = "/api/health"
 route_timeout = "60s"
 shutdown_grace = "90s"
+
+[deploy]
+pre = "` + PreDeployCommand + `"
 `)
 	for _, c := range FinmoCrons {
 		fmt.Fprintf(&b, "\n[[jobs]]\nname = %q\nschedule = %q\npath = %q\n", c.Name, c.Schedule, c.Path)

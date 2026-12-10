@@ -16,3 +16,16 @@ export function checkCron(req: Request): Response | null {
   }
   return null;
 }
+
+const MAX_HOLD_MS = 50_000;
+
+// holdFor keeps a cron call open for ?holdMs= milliseconds (at most 50 s,
+// under the 60 s route timeout), so a test can make a run that is still
+// going when the next one is due: the Phase 1 gate checks that Ployd's
+// scheduler skips a run rather than overlap it.
+export async function holdFor(req: Request): Promise<void> {
+  const v = Number(new URL(req.url).searchParams.get("holdMs") ?? 0);
+  if (Number.isFinite(v) && v > 0) {
+    await new Promise((r) => setTimeout(r, Math.min(v, MAX_HOLD_MS)));
+  }
+}
