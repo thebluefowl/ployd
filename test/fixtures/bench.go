@@ -16,7 +16,7 @@ import (
 //go:embed next-standalone/package.json next-standalone/package-lock.json next-standalone/ployd.toml next-standalone/next.config.mjs next-standalone/tsconfig.json next-standalone/app next-standalone/lib
 //go:embed nestjs/package.json nestjs/package-lock.json nestjs/ployd.toml nestjs/tsconfig.json nestjs/src
 //go:embed pnpm-monorepo/package.json pnpm-monorepo/pnpm-lock.yaml pnpm-monorepo/pnpm-workspace.yaml pnpm-monorepo/ployd.toml pnpm-monorepo/apps/web/package.json pnpm-monorepo/apps/web/index.html pnpm-monorepo/apps/web/src pnpm-monorepo/packages/ui/package.json pnpm-monorepo/packages/ui/src
-//go:embed next-app-shape/package.json next-app-shape/package-lock.json next-app-shape/ployd.toml next-app-shape/vercel.json next-app-shape/.env.example next-app-shape/next.config.mjs next-app-shape/tsconfig.json next-app-shape/middleware.ts next-app-shape/app next-app-shape/lib
+//go:embed next-app-shape/package.json next-app-shape/package-lock.json next-app-shape/ployd.toml next-app-shape/vercel.json next-app-shape/.env.example next-app-shape/next.config.mjs next-app-shape/tsconfig.json next-app-shape/middleware.ts next-app-shape/app next-app-shape/lib next-app-shape/public next-app-shape/scripts next-app-shape/vendor
 var benchFiles embed.FS
 
 // BenchFixtures names the benchmark fixtures, each a directory here and a
