@@ -373,6 +373,11 @@ func TestOverlapIsSkipped(t *testing.T) {
 		t.Fatalf("first = %+v", first)
 	}
 	<-entered
+	// A running job holds its lock on a connection of its own, never one
+	// of the store's pool, which serves the API's requests.
+	if n := f.store.Pool.Stat().AcquiredConns(); n != 0 {
+		t.Errorf("%d pool connections held while a run is going", n)
+	}
 	second := must(r.Run(ctx, j.ID, jobs.TriggerSchedule, jobs.SystemActor))
 	if second.Status != jobs.StatusSkippedOverlap || second.FinishedAt == nil {
 		t.Fatalf("second = %+v", second)

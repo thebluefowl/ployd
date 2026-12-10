@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/egress"
@@ -107,7 +106,7 @@ type started struct {
 	run     db.JobRun
 	target  Target
 	tErr    error
-	conn    *pgxpool.Conn
+	conn    *pgx.Conn
 	by      Actor
 	skipped *db.JobRun
 }
@@ -127,6 +126,12 @@ func lockKey(jobID string) string { return "ployd-job:" + jobID }
 // begin takes the job's advisory lock on a connection of its own (held
 // until finish) and inserts the running row; when the lock is taken it
 // records a skipped_overlap run instead.
+//
+// The lock's connection is opened for the run, outside the store's pool:
+// a run holds it for as long as the request takes (up to the route
+// timeout), and borrowing it from the pool starved ployd-api (wave 6, CI:
+// with pgxpool's default of four connections, the LISTEN connections and
+// one 45 s run left none for requests, and the API stopped answering).
 func (r *Runner) begin(ctx context.Context, jobID, trigger string, by Actor) (*started, error) {
 	job, err := r.Store.Jobs.Get(ctx, jobID)
 	if err != nil {
@@ -135,13 +140,13 @@ func (r *Runner) begin(ctx context.Context, jobID, trigger string, by Actor) (*s
 	if job.Type != "http" || job.Path == nil {
 		return nil, ErrNotHTTP
 	}
-	conn, err := r.Store.Pool.Acquire(ctx)
+	conn, err := pgx.ConnectConfig(ctx, r.Store.Pool.Config().ConnConfig.Copy())
 	if err != nil {
 		return nil, err
 	}
 	var locked bool
 	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1, 0))`, lockKey(jobID)).Scan(&locked); err != nil {
-		conn.Release()
+		_ = conn.Close(context.WithoutCancel(ctx))
 		return nil, err
 	}
 	target, tErr := r.Target(ctx, job)
@@ -156,7 +161,7 @@ func (r *Runner) begin(ctx context.Context, jobID, trigger string, by Actor) (*s
 	}
 	now := r.now()
 	if !locked {
-		conn.Release()
+		_ = conn.Close(context.WithoutCancel(ctx))
 		run, err := r.Store.JobRuns.Create(ctx, db.JobRun{JobID: jobID, ReleaseID: rel, Status: StatusRunning,
 			Trigger: trigger, StartedBy: startedBy, StartedAt: now})
 		if err != nil {
@@ -189,12 +194,10 @@ func (r *Runner) unlock(st *started) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := st.conn.Exec(ctx, `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, lockKey(st.job.ID)); err != nil {
-		// A connection whose unlock failed must not go back to the pool
-		// holding the lock.
-		_ = st.conn.Conn().Close(ctx)
-	}
-	st.conn.Release()
+	// Closing the session releases the lock too; unlock first so a
+	// slow close does not hold the next run off.
+	_, _ = st.conn.Exec(ctx, `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, lockKey(st.job.ID))
+	_ = st.conn.Close(ctx)
 	st.conn = nil
 }
 
