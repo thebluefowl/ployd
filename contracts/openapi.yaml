@@ -776,7 +776,7 @@ paths:
     post:
       tags: [env-vars]
       operationId: createEnvVar
-      description: Phase 1 accepts the production scope only; preview and branch scopes arrive in Phase 2.
+      description: "Scope production, preview (every preview) or branch:<name> (the previews of that branch; wins over preview for them)."
       x-ployd-phase: 1
       x-ployd-permission: "secrets:{env}"
       x-ployd-scope: env-var

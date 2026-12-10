@@ -149,6 +149,7 @@ export function createMockHandler(store: MockStore) {
   });
   route("GET", "/builds/{build}", ({ params }) => store.build(params.build));
   route("POST", "/builds/{build}/cancel", ({ params }) => store.cancelBuild(params.build));
+  route("POST", "/builds/{build}/approve", ({ params }) => store.approveBuild(params.build));
   route("GET", "/builds/{build}/logs", ({ req, res, params }) => {
     const build = store.build(params.build);
     const after = Number(req.headers["last-event-id"] ?? "0") || 0;
@@ -181,6 +182,22 @@ export function createMockHandler(store: MockStore) {
     return page(items, query);
   });
   route("GET", "/environments/{environment}", ({ params }) => store.environment(params.environment));
+  route("DELETE", "/environments/{environment}", ({ params, res }) => {
+    store.deleteEnvironment(params.environment);
+    json(res, 204);
+  });
+  route("POST", "/environments/{environment}/wake", (ctx) => {
+    ctx.res.statusCode = 202;
+    return store.wakeEnvironment(ctx.params.environment);
+  });
+  route("POST", "/environments/{environment}/share-links", (ctx) => {
+    ctx.res.statusCode = 201;
+    return store.createShareLink(ctx.params.environment, body<{ expiresInSeconds?: number }>(ctx).expiresInSeconds);
+  });
+  route("POST", "/releases/{release}/promote", (ctx) => {
+    ctx.res.statusCode = 201;
+    return store.promote(ctx.params.release);
+  });
   route("GET", "/environments/{environment}/releases", ({ params, query }) => page(store.listReleases(params.environment), query));
   route("POST", "/environments/{environment}/rollback", (ctx) => {
     const { releaseId } = body<{ releaseId?: string }>(ctx);

@@ -38,6 +38,9 @@ type BuildJob struct {
 	PodName         *string    `db:"pod_name"`
 	NodeName        *string    `db:"node_name"`
 	ManifestKey     *string    `db:"manifest_key"`
+	// PromotedFrom is the preview release a promote rebuild comes from
+	// (migration 00100).
+	PromotedFrom *string `db:"promoted_from"`
 }
 
 // Build priorities: production pushes first, then pull request previews,

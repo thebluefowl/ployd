@@ -36,6 +36,7 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("PATCH /repos/{owner}/{repo}/check-runs/{id}", s.repo(s.updateCheckRun))
 	m.HandleFunc("GET /repos/{owner}/{repo}/check-runs/{id}", s.repo(s.getCheckRun))
 	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", s.repo(s.listCheckRuns))
+	s.deploymentRoutes(m)
 	// Repository content (content.go).
 	m.HandleFunc("GET /repos/{owner}/{repo}/tarball", s.repo(s.getTarball))
 	m.HandleFunc("GET /repos/{owner}/{repo}/tarball/{ref...}", s.repo(s.getTarball))

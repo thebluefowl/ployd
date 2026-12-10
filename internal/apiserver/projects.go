@@ -317,6 +317,16 @@ func (s *Server) UpdateProject(w http.ResponseWriter, r *http.Request, _ apiv1.P
 	}
 	if in.Preview != nil {
 		p.PreviewMode, p.PreviewBranch = string(in.Preview.Mode), in.Preview.Branch
+		switch {
+		case p.PreviewMode == "branch" && (p.PreviewBranch == nil || *p.PreviewBranch == ""):
+			s.fail(w, r, errBadRequest("preview mode branch needs preview.branch"))
+			return
+		case p.PreviewMode == "branch" && *p.PreviewBranch == p.ProductionBranch:
+			s.fail(w, r, errBadRequest("the preview branch cannot be the production branch"))
+			return
+		case p.PreviewMode != "branch":
+			p.PreviewBranch = nil
+		}
 	}
 	if in.RuntimePublicEnv != nil {
 		p.RuntimePublicEnv = *in.RuntimePublicEnv
@@ -342,6 +352,27 @@ func (s *Server) UpdateProject(w http.ResponseWriter, r *http.Request, _ apiv1.P
 		}
 		if _, err := rp.Outbox.Enqueue(ctx, "project", p.ID); err != nil {
 			return err
+		}
+		if in.Preview != nil {
+			// Previews the new mode does not ask for go now (WP-12).
+			if err := s.deletePreviewsNotWanted(ctx, rp, c, p); err != nil {
+				return err
+			}
+		}
+		if in.Protection != nil {
+			// The edge reads each preview's protection from its project;
+			// projecting the previews again refreshes their CRs too.
+			envs, err := rp.Environments.ListByProject(ctx, p.ID)
+			if err != nil {
+				return err
+			}
+			for _, e := range envs {
+				if e.Kind == "preview" && e.State != "deleted" {
+					if _, err := rp.Outbox.Enqueue(ctx, "environment", e.ID); err != nil {
+						return err
+					}
+				}
+			}
 		}
 		if in.ProductionBranch != nil || in.Protection != nil {
 			// The production environment follows the branch and carries

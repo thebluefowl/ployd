@@ -20,9 +20,10 @@ var envKeyRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // maxEnvValue bounds one value (64 KiB).
 const maxEnvValue = 64 << 10
 
-// checkEnvVar validates a key, kind and scope. Phase 1 has production
-// scope only (preview and branch scopes come with previews, WP-12/WP-18);
-// runtime_public needs the project's runtimePublicEnv (UC3).
+// checkEnvVar validates a key, kind and scope: production, preview (every
+// preview) or branch:<name> (the previews of one branch, which wins over
+// preview for them; WP-18 d). runtime_public needs the project's
+// runtimePublicEnv (UC3).
 func checkEnvVar(p db.Project, key, kind, scope, value string) error {
 	if !envKeyRE.MatchString(key) {
 		return errBadRequest("invalid key " + key + ": letters, digits and _, not starting with a digit")
@@ -39,11 +40,30 @@ func checkEnvVar(p db.Project, key, kind, scope, value string) error {
 	default:
 		return errBadRequest("kind must be build, runtime or runtime_public")
 	}
-	if scope != "production" {
-		return errBadRequest("only the production scope is available in this release")
+	if err := checkScope(scope); err != nil {
+		return err
 	}
 	if len(value) > maxEnvValue {
 		return errBadRequest("value is longer than 64 KiB")
+	}
+	return nil
+}
+
+// maxBranchName bounds a branch:<name> scope (git allows much longer
+// names; 255 is GitHub's practical limit).
+const maxBranchName = 255
+
+func checkScope(scope string) error {
+	if scope == "production" || scope == "preview" {
+		return nil
+	}
+	b, ok := strings.CutPrefix(scope, "branch:")
+	if !ok {
+		return errBadRequest("scope must be production, preview or branch:<name>")
+	}
+	if b == "" || len(b) > maxBranchName || strings.ContainsAny(b, " \t\r\n~^:?*[\\") ||
+		strings.HasPrefix(b, "/") || strings.HasSuffix(b, "/") || strings.Contains(b, "..") {
+		return errBadRequest("branch:" + b + " does not name a valid branch")
 	}
 	return nil
 }

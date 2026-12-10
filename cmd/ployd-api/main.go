@@ -23,8 +23,10 @@ import (
 
 	"github.com/thebluefowl/ployd/internal/apiserver"
 	"github.com/thebluefowl/ployd/internal/db"
+	edgev1 "github.com/thebluefowl/ployd/internal/edge/v1"
 	"github.com/thebluefowl/ployd/internal/jobs"
 	"github.com/thebluefowl/ployd/internal/oidc"
+	"github.com/thebluefowl/ployd/internal/previews"
 	"github.com/thebluefowl/ployd/internal/version"
 	"github.com/thebluefowl/ployd/migrations"
 )
@@ -82,9 +84,21 @@ func run(addr string) error {
 		runner = &jobs.Runner{Store: store, Target: jobs.ServiceTargets(store, nil), Log: log.With("component", "jobs")}
 	}
 	deps := streamDeps{Store: store, Install: install, Logger: log, GRPCAddr: cfg.GRPCAddr,
-		EdgeToken: cfg.EdgeToken, BuilderURL: cfg.BuilderURL, S3: cfg.S3}
+		EdgeToken: cfg.EdgeToken, BuilderURL: cfg.BuilderURL, S3: cfg.S3, PublicURL: cfg.PublicURL}
 	apiCfg := apiserver.Config{Store: store, GitHub: gh, Install: install, Streams: newStreams(deps),
 		WebhookSecret: cfg.WebhookSecret, PublicURL: cfg.PublicURL, InsecureCookies: cfg.InsecureCookies, Logger: log}
+	// Preview access tokens and share links (WP-12) are signed with a key
+	// kept in Postgres, sealed with the install key.
+	if env != nil {
+		signer, err := previews.LoadSigner(ctx, store)
+		if err != nil {
+			return fmt.Errorf("preview signing key: %w", err)
+		}
+		apiCfg.Signer = signer
+		deps.AccessKeys = []*edgev1.AccessKey{signer.AccessKey()}
+	} else {
+		log.Warn("no install key: protected previews cannot be opened (no signing key)")
+	}
 	if runner != nil {
 		apiCfg.Jobs = runner
 	}
@@ -97,6 +111,7 @@ func run(addr string) error {
 	if err != nil {
 		return err
 	}
+	deps.PreviewSettings = api.PreviewSettings
 	if cfg.BootstrapToken != "" {
 		if err := api.Bootstrap(ctx, cfg.BootstrapToken, cfg.BootstrapLogin); err != nil {
 			return fmt.Errorf("dev bootstrap: %w", err)
@@ -119,6 +134,11 @@ func run(addr string) error {
 		}
 	}()
 	go func() { _ = sweepSessions(ctx, store, log) }()
+	go sweepPreviews(ctx, store, api.PreviewSettings, log)
+	if pg := apiserver.PreviewGitHub(gh); pg != nil {
+		n := &previews.Notifier{Store: store, GitHub: pg, Logger: log.With("component", "preview-notifier")}
+		go func() { _ = n.Run(ctx) }()
+	}
 	if runner != nil {
 		sched, err := jobs.New(jobs.Config{Store: store, Runner: runner, HistoryDays: cfg.JobHistoryDays,
 			HistoryDaysOf: apiserver.JobRunsRetentionDays(install), ImportOnStart: true, Log: log.With("component", "jobs")})
@@ -174,6 +194,28 @@ func sweepSessions(ctx context.Context, store *db.Store, log *slog.Logger) error
 		case <-t.C:
 			if _, err := store.Sessions().DeleteExpired(ctx, time.Now()); err != nil {
 				log.Warn("session sweep failed", "err", err)
+			}
+		}
+	}
+}
+
+// sweepPreviews puts idle previews to sleep, deletes inactive ones and
+// wakes queued ones every minute (internal/previews.Sweep).
+func sweepPreviews(ctx context.Context, store *db.Store, settings func(context.Context) previews.Settings, log *slog.Logger) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			res, err := previews.Sweep(ctx, store, settings(ctx), time.Now())
+			if err != nil {
+				log.Warn("preview sweep failed", "err", err)
+				continue
+			}
+			if len(res.Slept)+len(res.Deleted) > 0 {
+				log.Info("preview sweep", "slept", len(res.Slept), "deleted", len(res.Deleted))
 			}
 		}
 	}

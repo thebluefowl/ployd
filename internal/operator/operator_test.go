@@ -115,4 +115,8 @@ func TestRuntimeEnv(t *testing.T) {
 	if got := RuntimeEnv(vars, EnvironmentRow{Kind: "preview", RefBranch: &other}); got["A"] != "prev" {
 		t.Fatal("preview", got)
 	}
+	// A fork's preview gets no project values at all (WP-12).
+	if got := RuntimeEnv(vars, EnvironmentRow{Kind: "preview", RefBranch: &feat, FromFork: true}); len(got) != 0 {
+		t.Fatal("fork preview", got)
+	}
 }
