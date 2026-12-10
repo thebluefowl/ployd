@@ -9,10 +9,8 @@ import (
 	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
 )
 
-// The guard answers 501 for these before they are called: Phase 2+
-// operations. They exist to satisfy apiv1.ServerInterface.
-
-func (s *Server) later(w http.ResponseWriter) { notImplemented(w, "this operation") }
+// Every served operation is implemented since wave 7; the guard's notYet
+// (guard.go) is where a later phase's operations wait, answering 501.
 
 // StreamBuildLogs implements GET /builds/{build}/logs through Config.Streams.
 func (s *Server) StreamBuildLogs(w http.ResponseWriter, r *http.Request, build apiv1.BuildId, params apiv1.StreamBuildLogsParams) {
