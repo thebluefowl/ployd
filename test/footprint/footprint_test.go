@@ -211,6 +211,15 @@ LOKI_MEMORY=256Mi
 	if want := (Requests{CPUMilli: 50, MemoryMi: 64}); f.Total != want {
 		t.Errorf("with observability off and no Envoy Gateway: %v, want %v", f.Total, want)
 	}
+	// The barman-cloud plugin is counted unless INSTALL_BARMAN_PLUGIN=0.
+	env["BARMAN_PLUGIN_CPU"], env["BARMAN_PLUGIN_MEMORY"] = "20m", "64Mi"
+	if f, _ = Prereqs(env); f.Total != (Requests{CPUMilli: 70, MemoryMi: 128}) {
+		t.Errorf("with the barman-cloud plugin: %v", f.Total)
+	}
+	env["INSTALL_BARMAN_PLUGIN"] = "0"
+	if f, _ = Prereqs(env); f.Total != (Requests{CPUMilli: 50, MemoryMi: 64}) {
+		t.Errorf("with INSTALL_BARMAN_PLUGIN=0: %v", f.Total)
+	}
 	if _, err := Env(filepath.Join(dir, "missing.env")); err == nil {
 		t.Error("a missing env file must fail")
 	}
@@ -236,4 +245,53 @@ func mustQ(t *testing.T, s string) resource.Quantity {
 		t.Fatal(err)
 	}
 	return q
+}
+
+// Backups on (w6bak): the barman-cloud sidecar of the ObjectStore a
+// Cluster's plugin names is added to each instance, whichever document
+// comes first; a Cluster without the plugin gets none.
+func TestRenderedBarmanSidecar(t *testing.T) {
+	const docs = `
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: ployd-pg, namespace: ployd-system}
+spec:
+  instances: 2
+  resources: {requests: {cpu: 250m, memory: 512Mi}}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters: {barmanObjectName: ployd-pg-backup, serverName: ployd-pg}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: other, namespace: ployd-system}
+spec:
+  instances: 1
+  resources: {requests: {cpu: 100m, memory: 100Mi}}
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata: {name: ployd-pg-backup, namespace: ployd-system}
+spec:
+  instanceSidecarConfiguration:
+    resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 1Gi}}
+`
+	f, err := Rendered(strings.NewReader(docs), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Component{}
+	for _, c := range f.Components {
+		got[c.Name] = c
+	}
+	if c := got["ployd-system/cluster/ployd-pg"]; c.Replicas != 2 || c.Requests != (Requests{CPUMilli: 600, MemoryMi: 1280}) {
+		t.Errorf("ployd-pg with its sidecar = %+v", c)
+	}
+	if c := got["ployd-system/cluster/other"]; c.Requests != (Requests{CPUMilli: 100, MemoryMi: 100}) {
+		t.Errorf("a Cluster without the plugin = %+v", c)
+	}
+	if len(got) != 2 {
+		t.Errorf("components %v (the ObjectStore is not a workload)", got)
+	}
 }

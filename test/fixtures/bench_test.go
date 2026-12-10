@@ -75,8 +75,8 @@ func validatePloydToml(t *testing.T, src []byte) map[string]any {
 // Every benchmark fixture is a repository with a build script, a committed
 // lockfile and a valid ployd.toml, and nothing installed or built.
 func TestBenchFixtures(t *testing.T) {
-	// vite-spa, express-app (WP-13) and the benchmark fixtures.
-	if len(fixtures.Repos()) != 2+len(fixtures.BenchFixtures) {
+	// vite-spa, express-app (WP-13), next-isr (WP-15) and the benchmark fixtures.
+	if len(fixtures.Repos()) != 3+len(fixtures.BenchFixtures) {
 		t.Errorf("Repos() has %d repositories", len(fixtures.Repos()))
 	}
 	for _, name := range fixtures.BenchFixtures {
@@ -131,13 +131,41 @@ func TestNextAppShapeGeneratedIsCurrent(t *testing.T) {
 	}
 }
 
+// The vendored @ployd/functions is the built packages/functions (checked
+// when it has been built: pnpm --filter @ployd/functions build; CI's
+// e2e-phase1 job builds it and checks this).
+func TestNextAppVendoredFunctionsIsCurrent(t *testing.T) {
+	pkgDir := filepath.Join("..", "..", "packages", "functions")
+	if _, err := os.Stat(filepath.Join(pkgDir, "dist")); err != nil {
+		if os.Getenv("PLOYD_REQUIRE_FUNCTIONS_DIST") == "1" {
+			t.Fatalf("packages/functions is not built: %v", err)
+		}
+		t.Skip("packages/functions is not built (pnpm --filter @ployd/functions build)")
+	}
+	want, err := gen.FunctionsVendor(pkgDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	embedded := walk(t, fixtures.Bench("next-app-shape"))
+	for p, b := range want {
+		if !bytes.Equal(embedded[p], b) {
+			t.Errorf("%s is stale: run pnpm --filter @ployd/functions build && go run ./test/fixtures/gen/fixturegen -fixture next-app-shape", p)
+		}
+	}
+	for p := range embedded {
+		if strings.HasPrefix(p, gen.FunctionsVendorDir+"/") && want[p] == nil {
+			t.Errorf("%s is no longer published by packages/functions: regenerate", p)
+		}
+	}
+}
+
 var envRefRE = regexp.MustCompile(`process\.env\.([A-Z0-9_]+)`)
 
 // next-app-shape has the shape WP-15/16/19a/26 build on.
 func TestNextAppShape(t *testing.T) {
 	files := walk(t, fixtures.Bench("next-app-shape"))
 
-	var routes, waitUntil, crons []string
+	var routes, waitUntil, ployd, crons []string
 	for p, b := range files {
 		if !strings.HasSuffix(p, "/route.ts") {
 			continue
@@ -147,11 +175,16 @@ func TestNextAppShape(t *testing.T) {
 		if !strings.Contains(s, `export const dynamic = "force-dynamic";`) {
 			t.Errorf("%s is not force-dynamic", p)
 		}
-		if strings.Contains(s, `from "@vercel/functions"`) {
-			if !strings.Contains(s, "waitUntil(") {
-				t.Errorf("%s imports @vercel/functions without waitUntil", p)
+		for _, pkg := range []string{gen.VercelFunctions, gen.PloydFunctions} {
+			if strings.Contains(s, `from "`+pkg+`"`) {
+				if !strings.Contains(s, "waitUntil(") {
+					t.Errorf("%s imports %s without waitUntil", p, pkg)
+				}
+				waitUntil = append(waitUntil, p)
+				if pkg == gen.PloydFunctions {
+					ployd = append(ployd, p)
+				}
 			}
-			waitUntil = append(waitUntil, p)
 		}
 		if strings.HasPrefix(p, "app/api/cron/") {
 			if !strings.Contains(s, "checkCron(req)") {
@@ -163,8 +196,8 @@ func TestNextAppShape(t *testing.T) {
 	if len(routes) != gen.NextAppRouteCount {
 		t.Errorf("%d route handlers, want %d", len(routes), gen.NextAppRouteCount)
 	}
-	if len(waitUntil) != 5 {
-		t.Errorf("%d waitUntil routes, want 5: %v", len(waitUntil), waitUntil)
+	if len(waitUntil) != 5 || len(ployd) != 1 {
+		t.Errorf("%d waitUntil routes (%d from @ployd/functions), want 5 (4 + 1): %v", len(waitUntil), len(ployd), waitUntil)
 	}
 	if !strings.Contains(string(files["lib/cron.ts"]), "Bearer ${secret}") {
 		t.Error("lib/cron.ts does not compare the Bearer CRON_SECRET header")
@@ -266,8 +299,44 @@ func TestNextAppShape(t *testing.T) {
 	if err := json.Unmarshal(files["package.json"], &pkg); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(pkg.Dependencies["next"], "14.") || pkg.Dependencies["@vercel/functions"] == "" {
-		t.Errorf("dependencies %v: want next 14 and @vercel/functions", pkg.Dependencies)
+	if !strings.HasPrefix(pkg.Dependencies["next"], "14.") || pkg.Dependencies["@vercel/functions"] == "" ||
+		pkg.Dependencies[gen.PloydFunctions] != gen.FunctionsDependency {
+		t.Errorf("dependencies %v: want next 14, @vercel/functions and @ployd/functions %s", pkg.Dependencies, gen.FunctionsDependency)
+	}
+	// The lockfile links the vendored package (npm ci installs it as is).
+	var lock struct {
+		Packages map[string]struct {
+			Resolved string `json:"resolved"`
+			Link     bool   `json:"link"`
+			Name     string `json:"name"`
+		} `json:"packages"`
+	}
+	if err := json.Unmarshal(files["package-lock.json"], &lock); err != nil {
+		t.Fatal(err)
+	}
+	if l := lock.Packages["node_modules/@ployd/functions"]; !l.Link || l.Resolved != gen.FunctionsVendorDir ||
+		lock.Packages[gen.FunctionsVendorDir].Name != gen.PloydFunctions {
+		t.Errorf("package-lock.json does not link %s to %s", gen.PloydFunctions, gen.FunctionsVendorDir)
+	}
+	if _, ok := files[gen.FunctionsVendorDir+"/package.json"]; !ok {
+		t.Errorf("%s is not vendored", gen.FunctionsVendorDir)
+	}
+
+	// The pre-deploy command, its script, traced into the standalone
+	// output, and the sink the health route reads.
+	deploy, _ := toml["deploy"].(map[string]any)
+	if deploy["pre"] != gen.PreDeployCommand {
+		t.Errorf("ployd.toml [deploy] pre = %v, want %q", deploy["pre"], gen.PreDeployCommand)
+	}
+	if !strings.Contains(string(files["scripts/pre-deploy.mjs"]), gen.PreDeploySink) ||
+		!strings.Contains(string(files["lib/predeploy.ts"]), gen.PreDeploySink) {
+		t.Error("the pre-deploy script and lib/predeploy.ts do not share the sink address")
+	}
+	if !strings.Contains(nc, `"./scripts/pre-deploy.mjs"`) {
+		t.Error("next.config.mjs does not trace scripts/pre-deploy.mjs into the standalone output")
+	}
+	if string(files[gen.PublicFile]) != gen.PublicText {
+		t.Errorf("%s is not the public file", gen.PublicFile)
 	}
 	if _, ok := files["app/layout.tsx"]; !ok {
 		t.Error("no app/layout.tsx (App Router)")

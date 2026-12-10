@@ -10,8 +10,8 @@
     {
       "name": "ployd-system/cluster/ployd-pg",
       "replicas": 1,
-      "cpuMilli": 250,
-      "memoryMi": 512
+      "cpuMilli": 300,
+      "memoryMi": 640
     },
     {
       "name": "ployd-system/deployment/ployd-api",
@@ -42,6 +42,12 @@
       "replicas": 1,
       "cpuMilli": 10,
       "memoryMi": 32
+    },
+    {
+      "name": "prereq/barman_plugin",
+      "replicas": 1,
+      "cpuMilli": 20,
+      "memoryMi": 64
     },
     {
       "name": "prereq/cm_cainjector",
@@ -105,8 +111,8 @@
     }
   ],
   "total": {
-    "cpuMilli": 1370,
-    "memoryMi": 2752
+    "cpuMilli": 1440,
+    "memoryMi": 2944
   },
   "note": "Idle resource requests of the small profile: charts/ployd/values-small.yaml (helm template) plus hack/prereqs/small.env. test/footprint fails when the total grows more than tolerance over this, or passes the floor; the e2e job e2e-install-small checks the live pods the same way. Regenerate with make footprint-baseline."
 }

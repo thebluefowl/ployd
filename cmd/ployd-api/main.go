@@ -23,6 +23,7 @@ import (
 
 	"github.com/thebluefowl/ployd/internal/apiserver"
 	"github.com/thebluefowl/ployd/internal/db"
+	"github.com/thebluefowl/ployd/internal/jobs"
 	"github.com/thebluefowl/ployd/internal/version"
 	"github.com/thebluefowl/ployd/migrations"
 )
@@ -72,10 +73,21 @@ func run(addr string) error {
 	if err != nil {
 		return err
 	}
+	var runner *jobs.Runner
+	if !cfg.JobsOff {
+		if err := jobs.Migrate(ctx, store); err != nil {
+			return fmt.Errorf("river migrations: %w", err)
+		}
+		runner = &jobs.Runner{Store: store, Target: jobs.ServiceTargets(store, nil), Log: log.With("component", "jobs")}
+	}
 	deps := streamDeps{Store: store, Install: install, Logger: log, GRPCAddr: cfg.GRPCAddr,
 		EdgeToken: cfg.EdgeToken, BuilderURL: cfg.BuilderURL, S3: cfg.S3}
-	api, err := apiserver.New(apiserver.Config{Store: store, GitHub: gh, Install: install, Streams: newStreams(deps),
-		WebhookSecret: cfg.WebhookSecret, PublicURL: cfg.PublicURL, InsecureCookies: cfg.InsecureCookies, Logger: log})
+	apiCfg := apiserver.Config{Store: store, GitHub: gh, Install: install, Streams: newStreams(deps),
+		WebhookSecret: cfg.WebhookSecret, PublicURL: cfg.PublicURL, InsecureCookies: cfg.InsecureCookies, Logger: log}
+	if runner != nil {
+		apiCfg.Jobs = runner
+	}
+	api, err := apiserver.New(apiCfg)
 	if err != nil {
 		return err
 	}
@@ -88,7 +100,7 @@ func run(addr string) error {
 	}
 
 	srv := &http.Server{Addr: addr, Handler: handler(api.Handler(), store.Pool.Ping), ReadHeaderTimeout: 5 * time.Second}
-	errc := make(chan error, 3)
+	errc := make(chan error, 4)
 	go func() {
 		log.Info("ployd-api listening", "addr", addr, "version", version.String())
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -101,6 +113,18 @@ func run(addr string) error {
 		}
 	}()
 	go func() { _ = sweepSessions(ctx, store, log) }()
+	if runner != nil {
+		sched, err := jobs.New(jobs.Config{Store: store, Runner: runner, HistoryDays: cfg.JobHistoryDays,
+			ImportOnStart: true, Log: log.With("component", "jobs")})
+		if err != nil {
+			return err
+		}
+		go func() {
+			if err := sched.Run(ctx); err != nil {
+				errc <- fmt.Errorf("job scheduler: %w", err)
+			}
+		}()
+	}
 	var runErr error
 	select {
 	case runErr = <-errc:

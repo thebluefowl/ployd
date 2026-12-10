@@ -9,6 +9,12 @@
 //
 // next-app-shape's output is committed (a test fails when it is stale);
 // vite-react-50k's is not (src/generated is ignored by git).
+//
+// next-app-shape also vendors the built @ployd/functions package into
+// vendor/ployd-functions (its file: dependency), so build it first:
+//
+//	pnpm --filter @ployd/functions build
+//	go run ./test/fixtures/gen/fixturegen -fixture next-app-shape
 package main
 
 import (
@@ -24,14 +30,15 @@ func main() {
 	fixture := flag.String("fixture", "", "next-app-shape or vite-react-50k")
 	dir := flag.String("dir", "", "fixture directory (default test/fixtures/<fixture>)")
 	lines := flag.Int("lines", gen.ViteReact50kLines, "vite-react-50k: generated lines")
+	functions := flag.String("functions", filepath.Join("packages", "functions"), "next-app-shape: the built @ployd/functions package to vendor")
 	flag.Parse()
-	if err := run(*fixture, *dir, *lines); err != nil {
+	if err := run(*fixture, *dir, *lines, *functions); err != nil {
 		fmt.Fprintln(os.Stderr, "fixturegen:", err)
 		os.Exit(1)
 	}
 }
 
-func run(fixture, dir string, lines int) error {
+func run(fixture, dir string, lines int, functions string) error {
 	if dir == "" {
 		dir = filepath.Join("test", "fixtures", fixture)
 	}
@@ -39,6 +46,17 @@ func run(fixture, dir string, lines int) error {
 	switch fixture {
 	case "next-app-shape":
 		files = gen.NextApp()
+		vendored, err := gen.FunctionsVendor(functions)
+		if err != nil {
+			return err
+		}
+		for p, b := range vendored {
+			files[p] = b
+		}
+		// A file the package no longer publishes must not stay behind.
+		if err := os.RemoveAll(filepath.Join(dir, filepath.FromSlash(gen.FunctionsVendorDir))); err != nil {
+			return err
+		}
 	case "vite-react-50k":
 		files = gen.ViteReact(lines)
 		// Stale components from a larger run would still be built.

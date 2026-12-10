@@ -117,10 +117,25 @@ func New(pool *pgxpool.Pool, env *envelope.Envelope) *Store {
 	return &Store{Repos: newRepos(pool, env), Pool: pool, env: env}
 }
 
+// DefaultMaxConns is a pool's size when the URL does not set
+// pool_max_conns.
+const DefaultMaxConns = 16
+
 // Open connects a pool to url and returns a Store. It does not migrate; run
 // migrations.Up first.
 func Open(ctx context.Context, url string, env *envelope.Envelope) (*Store, error) {
-	pool, err := pgxpool.New(ctx, url)
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("db: connect: %w", err)
+	}
+	// pgxpool's default is max(4, CPUs). A Ployd process keeps some
+	// connections for good (LISTEN for events and job changes, River's
+	// leader and notifier), so four left a busy ployd-api with none for
+	// requests (wave 6, CI). The URL's pool_max_conns still wins.
+	if !strings.Contains(url, "pool_max_conns") && cfg.MaxConns < DefaultMaxConns {
+		cfg.MaxConns = DefaultMaxConns
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("db: connect: %w", err)
 	}

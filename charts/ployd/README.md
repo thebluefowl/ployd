@@ -65,6 +65,7 @@ floor, and commit `footprint/small.json` with the change.
 | Envoy Gateway   | the Gateway API implementation (all traffic) | chart v1.10.0 + GatewayClass `ployd` | any Gateway API implementation: `gateway.className`   |
 | cert-manager    | the wildcard certificate                     | chart v1.21.3                       | an existing install: `gateway.issuer` / `gateway.acme` |
 | CloudNativePG   | `postgres.mode: cnpg`                        | operator 1.27.0                     | `postgres.mode: external`                              |
+| barman-cloud    | backups (`backup.enabled`, on in both profiles) | plugin-barman-cloud v0.6.0 (after cert-manager) | beside your CNPG operator, or `backup.enabled: false` |
 | SeaweedFS       | object storage (SPA files, caches, backups)  | one process, one volume (small only) | any S3 API: `storage.endpoint` + credentials          |
 | Registry        | server app images (WP-13)                    | in the chart (`registry.mode: dev`) | `registry.mode: external`                              |
 | Loki            | log history (`observability: lite / full`)   | single binary                       | `observability.level: external` + `lokiURL`            |
@@ -87,7 +88,7 @@ hack/install-prereqs.sh --profile standard --observability external
 
 Sizes and what to install are in `hack/prereqs/<profile>.env`; versions can
 be overridden with `ENVOY_GATEWAY_VERSION`, `CERT_MANAGER_VERSION`,
-`CNPG_VERSION`, `SEAWEEDFS_VERSION`, `LOKI_VERSION`, `PROMETHEUS_VERSION`.
+`CNPG_VERSION`, `CNPG_BARMAN_PLUGIN_VERSION`, `SEAWEEDFS_VERSION`, `LOKI_VERSION`, `PROMETHEUS_VERSION`.
 The script is safe to run again. With SeaweedFS it generates S3 credentials
 once, keeps them in the Secret `ployd-seaweedfs-s3` (in `ployd-system`; the
 small profile reads it through `storage.existingSecret`) and creates the

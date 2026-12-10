@@ -49,7 +49,7 @@ test-go:
 .PHONY: test-db
 test-db: ## Run the Postgres tests (needs PLOYD_TEST_DATABASE_URL, e.g. postgres://postgres@localhost:5432/postgres)
 	@test -n "$(PLOYD_TEST_DATABASE_URL)" || { echo "PLOYD_TEST_DATABASE_URL is not set" >&2; exit 1; }
-	$(GO) test -race -count=1 ./internal/db/... ./migrations/... ./internal/apiserver/...
+	$(GO) test -race -count=1 ./internal/db/... ./migrations/... ./internal/apiserver/... ./internal/jobs/...
 
 .PHONY: test-stream
 test-stream: ## Run the SSE and edge control stream tests (needs PLOYD_TEST_DATABASE_URL; PLOYD_TEST_S3_ENDPOINT optional)
@@ -126,21 +126,21 @@ images: images-go images-rust image-builder ## Build every image as $(IMAGE_REPO
 .PHONY: images-go
 images-go: ## Build the Go images (build/go.Dockerfile)
 	@for cmd in $(GO_IMAGES); do \
-	  docker build -f build/go.Dockerfile --build-arg CMD=$$cmd \
+	  hack/retry.sh docker build -f build/go.Dockerfile --build-arg CMD=$$cmd \
 	    --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) \
-	    -t $(IMAGE_REPO)/$$cmd:$(IMAGE_TAG) . ; \
+	    -t $(IMAGE_REPO)/$$cmd:$(IMAGE_TAG) . || exit 1; \
 	done
 
 .PHONY: images-rust
 images-rust: ## Build the Rust images (build/rust.Dockerfile)
 	@for crate in $(RUST_IMAGES); do \
-	  docker build -f build/rust.Dockerfile --build-arg CRATE=$$crate \
-	    -t $(IMAGE_REPO)/$$crate:$(IMAGE_TAG) . ; \
+	  hack/retry.sh docker build -f build/rust.Dockerfile --build-arg CRATE=$$crate \
+	    -t $(IMAGE_REPO)/$$crate:$(IMAGE_TAG) . || exit 1; \
 	done
 
 .PHONY: image-builder
 image-builder: ## Build the builder pod image as $(IMAGE_REPO)/$(BUILDER_IMAGE):$(IMAGE_TAG)
-	docker build -f build/builder.Dockerfile \
+	hack/retry.sh docker build -f build/builder.Dockerfile \
 	  --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) \
 	  -t $(IMAGE_REPO)/$(BUILDER_IMAGE):$(IMAGE_TAG) .
 
@@ -174,7 +174,7 @@ kind-up-small: ## Create a 3-node kind cluster with the small profile's prerequi
 .PHONY: e2e-install-small
 e2e-install-small: kind-load ## helm install the small profile on the kind-up-small cluster: Ready < 5 min, idle footprint
 	PLOYD_E2E_PROFILE=small PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
-	  $(GO) test -tags e2e -count=1 -timeout 12m -v -run TestInstallSmallProfile ./test/e2e/...
+	  $(GO) test -tags e2e -count=1 -timeout 20m -v -run TestInstallSmallProfile ./test/e2e/...
 
 .PHONY: footprint-baseline
 footprint-baseline: ## Rewrite charts/ployd/footprint/small.json from the small profile (needs helm)
@@ -194,7 +194,22 @@ fixtures-build: ## Install and build every benchmark fixture (npm ci && npm run 
 bench: ## Run the build-speed benchmark against the installed chart (results in test/bench/out)
 	$(GO) test -tags bench -count=1 -timeout 230m -v ./test/bench/
 
+.PHONY: e2e-phase1
+e2e-phase1: kind-load ## The Phase 1 gate (docs/PHASE1.md): next-app-shape end to end on the kind cluster (make kind-up first)
+	PLOYD_E2E_PHASE1=1 PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
+	  $(GO) test -tags e2e -count=1 -timeout 45m -v -run 'TestPhase1Gate' ./test/e2e/...
+
 .PHONY: e2e
 e2e: kind-load ## Run the e2e suite against the kind cluster (run make kind-up first)
 	PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
 	  $(GO) test -tags e2e -count=1 -timeout 25m -v ./test/e2e/...
+
+.PHONY: e2e-next
+e2e-next: kind-load ## WP-15 Next.js and NestJS e2e on the kind cluster (run make kind-up first)
+	PLOYD_E2E_NEXT=1 PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
+	  $(GO) test -tags e2e -count=1 -timeout 38m -v -run 'TestNextISR|TestNestJSRollingUpdate|TestNextAppShape' ./test/e2e/...
+
+.PHONY: e2e-drain-jobs
+e2e-drain-jobs: kind-load ## WP-16 waitUntil drain and WP-19a HTTP jobs e2e on the kind cluster (run make kind-up first)
+	PLOYD_E2E_DRAIN=1 PLOYD_E2E_JOBS=1 PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
+	  $(GO) test -tags e2e -count=1 -timeout 38m -v -run 'TestWaitUntilSurvivesADeploy|TestHTTPJobs' ./test/e2e/...

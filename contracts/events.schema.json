@@ -25,6 +25,7 @@
         "build.failed",
         "deploy.succeeded",
         "deploy.failed",
+        "deploy.pre.finished",
         "release.rolled_back",
         "release.promoted",
         "preview.created",
@@ -339,6 +340,76 @@
               },
               "message": {
                 "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "deploy.pre.finished"
+          }
+        }
+      },
+      "then": {
+        "description": "WP-30: the pre-deploy command ([deploy] pre) of a release ran, once, as a Job on the release's image with the environment's runtime env, before its rollout. Written once per release by ployd-operator. succeeded lets the rollout start; failed or timed_out also writes deploy.failed (reason pre_deploy_failed) and the previous release keeps serving. The full output is in object storage at logKey; log is its end.",
+        "required": [
+          "data",
+          "projectId",
+          "environmentId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "releaseId",
+              "status"
+            ],
+            "properties": {
+              "releaseId": {
+                "type": "string",
+                "pattern": "^rel_[0-9a-z]{26}$"
+              },
+              "buildId": {
+                "type": "string",
+                "pattern": "^bld_[0-9a-z]{26}$"
+              },
+              "commitSha": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              },
+              "status": {
+                "enum": [
+                  "succeeded",
+                  "failed",
+                  "timed_out"
+                ]
+              },
+              "command": {
+                "type": "string"
+              },
+              "exitCode": {
+                "type": "integer"
+              },
+              "durationMs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "logKey": {
+                "type": "string",
+                "description": "Object storage key of the whole output: logs/pre-<release-id>.txt. Absent when it could not be stored."
+              },
+              "log": {
+                "type": "string",
+                "description": "The last 8 KiB of the output, runtime env values redacted."
+              },
+              "logTruncated": {
+                "type": "boolean",
+                "description": "log is only the end of the output."
               }
             },
             "additionalProperties": false

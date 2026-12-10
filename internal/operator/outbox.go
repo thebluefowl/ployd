@@ -182,7 +182,7 @@ func (o *Outbox) batch(ctx context.Context) (claimed, done int, err error) {
 	return claimed, done, err
 }
 
-// ResyncAll projects every project, environment and unpruned release in
+// ResyncAll projects every project, environment, unpruned release and job in
 // Postgres, logging (not returning) failures.
 func (o *Outbox) ResyncAll(ctx context.Context) {
 	projects, envs, releases, err := o.Store.AllIDs(ctx)
@@ -193,11 +193,19 @@ func (o *Outbox) ResyncAll(ctx context.Context) {
 		}
 		return
 	}
+	jobIDs, err := o.Store.JobIDs(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			resyncsTotal.WithLabelValues("error").Inc()
+			o.Log.Error(err, "resync: list jobs")
+		}
+		return
+	}
 	failed := 0
 	for _, set := range []struct {
 		kind string
 		ids  []string
-	}{{"project", projects}, {"environment", envs}, {"release", releases}} {
+	}{{"project", projects}, {"environment", envs}, {"release", releases}, {"job", jobIDs}} {
 		for _, id := range set.ids {
 			if err := o.Projector.Apply(ctx, set.kind, id); err != nil {
 				if ctx.Err() != nil {

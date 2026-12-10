@@ -43,6 +43,13 @@ spec:
               value: ":{{ .Values.api.grpcPort }}"
             - name: PLOYD_BUILDER_URL
               value: {{ printf "http://%s-build.%s:%v" (include "ployd.fullname" .) .Release.Namespace .Values.build.port | quote }}
+            # HTTP jobs (WP-19a): run history kept this many days.
+            - name: PLOYD_JOB_HISTORY_DAYS
+              value: {{ .Values.api.jobs.historyDays | default 30 | quote }}
+            {{- if not .Values.api.jobs.enabled }}
+            - name: PLOYD_JOBS
+              value: "off"
+            {{- end }}
             {{- with .Values.api.publicURL }}
             - name: PLOYD_PUBLIC_URL
               value: {{ . | quote }}

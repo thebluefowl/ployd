@@ -7,6 +7,9 @@
 #   Envoy Gateway   + the GatewayClass "ployd" and its EnvoyProxy sizing
 #   cert-manager    (TLS; the chart adds the ACME issuer, gateway.acme)
 #   CloudNativePG   the operator (postgres.mode cnpg)
+#   barman-cloud    CloudNativePG's backup plugin (backup.enabled, on in
+#                   both profiles); after cert-manager and CloudNativePG,
+#                   which it needs (its TLS certificates, CNPG-I)
 #   SeaweedFS       the bundled object store (one process, one volume),
 #                   its S3 credentials in Secret ployd-seaweedfs-s3 in the
 #                   Ployd namespace and the bucket
@@ -15,7 +18,7 @@
 # Sizes and what to install come from hack/prereqs/<profile>.env; turn a
 # part off when the cluster already runs it (or you use a cloud service):
 #
-#   hack/install-prereqs.sh --profile small [--skip cert-manager,seaweedfs]
+#   hack/install-prereqs.sh --profile small [--skip cert-manager,barman-cloud]
 #       [--observability off|lite|full|external] [--dev-ca] [--namespace ployd-system]
 #
 # --dev-ca adds the development CA issuer "ployd-dev-ca" (kind, e2e).
@@ -27,6 +30,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 ENVOY_GATEWAY_VERSION=${ENVOY_GATEWAY_VERSION:-v1.10.0}
 CERT_MANAGER_VERSION=${CERT_MANAGER_VERSION:-v1.21.3}
 CNPG_VERSION=${CNPG_VERSION:-1.27.0}
+CNPG_BARMAN_PLUGIN_VERSION=${CNPG_BARMAN_PLUGIN_VERSION:-0.6.0}
 SEAWEEDFS_VERSION=${SEAWEEDFS_VERSION:-4.57}
 LOKI_VERSION=${LOKI_VERSION:-3.5.0}
 PROMETHEUS_VERSION=${PROMETHEUS_VERSION:-v3.5.0}
@@ -38,7 +42,7 @@ dev_ca=0
 namespace=ployd-system
 bucket=${PLOYD_BUCKET:-ployd}
 
-usage() { sed -n '3,24p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'; }
 while [[ $# -gt 0 ]]; do
   case $1 in
     --profile) profile=$2; shift 2 ;;
@@ -138,6 +142,27 @@ if wanted cnpg "$INSTALL_CNPG"; then
   kubectl -n cnpg-system set resources deployment/cnpg-controller-manager -c manager \
     --requests="cpu=$CNPG_OPERATOR_CPU,memory=$CNPG_OPERATOR_MEMORY"
   kubectl -n cnpg-system rollout status deployment/cnpg-controller-manager --timeout=5m
+fi
+
+# The barman-cloud plugin (backups are on by default: backup.enabled in
+# values-small.yaml and values-standard.yaml). It runs beside the CNPG
+# operator in cnpg-system and gets its TLS certificates from cert-manager,
+# so both must be there first: when either was skipped, the one already on
+# the cluster is used, and its absence stops the script here rather than
+# leaving a plugin that never becomes ready.
+if wanted barman-cloud "${INSTALL_BARMAN_PLUGIN:-1}"; then
+  step "CloudNativePG plugin-barman-cloud v$CNPG_BARMAN_PLUGIN_VERSION"
+  kubectl get crd certificates.cert-manager.io >/dev/null 2>&1 ||
+    { echo "install-prereqs: plugin-barman-cloud needs cert-manager (install it, or --skip barman-cloud and set backup.enabled=false)" >&2; exit 1; }
+  kubectl get crd clusters.postgresql.cnpg.io >/dev/null 2>&1 && kubectl get namespace cnpg-system >/dev/null 2>&1 ||
+    { echo "install-prereqs: plugin-barman-cloud needs the CloudNativePG operator in cnpg-system" >&2; exit 1; }
+  # Retried: cert-manager's webhook can take a few seconds to answer for
+  # the plugin's Issuer and Certificates.
+  retry 20 kubectl apply --server-side --force-conflicts -f \
+    "https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v${CNPG_BARMAN_PLUGIN_VERSION}/manifest.yaml"
+  kubectl -n cnpg-system set resources deployment/barman-cloud -c barman-cloud \
+    --requests="cpu=$BARMAN_PLUGIN_CPU,memory=$BARMAN_PLUGIN_MEMORY"
+  kubectl -n cnpg-system rollout status deployment/barman-cloud --timeout=5m
 fi
 
 if wanted seaweedfs "$INSTALL_SEAWEEDFS"; then

@@ -49,6 +49,10 @@ type config struct {
 	EdgeToken      string // PLOYD_EDGE_TOKEN
 	BuilderURL     string // PLOYD_BUILDER_URL, default http://ployd-build.ployd-system:8080
 	S3             s3Config
+	// Jobs is the HTTP job scheduler (WP-19a): PLOYD_JOBS=off disables it,
+	// PLOYD_JOB_HISTORY_DAYS is how long run history is kept (default 30).
+	JobsOff        bool
+	JobHistoryDays int
 }
 
 func configFromEnv(get func(string) string) (config, error) {
@@ -80,6 +84,14 @@ func configFromEnv(get func(string) string) (config, error) {
 		BuilderURL:     or("PLOYD_BUILDER_URL", "http://ployd-build.ployd-system:8080"),
 		S3: s3Config{Endpoint: get("PLOYD_S3_ENDPOINT"), Bucket: or("PLOYD_S3_BUCKET", "ployd"),
 			Region: or("PLOYD_S3_REGION", "us-east-1")},
+	}
+	c.JobsOff = get("PLOYD_JOBS") == "off"
+	if v := get("PLOYD_JOB_HISTORY_DAYS"); v != "" {
+		d, err := strconv.Atoi(v)
+		if err != nil || d < 1 {
+			return c, fmt.Errorf("PLOYD_JOB_HISTORY_DAYS must be a whole number of days, at least 1, not %q", v)
+		}
+		c.JobHistoryDays = d
 	}
 	for _, a := range strings.Split(get("PLOYD_PLATFORM_ADMINS"), ",") {
 		if a = strings.TrimSpace(a); a != "" {

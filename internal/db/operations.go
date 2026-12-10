@@ -77,6 +77,50 @@ func (r *JobRepo) Update(ctx context.Context, j Job) (Job, error) {
 		j.TimeoutSeconds, j.Retries, j.Enabled, j.DefinedInRepo)
 }
 
+// GetByName returns a project's job by name.
+func (r *JobRepo) GetByName(ctx context.Context, projectID, name string) (Job, error) {
+	return one[Job](ctx, r.db, `SELECT `+colsOf[Job]()+` FROM jobs WHERE project_id = $1 AND name = $2`, projectID, name)
+}
+
+// UpsertFromRepo writes a job defined in ployd.toml: inserted, or the row
+// of the same name (a dashboard job included) takes the repo's definition.
+// Enabled is kept on an existing row (pausing a repo job survives deploys).
+func (r *JobRepo) UpsertFromRepo(ctx context.Context, j Job) (Job, error) {
+	j = jobDefaults(j)
+	return one[Job](ctx, r.db, `INSERT INTO jobs (id, project_id, name, type, schedule, time_zone, path, method, command,
+		timeout_seconds, retries, enabled, defined_in_repo)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true, true)
+		ON CONFLICT (project_id, name) DO UPDATE SET type = EXCLUDED.type, schedule = EXCLUDED.schedule,
+			time_zone = EXCLUDED.time_zone, path = EXCLUDED.path, method = EXCLUDED.method,
+			command = EXCLUDED.command, timeout_seconds = EXCLUDED.timeout_seconds, retries = EXCLUDED.retries,
+			defined_in_repo = true, updated_at = now()
+		WHERE (jobs.type, jobs.schedule, jobs.time_zone, jobs.path, jobs.method, jobs.command, jobs.timeout_seconds,
+			jobs.retries, jobs.defined_in_repo) IS DISTINCT FROM
+			(EXCLUDED.type, EXCLUDED.schedule, EXCLUDED.time_zone, EXCLUDED.path, EXCLUDED.method, EXCLUDED.command,
+			EXCLUDED.timeout_seconds, EXCLUDED.retries, true)
+		RETURNING `+colsOf[Job](),
+		idOr(j.ID, PrefixJob), j.ProjectID, j.Name, j.Type, j.Schedule, j.TimeZone, j.Path, j.Method, j.Command,
+		j.TimeoutSeconds, j.Retries)
+}
+
+// DeleteRepoJobsExcept deletes a project's ployd.toml jobs whose names are
+// not in keep, returning the deleted IDs.
+func (r *JobRepo) DeleteRepoJobsExcept(ctx context.Context, projectID string, keep []string) ([]string, error) {
+	if keep == nil {
+		keep = []string{}
+	}
+	type row struct {
+		ID string `db:"id"`
+	}
+	rows, err := many[row](ctx, r.db, `DELETE FROM jobs WHERE project_id = $1 AND defined_in_repo
+		AND NOT (name = ANY($2)) RETURNING id`, projectID, keep)
+	out := make([]string, 0, len(rows))
+	for _, v := range rows {
+		out = append(out, v.ID)
+	}
+	return out, err
+}
+
 // Delete removes a job and its runs.
 func (r *JobRepo) Delete(ctx context.Context, id string) error {
 	return execOne(ctx, r.db, `DELETE FROM jobs WHERE id = $1`, id)
@@ -95,6 +139,12 @@ type JobRun struct {
 	ExitCode      *int       `db:"exit_code"`
 	HTTPStatus    *int       `db:"http_status"`
 	ResponseBytes *int64     `db:"response_bytes"`
+	// DurationMs, ResponseExcerpt (first 4 KiB of the body), Error and
+	// Attempts are HTTP job fields (migration 00090).
+	DurationMs      *int64  `db:"duration_ms"`
+	ResponseExcerpt *string `db:"response_excerpt"`
+	Error           *string `db:"error"`
+	Attempts        int     `db:"attempts"`
 }
 
 // JobRunRepo stores job runs.
@@ -121,8 +171,23 @@ func (r *JobRunRepo) Get(ctx context.Context, id string) (JobRun, error) {
 // Finish records how a run ended.
 func (r *JobRunRepo) Finish(ctx context.Context, jr JobRun) (JobRun, error) {
 	return one[JobRun](ctx, r.db, `UPDATE job_runs SET status = $2, finished_at = $3, exit_code = $4, http_status = $5,
-		response_bytes = $6 WHERE id = $1 RETURNING `+colsOf[JobRun](),
-		jr.ID, jr.Status, jr.FinishedAt, jr.ExitCode, jr.HTTPStatus, jr.ResponseBytes)
+		response_bytes = $6, duration_ms = $7, response_excerpt = $8, error = $9, attempts = $10
+		WHERE id = $1 RETURNING `+colsOf[JobRun](),
+		jr.ID, jr.Status, jr.FinishedAt, jr.ExitCode, jr.HTTPStatus, jr.ResponseBytes, jr.DurationMs,
+		jr.ResponseExcerpt, jr.Error, jr.Attempts)
+}
+
+// Latest returns a job's newest run, or ErrNotFound.
+func (r *JobRunRepo) Latest(ctx context.Context, jobID string) (JobRun, error) {
+	return one[JobRun](ctx, r.db, `SELECT `+colsOf[JobRun]()+` FROM job_runs WHERE job_id = $1
+		ORDER BY id DESC LIMIT 1`, jobID)
+}
+
+// DeleteStartedBefore deletes runs started before t (history retention)
+// and returns how many went.
+func (r *JobRunRepo) DeleteStartedBefore(ctx context.Context, t time.Time) (int64, error) {
+	tag, err := r.db.Exec(ctx, `DELETE FROM job_runs WHERE started_at < $1`, t)
+	return tag.RowsAffected(), err
 }
 
 // ListByJob returns a page of a job's runs, newest first.

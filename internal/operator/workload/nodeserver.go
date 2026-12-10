@@ -36,6 +36,12 @@ type NodeServer struct {
 	// CrashLoopRestarts is how many restarts of a new pod in CrashLoopBackOff
 	// fail the rollout at once, before the progress deadline (default 3).
 	CrashLoopRestarts int32
+	// EdgeNamespace, EdgeService and EdgePort name the ployd-edge Service
+	// that serves a release's static mounts (WP-15, static.go); empty
+	// sends everything to the pods.
+	EdgeNamespace string
+	EdgeService   string
+	EdgePort      int64
 }
 
 // Annotations and names the driver writes.
@@ -50,7 +56,7 @@ const (
 	// DefaultPort is the app's port when the release sets none.
 	DefaultPort = 3000
 	// preStopSeconds keeps a terminating pod serving while the Gateway
-	// drops it from its endpoints.
+	// drops it from its endpoints (the drain's minimum, drain.go).
 	preStopSeconds = 5
 )
 
@@ -93,7 +99,7 @@ func (d NodeServer) Render(in Input) ([]client.Object, error) {
 	if hpa {
 		objs = append(objs, d.hpa(in))
 	}
-	return objs, nil
+	return d.withStatic(in, ns, objs), nil
 }
 
 func (d NodeServer) deployment(in Input, ns *v1alpha1.NodeServerWorkload, port int32, hpa bool) *appsv1.Deployment {
@@ -131,8 +137,9 @@ func (d NodeServer) deployment(in Input, ns *v1alpha1.NodeServerWorkload, port i
 			Limits: corev1.ResourceList{corev1.ResourceMemory: *resource.NewQuantity(int64(mem)<<20, resource.BinarySI)},
 		},
 		ReadinessProbe: probe,
-		Lifecycle: &corev1.Lifecycle{PreStop: &corev1.LifecycleHandler{
-			Sleep: &corev1.SleepAction{Seconds: preStopSeconds}}},
+		// Drain (drain.go): keep serving while the Gateway drops the pod,
+		// then wait for pending waitUntil work before SIGTERM.
+		Lifecycle: &corev1.Lifecycle{PreStop: preStopDrain(grace)},
 		SecurityContext: &corev1.SecurityContext{
 			AllowPrivilegeEscalation: ptr(false),
 			Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},

@@ -56,7 +56,7 @@ func preflightReportFrom(t *testing.T) (preflightReport, map[string]preflightRes
 }
 
 var preflightChecks = []string{"kubernetes-version", "networkpolicy", "storage-class", "builder-pool",
-	"gateway-api", "dns01", "object-store", "postgres"}
+	"gateway-api", "dns01", "object-store", "postgres", "backup-plugin"}
 
 func TestPreflightPassesOnReferenceKind(t *testing.T) {
 	if env("PLOYD_E2E_CNI", "") == "flannel" {
@@ -77,6 +77,7 @@ func TestPreflightPassesOnReferenceKind(t *testing.T) {
 		"dns01":              {"skip"}, // the dev CA, not ACME
 		"object-store":       {"pass"},
 		"postgres":           {"skip"}, // the dev database
+		"backup-plugin":      {"skip"}, // values-kind.yaml: backups off (dev database)
 	}
 	for _, name := range preflightChecks {
 		r, ok := got[name]

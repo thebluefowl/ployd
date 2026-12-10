@@ -28,6 +28,10 @@
 //     one keeps the old pods serving and writes deploy.failed once) and
 //     scales previews to zero and back (Environment.spec.asleep). Team
 //     namespaces get default-deny NetworkPolicies.
+//   - A release with a pre-deploy command (ployd.toml [deploy] pre, WP-30)
+//     runs it once as a Job on its image before anything of it is rendered
+//     (predeploy.go); a failure fails the deploy and the old release keeps
+//     serving.
 //   - The PloydConfig controller owns the shared Gateway "ployd", its
 //     HTTP-to-HTTPS redirect and the wildcard Certificate "ployd-wildcard".
 package operator
@@ -37,6 +41,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 
@@ -59,6 +64,9 @@ type Config struct {
 	KeepReleases int
 	// Workloads configures server apps (WP-13).
 	Workloads WorkloadConfig
+	// PreDeploy configures the pre-deploy command (WP-30); PodLogs nil
+	// reads pod logs from the manager's API server.
+	PreDeploy PreDeployConfig
 	// OutboxPoll and Resync: see Outbox.
 	OutboxPoll time.Duration
 	Resync     time.Duration
@@ -67,6 +75,17 @@ type Config struct {
 // Setup adds the controllers and the outbox reconciler to mgr.
 func Setup(mgr ctrl.Manager, store *Store, cfg Config) error {
 	p := &Projector{Client: mgr.GetClient(), Store: store, Network: cfg.Workloads.Network}
+	if cfg.Workloads.Hooks.PreDeploy == nil {
+		if cfg.PreDeploy.PodLogs == nil {
+			cs, err := kubernetes.NewForConfig(mgr.GetConfig())
+			if err != nil {
+				return err
+			}
+			cfg.PreDeploy.PodLogs = KubePodLogs{Client: cs}
+		}
+		pd := &PreDeployer{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Store: store, Config: cfg.PreDeploy}
+		cfg.Workloads.Hooks.PreDeploy = pd.Run
+	}
 	if err := setupControllers(mgr, store, p, cfg); err != nil {
 		return err
 	}

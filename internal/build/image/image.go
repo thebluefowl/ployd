@@ -71,6 +71,9 @@ type BuildKit struct {
 	Insecure bool
 	// WorkDir holds the plan, info and metadata files.
 	WorkDir string
+	// NoPreload leaves the @ployd/functions preload out of the image
+	// (preload.go); by default every server image carries it.
+	NoPreload bool
 	// BaseEnv is the commands' environment besides the secrets (PATH,
 	// HOME, DOCKER_CONFIG for registry credentials).
 	BaseEnv []string
@@ -233,9 +236,19 @@ func (b *BuildKit) BuildImage(ctx context.Context, p plan.Plan, srcDir string, i
 	if out == nil {
 		out = io.Discard
 	}
+	if !b.NoPreload {
+		if err := InstallPreload(context); err != nil {
+			return "", err
+		}
+	}
 	if err := run(ctx, Cmd{Name: def(b.Railpack, "railpack"), Args: PrepareArgs(p, context, work, names),
 		Env: procEnv, Dir: work, Out: out}); err != nil {
 		return "", fmt.Errorf("railpack prepare failed: %w", err)
+	}
+	if !b.NoPreload {
+		if err := AddPreloadEnv(filepath.Join(work, PlanFile)); err != nil {
+			return "", err
+		}
 	}
 	if err := b.waitForBuildKit(ctx, run, procEnv); err != nil {
 		return "", err

@@ -314,6 +314,58 @@ jobs:
           path: ${{ env.PLOYD_E2E_ARTIFACTS }}
           if-no-files-found: ignore
 
+  e2e-predeploy:
+    name: e2e pre-deploy command on kind
+    runs-on: ubuntu-latest
+    needs: [go]
+    # WP-30: [deploy] pre runs before the rollout and its effect is seen by
+    # the new release's first request; a failing one keeps the old release
+    # serving. Its own job: two server builds would not fit the main suite.
+    timeout-minutes: 50
+    env:
+      PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install kind
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSLo "$RUNNER_TEMP/bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Allow unprivileged user namespaces (rootless BuildKit)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: make kind-up
+        timeout-minutes: 10
+        run: make kind-up
+      - name: Build and load every image
+        timeout-minutes: 25
+        run: make kind-load
+      - name: e2e pre-deploy command
+        timeout-minutes: 20
+        run: |
+          PLOYD_E2E_PREDEPLOY=1 PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
+            go test -tags e2e -count=1 -timeout 18m -v -run TestPreDeployCommand ./test/e2e/...
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          mkdir -p "$PLOYD_E2E_ARTIFACTS"
+          kubectl get all -A -o wide > "$PLOYD_E2E_ARTIFACTS/all.txt" 2>&1 || true
+          kind export logs --name ployd "$PLOYD_E2E_ARTIFACTS/kind-logs" || true
+      - name: Upload e2e diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-predeploy-diagnostics
+          path: ${{ env.PLOYD_E2E_ARTIFACTS }}
+          if-no-files-found: ignore
+
   chart-profiles:
     name: Chart install profiles and idle footprint
     runs-on: ubuntu-latest
@@ -339,11 +391,141 @@ jobs:
           PLOYD_REQUIRE_HELM: "1"
         run: go test -count=1 -v ./test/footprint/...
 
+  # WP-15: Next.js (standalone, ISR, the asset split, the next-app-shape
+  # fixture) and NestJS on kind; too long for the main e2e job.
+  e2e-next:
+    name: e2e Next.js and NestJS on kind
+    runs-on: ubuntu-latest
+    needs: [go]
+    timeout-minutes: 75
+    env:
+      PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install kind
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSLo "$RUNNER_TEMP/bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          kind version
+      # WP-00's 10-minute bound covered the chart skeleton; wave 4 builds
+      # every image (Go, Rust edge, builder) and a real Vite build in the
+      # cluster.
+      # WP-13: server builds run rootless BuildKit in the build pod, which
+      # creates a user namespace; Ubuntu 24.04 runners forbid that to
+      # unconfined processes unless this AppArmor restriction is off.
+      - name: Allow unprivileged user namespaces (rootless BuildKit)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: make kind-up
+        timeout-minutes: 10
+        run: make kind-up
+      - name: Build and load every image (Go, Rust, builder)
+        timeout-minutes: 25
+        run: |
+          start=$(date +%s)
+          make kind-load
+          echo "images built and loaded in $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: e2e Next.js and NestJS
+        timeout-minutes: 40
+        run: |
+          start=$(date +%s)
+          PLOYD_E2E_NEXT=1 PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
+            go test -tags e2e -count=1 -timeout 38m -v -run 'TestNextISR|TestNestJSRollingUpdate|TestNextAppShape' ./test/e2e/...
+          echo "e2e took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -50 || true
+          mkdir -p "$PLOYD_E2E_ARTIFACTS"
+          kubectl get all -A -o wide > "$PLOYD_E2E_ARTIFACTS/all.txt" 2>&1 || true
+          kind export logs --name ployd "$PLOYD_E2E_ARTIFACTS/kind-logs" || true
+      - name: Upload e2e diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-next-diagnostics
+          path: ${{ env.PLOYD_E2E_ARTIFACTS }}
+          if-no-files-found: ignore
+
+  e2e-drain-jobs:
+    name: e2e waitUntil drain and HTTP jobs on kind (next-app-shape)
+    runs-on: ubuntu-latest
+    needs: [go]
+    # WP-16 and WP-19a on their own cluster: a 50 s waitUntil task across a
+    # deploy (two Next.js builds) and the HTTP jobs (one build), on project
+    # next-app-shape. The Phase 1 gate checks both on its own project in
+    # e2e-phase1.
+    timeout-minutes: 75
+    env:
+      PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install kind
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSLo "$RUNNER_TEMP/bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          kind version
+      # WP-00's 10-minute bound covered the chart skeleton; wave 4 builds
+      # every image (Go, Rust edge, builder) and a real Vite build in the
+      # cluster.
+      # WP-13: server builds run rootless BuildKit in the build pod, which
+      # creates a user namespace; Ubuntu 24.04 runners forbid that to
+      # unconfined processes unless this AppArmor restriction is off.
+      - name: Allow unprivileged user namespaces (rootless BuildKit)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: make kind-up
+        timeout-minutes: 10
+        run: make kind-up
+      - name: Build and load every image (Go, Rust, builder)
+        timeout-minutes: 25
+        run: |
+          start=$(date +%s)
+          make kind-load
+          echo "images built and loaded in $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: e2e waitUntil drain and HTTP jobs
+        timeout-minutes: 40
+        run: |
+          start=$(date +%s)
+          PLOYD_E2E_DRAIN=1 PLOYD_E2E_JOBS=1 PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
+            go test -tags e2e -count=1 -timeout 38m -v -run 'TestWaitUntilSurvivesADeploy|TestHTTPJobs' ./test/e2e/...
+          echo "e2e took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -50 || true
+          mkdir -p "$PLOYD_E2E_ARTIFACTS"
+          kubectl get all -A -o wide > "$PLOYD_E2E_ARTIFACTS/all.txt" 2>&1 || true
+          kind export logs --name ployd "$PLOYD_E2E_ARTIFACTS/kind-logs" || true
+      - name: Upload e2e diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-drain-jobs-diagnostics
+          path: ${{ env.PLOYD_E2E_ARTIFACTS }}
+          if-no-files-found: ignore
+
   e2e-install-small:
     name: e2e install, small profile on 3-node kind
     runs-on: ubuntu-latest
     needs: [go]
-    timeout-minutes: 60
+    timeout-minutes: 70
     env:
       PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
     steps:
@@ -366,16 +548,18 @@ jobs:
       - name: Build and load every image
         timeout-minutes: 25
         run: make kind-load
-      - name: helm install with the small profile (Ready < 5 min, footprint)
-        timeout-minutes: 15
+      - name: helm install with the small profile (Ready < 5 min, footprint, backups on)
+        timeout-minutes: 22
         run: |
           PLOYD_E2E_PROFILE=small PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
-            go test -tags e2e -count=1 -timeout 12m -v -run 'TestInstallSmallProfile' ./test/e2e/...
+            go test -tags e2e -count=1 -timeout 20m -v -run 'TestInstallSmallProfile' ./test/e2e/...
       - name: Cluster state on failure
         if: failure()
         run: |
           kubectl get pods -A -o wide || true
           kubectl get events -A --sort-by=.lastTimestamp | tail -50 || true
+          kubectl get clusters.postgresql.cnpg.io,scheduledbackups.postgresql.cnpg.io,backups.postgresql.cnpg.io,objectstores.barmancloud.cnpg.io -A -o yaml || true
+          kubectl -n cnpg-system logs deploy/barman-cloud --tail=100 || true
           mkdir -p "$PLOYD_E2E_ARTIFACTS"
           kind export logs --name ployd "$PLOYD_E2E_ARTIFACTS/kind-logs" || true
       - name: Upload e2e diagnostics
@@ -474,6 +658,14 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      # next-app-shape vendors the built @ployd/functions, and its smoke
+      # test runs under the package's preload: build the package first and
+      # check the vendored copy is this commit's.
+      - name: Build @ployd/functions
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @ployd/functions build
+          PLOYD_REQUIRE_FUNCTIONS_DIST=1 go test -count=1 -run 'TestNextApp' ./test/fixtures/
       - name: Build every fixture
         run: hack/build-fixtures.sh
 
@@ -568,5 +760,72 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: e2e-restore-diagnostics
+          path: ${{ env.PLOYD_E2E_ARTIFACTS }}
+          if-no-files-found: ignore
+
+  e2e-phase1:
+    name: e2e Phase 1 gate on kind (next-app-shape end to end)
+    runs-on: ubuntu-latest
+    needs: [go]
+    # Wave 6: docs/PHASE1.md. The gate test itself is bounded to 45 minutes;
+    # the cluster and the images come first.
+    timeout-minutes: 90
+    env:
+      PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
+      PLOYD_E2E_PHASE1: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      # next-app-shape vendors the built @ployd/functions: the copy the
+      # gate deploys must be the package as it is on this commit.
+      - name: The vendored @ployd/functions is current
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @ployd/functions build
+          PLOYD_REQUIRE_FUNCTIONS_DIST=1 go test -count=1 -run 'TestNextApp' ./test/fixtures/
+      - name: Install kind
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSLo "$RUNNER_TEMP/bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Allow unprivileged user namespaces (rootless BuildKit)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: make kind-up
+        timeout-minutes: 10
+        run: make kind-up
+      - name: Build and load every image (Go, Rust, builder)
+        timeout-minutes: 25
+        run: make kind-load
+      - name: Phase 1 gate
+        timeout-minutes: 45
+        run: |
+          start=$(date +%s)
+          PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
+            go test -tags e2e -count=1 -timeout 44m -v -run 'TestPhase1Gate' ./test/e2e/...
+          echo "Phase 1 gate took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -50 || true
+          mkdir -p "$PLOYD_E2E_ARTIFACTS"
+          kubectl get all -A -o wide > "$PLOYD_E2E_ARTIFACTS/all.txt" 2>&1 || true
+          kind export logs --name ployd "$PLOYD_E2E_ARTIFACTS/kind-logs" || true
+      - name: Upload Phase 1 gate diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-phase1-diagnostics
           path: ${{ env.PLOYD_E2E_ARTIFACTS }}
           if-no-files-found: ignore

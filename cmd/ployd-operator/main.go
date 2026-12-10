@@ -25,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	"github.com/thebluefowl/ployd/internal/build/objstore"
 	"github.com/thebluefowl/ployd/internal/crypto/envelope"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/operator"
@@ -50,6 +51,9 @@ func main() {
 		keyDir      = flag.String("install-key-dir", envOr("PLOYD_INSTALL_KEY_DIR", "/var/run/ployd/install-key"), "install key directory (decrypts runtime env)")
 	)
 	flag.DurationVar(&wl.RolloutTimeout, "rollout-timeout", 5*time.Minute, "how long new pods may take to become ready before the deploy fails")
+	pre := operator.PreDeployConfig{}
+	flag.DurationVar(&pre.DefaultTimeout, "pre-deploy-timeout", operator.DefaultPreDeployTimeout,
+		"how long a pre-deploy command ([deploy] pre) may run when ployd.toml sets no deploy.pre_timeout")
 	flag.BoolVar(&gw.Enabled, "gateway", false, "own the shared Gateway, the wildcard Certificate and the SPA HTTPRoutes")
 	flag.StringVar(&gw.ClassName, "gateway-class", "ployd", "GatewayClass of the shared Gateway")
 	flag.StringVar(&gw.Issuer, "issuer", "ployd-dev-ca", "cert-manager issuer of the wildcard certificate")
@@ -63,13 +67,20 @@ func main() {
 	}
 	gw.Namespace = *namespace
 	wl.MinReplicas, wl.MaxReplicas = clamp32(*minRep), clamp32(*maxRep)
+	// Previews sleep only once their pods report no pending work (WP-16).
+	wl.Inflight = workload.InflightProbe{}
 	if *netpol {
 		wl.Network = &workload.NetworkRules{IngressNamespaces: split(*ingressNS), BlockedCIDRs: split(*blocked)}
 	}
 	logger := logr.FromSlogHandler(slog.NewJSONHandler(os.Stderr, nil))
 	ctrl.SetLogger(logger)
+	// Pre-deploy output goes to object storage (logs/pre-<release>.txt);
+	// without PLOYD_S3_ENDPOINT only its end is kept, in the event.
+	if s3, ok := objstore.FromEnv(); ok {
+		pre.Logs = s3
+	}
 	if err := run(logger, *metricsAddr, *probeAddr, *leaderElect, *keyDir,
-		operator.Config{Gateway: gw, KeepReleases: *keep, Workloads: wl}); err != nil {
+		operator.Config{Gateway: gw, KeepReleases: *keep, Workloads: wl, PreDeploy: pre}); err != nil {
 		logger.Error(err, "ployd-operator stopped")
 		os.Exit(1)
 	}

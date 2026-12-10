@@ -598,3 +598,25 @@ func TestOutboxInSameTransaction(t *testing.T) {
 		t.Fatalf("deleted %d", n)
 	}
 }
+
+// A pool is DefaultMaxConns connections unless the URL says otherwise:
+// pgxpool's own default (four on a small node) left ployd-api with none
+// for requests once its LISTEN connections were taken.
+func TestPoolSize(t *testing.T) {
+	f := newFixture(t)
+	if got := f.store.Pool.Config().MaxConns; got < db.DefaultMaxConns {
+		t.Errorf("pool of %d connections, want at least %d", got, db.DefaultMaxConns)
+	}
+	sep := "?"
+	if strings.Contains(f.url, "?") {
+		sep = "&"
+	}
+	s, err := db.Open(context.Background(), f.url+sep+"pool_max_conns=3", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := s.Pool.Config().MaxConns; got != 3 {
+		t.Errorf("pool_max_conns=3 gave %d", got)
+	}
+}

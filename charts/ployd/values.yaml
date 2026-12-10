@@ -25,6 +25,12 @@ api:
   publicURL: ""
   # Drop the Secure attribute from cookies: plain-HTTP development only.
   insecureCookies: false
+  # HTTP jobs (Vercel-style crons, WP-19a): scheduled by ployd-api with River,
+  # sent to each project's production Service. historyDays is how long run
+  # history is kept (an install setting).
+  jobs:
+    enabled: true
+    historyDays: 30
   resources:
     requests:
       cpu: 10m
@@ -93,6 +99,10 @@ workloads:
   # How long new pods may take to become ready before the deploy fails and
   # the previous release keeps serving.
   rolloutTimeout: 5m
+  # How long a pre-deploy command (ployd.toml [deploy] pre) may run when
+  # ployd.toml sets no deploy.pre_timeout; past it the deploy fails and the
+  # previous release keeps serving.
+  preDeployTimeout: 10m
   networkPolicies:
     # Default-deny NetworkPolicies in every team namespace. App pods then
     # reach DNS, their team's pods and the internet only.
@@ -292,6 +302,12 @@ edge:
   clusterCIDRs: []
   # Host names proxy rewrites may reach despite the range checks.
   egressAllowHosts: []
+  # Geo headers (WP-16): a MaxMind-format country database (GeoLite2
+  # Country or DB-IP Lite Country, .mmdb, a few MB), as binaryData `key` of
+  # a ConfigMap you create in this namespace. Unset: no geo headers.
+  geoip:
+    configMap: ""
+    key: country.mmdb
   resources:
     requests:
       cpu: 100m
@@ -319,7 +335,8 @@ edge:
 # storage-class (a default StorageClass), builder-pool (nodes tainted for
 # builds with local NVMe: warns only), gateway-api (CRDs and version),
 # dns01 (the Cloudflare token, when gateway.acme.enabled), object-store
-# (HEAD on the bucket), postgres (external databases only). The report is
+# (HEAD on the bucket), postgres (external databases only), backup-plugin
+# (with backup.enabled: CloudNativePG's barman-cloud plugin). The report is
 # the Job's log and the ConfigMap ployd-preflight in this namespace.
 preflight:
   enabled: true
@@ -442,6 +459,9 @@ github:
 # spec.backup; with postgres.mode cnpg the chart renders a barman-cloud
 # ObjectStore, WAL archiving on the Cluster and a ScheduledBackup. With an
 # external Postgres, use that database's own backups (docs/RESTORE.md).
+# Off here (the dev database cannot be backed up); ON in values-small.yaml
+# and values-standard.yaml, which need the barman-cloud plugin
+# (hack/install-prereqs.sh installs it; the preflight checks for it).
 backup:
   enabled: false
   # Six fields, seconds first (CloudNativePG): 03:00 every day.
@@ -463,6 +483,10 @@ backup:
     existingSecret: ""
     # gzip, bzip2 or snappy.
     compression: gzip
+  # The plugin's sidecar in every Postgres instance pod (WAL archiving,
+  # base backups); ObjectStore spec.instanceSidecarConfiguration.
+  sidecar:
+    resources: {}
 
 # WP-32: install into a new cluster from a backup (docs/RESTORE.md). The
 # CNPG Cluster bootstraps by recovery from the archive restore.serverName
