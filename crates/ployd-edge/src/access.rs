@@ -16,7 +16,7 @@
 //! ```
 //!
 //! A token is valid for one hostname until `exp`, signed by a key whose
-//! `not_after` has not passed. `t`, when present, must equal the route's
+//! `not_after` has not passed. `t` must equal the route's
 //! `Protection.team_id`. The same token serves as the access cookie (after a
 //! sign-in) and as a share link: both arrive at `/__ployd/auth?token=..`,
 //! which sets the `__ployd_access` cookie for the hostname and redirects to
@@ -80,10 +80,8 @@ pub fn verify(
     if p.exp <= now {
         return Err("expired");
     }
-    if let Some(t) = p.t
-        && !team.is_empty()
-        && t != team
-    {
+    // A token without a team claim does not pass a route that names a team.
+    if !team.is_empty() && p.t.as_deref() != Some(team) {
         return Err("wrong team");
     }
     Ok(p.exp)
@@ -153,6 +151,11 @@ mod tests {
         let good = sign(&sk, "k1", "p.example", Some("team_a"), 2_000);
         assert_eq!(verify(&good, &keys, "p.example", "team_a", now), Ok(2_000));
         assert_eq!(verify(&good, &keys, "p.example", "", now), Ok(2_000));
+        let no_team = sign(&sk, "k1", "p.example", None, 2_000);
+        assert_eq!(
+            verify(&no_team, &keys, "p.example", "team_a", now),
+            Err("wrong team")
+        );
         assert_eq!(
             verify(&good, &keys, "q.example", "team_a", now),
             Err("wrong hostname")

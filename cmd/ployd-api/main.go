@@ -122,7 +122,9 @@ func run(addr string) error {
 			"login", cfg.BootstrapLogin)
 	}
 
-	srv := &http.Server{Addr: addr, Handler: handler(api.Handler(), store.Pool.Ping), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Addr: addr, Handler: handler(api.Handler(), store.Pool.Ping), ReadHeaderTimeout: 5 * time.Second,
+		// Reads only: net/http clears the read deadline once a handler runs, so SSE streams are not cut; no WriteTimeout.
+		ReadTimeout: time.Minute, IdleTimeout: 2 * time.Minute}
 	errc := make(chan error, 4)
 	go func() {
 		log.Info("ployd-api listening", "addr", addr, "version", version.String())

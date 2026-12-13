@@ -41,7 +41,8 @@ spec:
   # WP-32: the backup settings (values "backup"), for the API and the
   # admin area; postgres-cnpg.yaml renders the CNPG objects from the same.
   backup:
-    enabled: {{ .Values.backup.enabled }}
+    # An external Postgres is backed up by its own tooling.
+    enabled: {{ and .Values.backup.enabled (ne (include "ployd.postgres.mode" .) "external") }}
     schedule: {{ .Values.backup.schedule | quote }}
     retention: {{ .Values.backup.retention | quote }}
     objectStore:

@@ -55,6 +55,24 @@ func checkSlug(slug string) error {
 	return nil
 }
 
+// checkRoot refuses a rootDirectory outside the repository.
+func checkRoot(root string) error {
+	if strings.HasPrefix(root, "/") || slices.Contains(strings.Split(root, "/"), "..") {
+		return errBadRequest("rootDirectory must be a relative path inside the repository")
+	}
+	return nil
+}
+
+// Memory bounds: the OpenAPI minimums, and a ceiling that keeps the value
+// in the integer column (and a sane resource request).
+const (
+	minRuntimeMiB, minBuildMiB, maxMemoryMiB = 128, 1024, 1 << 20
+)
+
+func errBadMemory(field string, lo int) error {
+	return errBadRequest(field + " must be between " + strconv.Itoa(lo) + " and " + strconv.Itoa(maxMemoryMiB))
+}
+
 func errRepoNotReadable(msg string) error {
 	return &apiError{http.StatusForbidden, "repo_not_readable", msg}
 }
@@ -102,22 +120,68 @@ func (s *Server) writeProject(w http.ResponseWriter, r *http.Request, status int
 	writeJSON(w, status, out)
 }
 
-// ListGithubInstallations implements GET /github/installations.
+// canReadRepo reports whether the caller's GitHub account has at least
+// read permission on the repository (the check createProject makes).
+func (s *Server) canReadRepo(ctx context.Context, login string, installation int64, gr GitHubRepo) (bool, error) {
+	perm, err := s.gh.Permission(ctx, installation, gr.Owner, gr.Name, login)
+	if err != nil {
+		return false, err
+	}
+	switch perm {
+	case "admin", "maintain", "write", "triage", "read":
+		return true, nil
+	}
+	return false, nil
+}
+
+// maxInstallationProbes bounds the repository permission checks made to
+// decide whether an installation is shown to the caller.
+const maxInstallationProbes = 25
+
+// ListGithubInstallations implements GET /github/installations: only the
+// installations in which the caller's GitHub account can read a repository
+// (or that are the account's own).
 func (s *Server) ListGithubInstallations(w http.ResponseWriter, r *http.Request) {
-	ins, err := s.gh.ListInstallations(r.Context())
+	ctx := r.Context()
+	c, _ := CallerFrom(ctx)
+	login := deref(c.User.GithubLogin)
+	ins, err := s.gh.ListInstallations(ctx)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	out := make([]apiv1.GithubInstallation, len(ins))
-	for i, in := range ins {
+	out := []apiv1.GithubInstallation{}
+	for _, in := range ins {
+		visible := login != "" && strings.EqualFold(in.Account, login)
+		if !visible && login != "" {
+			repos, err := s.gh.ListRepos(ctx, in.ID)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			for i, gr := range repos {
+				if i >= maxInstallationProbes {
+					break
+				}
+				if visible, err = s.canReadRepo(ctx, login, in.ID, gr); err != nil {
+					s.fail(w, r, err)
+					return
+				}
+				if visible {
+					break
+				}
+			}
+		}
+		if !visible {
+			continue
+		}
 		t := apiv1.GithubInstallationAccountType(in.AccountType)
 		if t != "Organization" {
 			t = "User"
 		}
-		out[i] = apiv1.GithubInstallation{Id: in.ID, Account: in.Account, AccountType: t}
+		out = append(out, apiv1.GithubInstallation{Id: in.ID, Account: in.Account, AccountType: t})
 	}
-	_, installURL, err := s.gh.App(r.Context())
+	_, installURL, err := s.gh.App(ctx)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -129,10 +193,14 @@ func (s *Server) ListGithubInstallations(w http.ResponseWriter, r *http.Request)
 }
 
 // ListGithubRepositories implements GET
-// /github/installations/{installation}/repositories. The cursor is an
-// offset into the installation's repositories, by name.
+// /github/installations/{installation}/repositories: the repositories the
+// caller's GitHub account can read. The cursor is an offset into the
+// installation's matching repositories, by name.
 func (s *Server) ListGithubRepositories(w http.ResponseWriter, r *http.Request, installation int64, params apiv1.ListGithubRepositoriesParams) {
-	repos, err := s.gh.ListRepos(r.Context(), installation)
+	ctx := r.Context()
+	c, _ := CallerFrom(ctx)
+	login := deref(c.User.GithubLogin)
+	repos, err := s.gh.ListRepos(ctx, installation)
 	if errors.Is(err, ErrRepoNotFound) {
 		s.fail(w, r, errNotFound("no such installation"))
 		return
@@ -142,30 +210,43 @@ func (s *Server) ListGithubRepositories(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	q := strings.ToLower(deref(params.Q))
-	var matched []apiv1.GithubRepository
+	var matched []GitHubRepo
 	for _, gr := range repos {
-		if q != "" && !strings.Contains(strings.ToLower(gr.Name), q) {
-			continue
+		if q == "" || strings.Contains(strings.ToLower(gr.Name), q) {
+			matched = append(matched, gr)
 		}
-		matched = append(matched, apiv1.GithubRepository{Id: gr.ID, Owner: gr.Owner, Name: gr.Name,
-			DefaultBranch: gr.DefaultBranch, Private: gr.Private})
 	}
-	slices.SortFunc(matched, func(a, b apiv1.GithubRepository) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(matched, func(a, b GitHubRepo) int { return strings.Compare(a.Name, b.Name) })
 	start, _ := strconv.Atoi(deref(params.Cursor))
 	limit := page(nil, params.Limit).Limit
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
 	start = min(max(start, 0), len(matched))
-	end := min(start+limit, len(matched))
+	items := []apiv1.GithubRepository{}
 	var next *string
-	if end < len(matched) {
-		next = new(strconv.Itoa(end))
+	if login != "" {
+		for i := start; i < len(matched); i++ {
+			if len(items) == limit {
+				next = new(strconv.Itoa(i))
+				break
+			}
+			gr := matched[i]
+			ok, err := s.canReadRepo(ctx, login, installation, gr)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if ok {
+				items = append(items, apiv1.GithubRepository{Id: gr.ID, Owner: gr.Owner, Name: gr.Name,
+					DefaultBranch: gr.DefaultBranch, Private: gr.Private})
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Items      []apiv1.GithubRepository `json:"items"`
 		NextCursor *string                  `json:"nextCursor,omitempty"`
-	}{nonNil(matched[start:end]), next})
+	}{items, next})
 }
 
 // ListProjects implements GET /teams/{team}/projects.
@@ -223,8 +304,8 @@ func (s *Server) CreateProject(w http.ResponseWriter, r *http.Request, _ apiv1.T
 	if root == "" {
 		root = "."
 	}
-	if strings.HasPrefix(root, "/") || slices.Contains(strings.Split(root, "/"), "..") {
-		s.fail(w, r, errBadRequest("rootDirectory must be a relative path inside the repository"))
+	if err := checkRoot(root); err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	info, err := s.cfg.Install.Get(ctx)
@@ -310,10 +391,22 @@ func (s *Server) UpdateProject(w http.ResponseWriter, r *http.Request, _ apiv1.P
 			s.fail(w, r, errBadRequest("productionBranch cannot be empty"))
 			return
 		}
+		if p.PreviewMode == "branch" && p.PreviewBranch != nil && *p.PreviewBranch == *in.ProductionBranch {
+			s.fail(w, r, errBadRequest("the production branch cannot be the preview branch"))
+			return
+		}
 		p.ProductionBranch = *in.ProductionBranch
 	}
 	if in.RootDirectory != nil {
-		p.RootDirectory = *in.RootDirectory
+		root := *in.RootDirectory
+		if root == "" {
+			root = "."
+		}
+		if err := checkRoot(root); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		p.RootDirectory = root
 	}
 	if in.Preview != nil {
 		p.PreviewMode, p.PreviewBranch = string(in.Preview.Mode), in.Preview.Branch
@@ -340,9 +433,17 @@ func (s *Server) UpdateProject(w http.ResponseWriter, r *http.Request, _ apiv1.P
 		}
 	}
 	if in.RuntimeMemoryMiB != nil {
+		if *in.RuntimeMemoryMiB < minRuntimeMiB || *in.RuntimeMemoryMiB > maxMemoryMiB {
+			s.fail(w, r, errBadMemory("runtimeMemoryMiB", minRuntimeMiB))
+			return
+		}
 		p.RuntimeMemoryMiB = *in.RuntimeMemoryMiB
 	}
 	if in.BuildMemoryMiB != nil {
+		if *in.BuildMemoryMiB < minBuildMiB || *in.BuildMemoryMiB > maxMemoryMiB {
+			s.fail(w, r, errBadMemory("buildMemoryMiB", minBuildMiB))
+			return
+		}
 		p.BuildMemoryMiB = *in.BuildMemoryMiB
 	}
 	err := s.store.WithTx(ctx, func(rp *db.Repos) error {

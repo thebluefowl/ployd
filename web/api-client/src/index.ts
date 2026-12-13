@@ -12,5 +12,16 @@ export type Schemas = components["schemas"];
  * go to /api/v1 on the same origin with the session cookie.
  */
 export function createClient(options: ClientOptions = {}) {
-  return createFetchClient<paths>({ baseUrl: "/api/v1", credentials: "same-origin", ...options });
+  const client = createFetchClient<paths>({ baseUrl: "/api/v1", credentials: "same-origin", ...options });
+  // The API's CSRF check wants Content-Type: application/json on every unsafe
+  // request; openapi-fetch leaves it off when there is no body (logout, cancel, ...).
+  client.use({
+    onRequest({ request }) {
+      if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && !request.headers.has("Content-Type")) {
+        request.headers.set("Content-Type", "application/json");
+      }
+      return request;
+    },
+  });
+  return client;
 }

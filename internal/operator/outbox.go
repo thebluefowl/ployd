@@ -35,6 +35,25 @@ type Outbox struct {
 	Resync time.Duration
 	// Batch is how many rows one transaction claims (default 50).
 	Batch int
+
+	// failing remembers rows whose projection failed, so a poison row backs
+	// off instead of being retried on every pass. Only Drain (one goroutine)
+	// touches it.
+	failing map[int64]outboxFailure
+}
+
+// outboxFailure is a failing row's attempts and when it may run again.
+type outboxFailure struct {
+	attempts int
+	next     time.Time
+}
+
+// maxOutboxClaim bounds how far Drain widens a claim to get past failing rows.
+const maxOutboxClaim = 1000
+
+// outboxBackoff is the wait after attempts failures: 5 s doubling to 5 min.
+func outboxBackoff(attempts int) time.Duration {
+	return min(5*time.Second<<min(attempts, 6), 5*time.Minute)
 }
 
 // NeedLeaderElection implements manager.LeaderElectionRunnable.
@@ -120,15 +139,24 @@ func listenOnce(ctx context.Context, pool *pgxpool.Pool, poke func()) error {
 	}
 }
 
-// Drain processes outbox rows until none is left (or only failing ones).
+// Drain processes outbox rows until none is left (or only failing ones). A
+// claim is the oldest rows first, so when a whole claim fails or waits in
+// backoff the next one is wider: later rows are not starved by poison rows.
 func (o *Outbox) Drain(ctx context.Context) error {
+	limit := o.batchSize()
 	for {
-		claimed, done, err := o.batch(ctx)
+		claimed, done, err := o.batch(ctx, limit)
 		if err != nil {
 			return err
 		}
-		if claimed < o.batchSize() || done == 0 {
+		if claimed < limit {
 			return nil
+		}
+		if done == 0 {
+			if limit >= maxOutboxClaim {
+				return nil
+			}
+			limit = min(limit*2, maxOutboxClaim)
 		}
 	}
 }
@@ -144,16 +172,23 @@ func (o *Outbox) batchSize() int {
 // ones that worked (and unknown kinds, which are dropped) processed. A row
 // whose projection failed stays for the next pass. Projection is
 // idempotent, so applying the same row twice is harmless.
-func (o *Outbox) batch(ctx context.Context) (claimed, done int, err error) {
+func (o *Outbox) batch(ctx context.Context, limit int) (claimed, done int, err error) {
 	err = o.Store.DB.WithTx(ctx, func(r *db.Repos) error {
-		entries, err := r.Outbox.Claim(ctx, o.batchSize())
+		entries, err := r.Outbox.Claim(ctx, limit)
 		if err != nil {
 			return err
 		}
 		claimed = len(entries)
 		var ok []int64
 		applied := map[[2]string]error{}
+		if o.failing == nil {
+			o.failing = map[int64]outboxFailure{}
+		}
+		now := time.Now()
 		for _, e := range entries {
+			if f, ok := o.failing[e.ID]; ok && now.Before(f.next) {
+				continue // backing off
+			}
 			key := [2]string{e.Kind, e.ObjectID}
 			err, seen := applied[key]
 			if !seen {
@@ -170,6 +205,10 @@ func (o *Outbox) batch(ctx context.Context) (claimed, done int, err error) {
 				ok = append(ok, e.ID)
 			default:
 				outboxAppliedTotal.WithLabelValues(e.Kind, "error").Inc()
+				f := o.failing[e.ID]
+				f.attempts++
+				f.next = now.Add(outboxBackoff(f.attempts))
+				o.failing[e.ID] = f
 				o.Log.Error(err, "outbox apply", "id", e.ID, "kind", e.Kind, "object", e.ObjectID)
 			}
 		}
@@ -177,7 +216,13 @@ func (o *Outbox) batch(ctx context.Context) (claimed, done int, err error) {
 		if len(ok) == 0 {
 			return nil
 		}
-		return r.Outbox.MarkProcessed(ctx, ok...)
+		if err := r.Outbox.MarkProcessed(ctx, ok...); err != nil {
+			return err
+		}
+		for _, id := range ok {
+			delete(o.failing, id)
+		}
+		return nil
 	})
 	return claimed, done, err
 }

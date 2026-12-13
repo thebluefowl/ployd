@@ -121,7 +121,8 @@ func gatewayObject(gc GatewayConfig, doms []string) *unstructured.Unstructured {
 	}
 	listeners = append(listeners, map[string]any{
 		"name": ListenerDomainsHTTP, "protocol": "HTTP", "port": int64(80),
-		"allowedRoutes": map[string]any{"namespaces": map[string]any{"from": "Selector", "selector": teamSelector()}},
+		"allowedRoutes": map[string]any{"namespaces": map[string]any{"from": "Selector", "selector": map[string]any{
+			"matchExpressions": []any{map[string]any{"key": v1alpha1.LabelHTTPRoutes, "operator": "Exists"}}}}},
 	})
 	return obj(GatewayGVK, gc.Namespace, GatewayName, labels("", "", "", ""), map[string]any{
 		"gatewayClassName": gc.ClassName, "listeners": listeners,

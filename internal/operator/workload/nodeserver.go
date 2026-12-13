@@ -128,10 +128,11 @@ func (d NodeServer) Render(in Input) ([]client.Object, error) {
 	return d.withStatic(in, ns, objs), nil
 }
 
-// viaEdge: the environment's route goes through ployd-edge (a preview,
-// when an edge Service is configured).
+// viaEdge: the environment's route goes through ployd-edge (a preview, or a
+// protected environment, when an edge Service is configured): only the edge
+// enforces protection.
 func (d NodeServer) viaEdge(in Input) bool {
-	return d.EdgeService != "" && in.Environment.Spec.Kind == v1alpha1.EnvironmentPreview
+	return d.EdgeService != "" && (in.Environment.Spec.Kind == v1alpha1.EnvironmentPreview || in.Environment.Spec.Protected)
 }
 
 func (d NodeServer) deployment(in Input, ns *v1alpha1.NodeServerWorkload, port int32, hpa bool) *appsv1.Deployment {

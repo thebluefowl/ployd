@@ -6,6 +6,7 @@
 //! release, a blob key its BLAKE3 hash), so nothing cached here ever goes
 //! stale; the caches only need bounding.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -41,6 +42,8 @@ pub struct Content {
     store: Arc<dyn ObjectStore>,
     manifests: Mutex<Lru<String, Arc<Manifest>>>,
     blobs: Mutex<Lru<String, Bytes>>,
+    /// One fetch per key at a time; the others wait and then hit the cache.
+    gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// `<state>/blobs` and `<state>/manifests`, when a state dir is set.
     disk: Option<PathBuf>,
     metrics: Arc<Metrics>,
@@ -81,6 +84,7 @@ impl Content {
             store,
             manifests: Mutex::new(Lru::new(1024)),
             blobs: Mutex::new(Lru::new(memory_bytes)),
+            gates: Mutex::new(HashMap::new()),
             disk,
             metrics,
         }
@@ -96,6 +100,22 @@ impl Content {
         }
         if !valid_key(key) {
             return Err(FetchError::Invalid(format!("manifest key {key:?}")));
+        }
+        let gate = self.gate(key);
+        let _held = gate.lock().await;
+        let res = self.load_manifest(key).await;
+        self.gates.lock().unwrap().remove(key);
+        res
+    }
+
+    fn gate(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut g = self.gates.lock().unwrap();
+        Arc::clone(g.entry(key.to_owned()).or_default())
+    }
+
+    async fn load_manifest(&self, key: &str) -> Result<Arc<Manifest>, FetchError> {
+        if let Some(m) = self.manifests.lock().unwrap().get(key) {
+            return Ok(m);
         }
         let disk = self
             .disk
@@ -137,6 +157,18 @@ impl Content {
         }
         if !valid_hash(hash) {
             return Err(FetchError::Invalid(format!("blob hash {hash:?}")));
+        }
+        let gate = self.gate(hash);
+        let _held = gate.lock().await;
+        let res = self.load_blob(hash).await;
+        self.gates.lock().unwrap().remove(hash);
+        res
+    }
+
+    async fn load_blob(&self, hash: &str) -> Result<Bytes, FetchError> {
+        if let Some(b) = self.blobs.lock().unwrap().get(hash) {
+            self.metrics.cache_memory.fetch_add(1, Ordering::Relaxed);
+            return Ok(b);
         }
         let disk = self.disk.as_ref().map(|d| d.join("blobs").join(hash));
         if let Some(p) = &disk

@@ -149,15 +149,10 @@ pub async fn run(store: Arc<dyn ObjectStore>, opts: GcOptions) -> Result<GcRepor
     res
 }
 
-async fn sweep(store: &dyn ObjectStore, opts: &GcOptions) -> Result<GcReport> {
-    let grace = opts.grace.as_secs() as i64;
-    let mut report = GcReport {
-        dry_run: opts.dry_run,
-        ..Default::default()
-    };
-
-    // Mark.
+/// Every blob hash named by any manifest, and how many manifests there are.
+async fn mark(store: &dyn ObjectStore) -> Result<(HashSet<String>, usize)> {
     let mut marked: HashSet<String> = HashSet::new();
+    let mut count = 0;
     let manifests: Vec<_> = store
         .list(Some(&ObjPath::from("manifests")))
         .try_collect()
@@ -177,8 +172,20 @@ async fn sweep(store: &dyn ObjectStore, opts: &GcOptions) -> Result<GcReport> {
         let m = Manifest::parse(&bytes)
             .map_err(|e| anyhow::anyhow!("{key} is not a readable manifest ({e}); not sweeping"))?;
         marked.extend(m.hashes().map(str::to_owned));
-        report.manifests += 1;
+        count += 1;
     }
+    Ok((marked, count))
+}
+
+async fn sweep(store: &dyn ObjectStore, opts: &GcOptions) -> Result<GcReport> {
+    let grace = opts.grace.as_secs() as i64;
+    let mut report = GcReport {
+        dry_run: opts.dry_run,
+        ..Default::default()
+    };
+
+    let (marked, manifests) = mark(store).await?;
+    report.manifests = manifests;
     report.marked = marked.len();
 
     // Sweep.
@@ -194,6 +201,7 @@ async fn sweep(store: &dyn ObjectStore, opts: &GcOptions) -> Result<GcReport> {
         .await
         .context("listing blobs/")?;
     let mut seen = HashSet::new();
+    let mut doomed = Vec::new();
     for meta in blobs {
         let Some(hash) = meta.location.filename().map(str::to_owned) else {
             continue;
@@ -210,16 +218,7 @@ async fn sweep(store: &dyn ObjectStore, opts: &GcOptions) -> Result<GcReport> {
         let young = meta.last_modified.timestamp() > opts.now - grace;
         match state.candidates.get(&hash) {
             Some(first) if opts.now - first >= grace && !young => {
-                if !opts.dry_run {
-                    store.delete(&meta.location).await?;
-                    let enc = ObjPath::from(format!("encodings/{hash}.json"));
-                    match store.delete(&enc).await {
-                        Ok(()) | Err(object_store::Error::NotFound { .. }) => {}
-                        Err(e) => return Err(e.into()),
-                    }
-                    state.candidates.remove(&hash);
-                }
-                report.deleted.push(hash);
+                doomed.push((hash, meta.location));
             }
             Some(_) => {}
             None => {
@@ -227,6 +226,24 @@ async fn sweep(store: &dyn ObjectStore, opts: &GcOptions) -> Result<GcReport> {
                 report.new_candidates += 1;
             }
         }
+    }
+    // A manifest may have landed since the mark: ployd-sync skips a blob
+    // that exists. Mark again right before deleting and spare what it names.
+    if !opts.dry_run && !doomed.is_empty() {
+        let (again, _) = mark(store).await?;
+        doomed.retain(|(h, _)| !again.contains(h));
+    }
+    for (hash, location) in doomed {
+        if !opts.dry_run {
+            store.delete(&location).await?;
+            let enc = ObjPath::from(format!("encodings/{hash}.json"));
+            match store.delete(&enc).await {
+                Ok(()) | Err(object_store::Error::NotFound { .. }) => {}
+                Err(e) => return Err(e.into()),
+            }
+            state.candidates.remove(&hash);
+        }
+        report.deleted.push(hash);
     }
     state.candidates.retain(|h, _| seen.contains(h));
     if !opts.dry_run {

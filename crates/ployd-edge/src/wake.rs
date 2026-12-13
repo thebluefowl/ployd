@@ -41,6 +41,9 @@ const PROBE_TIMEOUT: Duration = Duration::from_millis(500);
 /// long even while the route map still says it sleeps (the RUNNING update
 /// may trail the probe by a second or two): no second Wake for them.
 const AWAKE_GRACE: Duration = Duration::from_secs(30);
+/// After a wake FAILED, requests get the same answer for this long instead
+/// of each starting a new Wake.
+const FAIL_MEMORY: Duration = Duration::from_secs(5);
 
 /// How a flight ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,6 +76,7 @@ struct Flight {
 struct Inner {
     flights: Mutex<HashMap<String, Flight>>,
     awake: Mutex<HashMap<String, Instant>>,
+    failed: Mutex<HashMap<String, (Instant, String)>>,
     tx: Mutex<Option<mpsc::Sender<pb::SessionRequest>>>,
     held: AtomicUsize,
     limit: AtomicUsize,
@@ -104,6 +108,7 @@ impl Waker {
             inner: Arc::new(Inner {
                 flights: Mutex::new(HashMap::new()),
                 awake: Mutex::new(HashMap::new()),
+                failed: Mutex::new(HashMap::new()),
                 tx: Mutex::new(None),
                 held: AtomicUsize::new(0),
                 limit: AtomicUsize::new(limit),
@@ -169,6 +174,18 @@ impl Waker {
             return watch::channel(Some(Outcome::Ready)).1;
         }
         let i = &self.inner;
+        {
+            let mut failed = i.failed.lock().unwrap();
+            match failed.get(&target.environment_id) {
+                Some((t, msg)) if t.elapsed() < FAIL_MEMORY => {
+                    return watch::channel(Some(Outcome::Failed(msg.clone()))).1;
+                }
+                Some(_) => {
+                    failed.remove(&target.environment_id);
+                }
+                None => {}
+            }
+        }
         let (request_id, rx) = {
             let mut flights = i.flights.lock().unwrap();
             if let Some(f) = flights.get(&target.environment_id)
@@ -279,6 +296,13 @@ impl Waker {
                 .lock()
                 .unwrap()
                 .insert(env.to_owned(), Instant::now());
+        }
+        if let Outcome::Failed(msg) = &outcome {
+            self.inner
+                .failed
+                .lock()
+                .unwrap()
+                .insert(env.to_owned(), (Instant::now(), msg.clone()));
         }
         f.done.send_replace(Some(outcome));
     }
@@ -500,6 +524,24 @@ mod tests {
         let (tx, mut up) = mpsc::channel(4);
         w.connected(tx);
         assert_eq!(wake_of(&mut up).await.environment_id, "env_p");
+    }
+
+    #[tokio::test]
+    async fn a_failed_wake_is_remembered_briefly() {
+        let (w, routes, t, mut up) = setup();
+        let mut a = w.join(&routes, &t, Duration::from_secs(5));
+        let wake = wake_of(&mut up).await;
+        w.result(&pb::WakeResult {
+            request_id: wake.request_id,
+            environment_id: "env_p".into(),
+            outcome: pb::WakeOutcome::Failed as i32,
+            message: "gone".into(),
+            ..Default::default()
+        });
+        assert_eq!(outcome(&mut a).await, Some(Outcome::Failed("gone".into())));
+        let mut b = w.join(&routes, &t, Duration::from_secs(5));
+        assert_eq!(outcome(&mut b).await, Some(Outcome::Failed("gone".into())));
+        assert!(up.try_recv().is_err(), "a second Wake");
     }
 
     #[test]

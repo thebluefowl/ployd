@@ -202,3 +202,17 @@ func TestGitHubTokenAndFetch(t *testing.T) {
 		t.Fatalf("URL = %s", g.URL(r, strings.Repeat("a", 40)))
 	}
 }
+
+// The Snapshot keeps planning files in memory: a repo of many large ones
+// is refused rather than held.
+func TestReadSnapshotCapsKeptContent(t *testing.T) {
+	files := map[string]string{}
+	big := strings.Repeat("x", source.MaxKeptFile)
+	for i := range source.MaxKeptTotal/source.MaxKeptFile + 2 {
+		files[filepath.Join("p", string(rune('a'+i)), "package.json")] = big
+	}
+	_, err := source.ReadSnapshot(bytes.NewReader(buildtest.TarGz(t, files)))
+	if err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("err = %v", err)
+	}
+}

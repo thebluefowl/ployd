@@ -5,8 +5,9 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
-import type { EnvVar, Role, Schemas } from "../api.ts";
+import type { EnvVar, Project, Role, Schemas } from "../api.ts";
 import { RevealDialog } from "../components/RevealDialog.tsx";
+import { EditVar } from "./EnvVars.tsx";
 import { canToggle, RoleEditor } from "./Team.tsx";
 
 const wrap = (ui: ReactNode) => render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
@@ -57,5 +58,17 @@ describe("RevealDialog", () => {
     expect(btn.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Incident 42: database host" } });
     expect(btn.disabled).toBe(false);
+  });
+});
+
+describe("EditVar", () => {
+  const v = { id: "env_1", key: "DB_PASSWORD", kind: "runtime", scope: "production" } as EnvVar;
+  const project = { id: "prj_1", runtimePublicEnv: true } as Project;
+  it("will not make an existing secret Public without a new value", () => {
+    wrap(<EditVar project={project} v={v} onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.click(screen.getByLabelText(/Public/));
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/New value/), { target: { value: "x" } });
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

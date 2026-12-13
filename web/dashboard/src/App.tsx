@@ -5,7 +5,7 @@ import { createContext, useContext, useState } from "react";
 import { Link, Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 
 import { api, ApiError, call, type Me } from "./api.ts";
-import { Loading } from "./components/ui.tsx";
+import { ErrorNote, Loading } from "./components/ui.tsx";
 import { AdminRoutes } from "./pages/admin/Admin.tsx";
 import { BuildLog } from "./pages/BuildLog.tsx";
 import { Deployments } from "./pages/Deployments.tsx";
@@ -67,6 +67,7 @@ function Shell() {
   const me = useMe();
   const loc = useLocation();
   const qc = useQueryClient();
+  const [logoutError, setLogoutError] = useState<unknown>();
   const [picked, setPicked] = useState(() => localStorage.getItem(TEAM_KEY) ?? "");
   if (me.isPending) return <Loading />;
   if (me.error instanceof ApiError && me.error.status === 401) {
@@ -80,7 +81,13 @@ function Shell() {
     setPicked(id);
   };
   const logout = async () => {
-    await api.POST("/auth/logout");
+    setLogoutError(undefined);
+    try {
+      await call<unknown>(api.POST("/auth/logout"));
+    } catch (e) {
+      setLogoutError(e);
+      return;
+    }
     qc.clear();
     window.location.assign("/login");
   };
@@ -113,6 +120,7 @@ function Shell() {
             Sign out
           </button>
         </header>
+        <ErrorNote error={logoutError} />
         <main className="page">
           <Outlet />
         </main>

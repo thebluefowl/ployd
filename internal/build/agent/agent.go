@@ -29,7 +29,6 @@ import (
 	"github.com/thebluefowl/ployd/internal/build/image"
 	"github.com/thebluefowl/ployd/internal/build/logs"
 	"github.com/thebluefowl/ployd/internal/build/plan"
-	"github.com/thebluefowl/ployd/internal/build/source"
 )
 
 // Config is one build. FromEnv fills it the way the build pod passes it.
@@ -49,6 +48,12 @@ type Config struct {
 	S3Endpoint string
 	S3Bucket   string
 	S3Region   string
+	// CtlDir is the volume shared with the pod's helper container
+	// (RunHelper): when set, this process holds neither the source token nor
+	// the object storage keys and asks the helper to fetch and to upload.
+	CtlDir string
+	// HelperDir is the helper's private scratch directory.
+	HelperDir string
 	// SyncBin is ployd-sync (default "ployd-sync" on PATH).
 	SyncBin string
 	// Path is PATH for the build's commands (default: the agent's own).
@@ -103,6 +108,8 @@ func FromEnv() (Config, error) {
 		S3Bucket:   envOr("PLOYD_S3_BUCKET", "ployd"),
 		S3Region:   envOr("PLOYD_S3_REGION", "us-east-1"),
 		SyncBin:    envOr("PLOYD_SYNC_BIN", "ployd-sync"),
+		CtlDir:     os.Getenv("PLOYD_CTL_DIR"),
+		HelperDir:  os.Getenv("PLOYD_HELPER_DIR"),
 
 		ImageRef:         os.Getenv("PLOYD_IMAGE_REF"),
 		BuildKitAddr:     os.Getenv("PLOYD_BUILDKIT_ADDR"),
@@ -190,13 +197,12 @@ func Run(ctx context.Context, c Config) error {
 	if hc == nil {
 		hc = &http.Client{Timeout: 10 * time.Minute}
 	}
-	body, err := source.FetchURL(ctx, hc, c.SourceURL, token)
-	if err != nil {
-		return err
-	}
 	src := filepath.Join(c.Workspace, "src")
-	err = source.Extract(body, src)
-	_ = body.Close()
+	if c.CtlDir != "" {
+		err = AskHelper(ctx, c, w, "fetch")
+	} else {
+		err = fetchSource(ctx, c, hc, token, src)
+	}
 	if err != nil {
 		return err
 	}
@@ -240,7 +246,12 @@ func Run(ctx context.Context, c Config) error {
 	}
 
 	say("Uploading %s", filepath.Join(p.Root, p.Output))
-	if err := upload(ctx, c, w, outDir, p.Sync, s3Key, s3Secret); err != nil {
+	if c.CtlDir != "" {
+		err = AskHelper(ctx, c, w, "upload")
+	} else {
+		err = upload(ctx, c, w, outDir, p.Sync, s3Key, s3Secret)
+	}
+	if err != nil {
 		return err
 	}
 	say("Build finished in %s", time.Since(start).Round(100*time.Millisecond))
@@ -250,7 +261,8 @@ func Run(ctx context.Context, c Config) error {
 // upload runs ployd-sync over dir for the release: it writes the blobs
 // and manifests/<release>.json.
 func upload(ctx context.Context, c Config, w io.Writer, dir string, syncConfig map[string]any, s3Key, s3Secret string) error {
-	syncCfg := filepath.Join(c.Workspace, "sync-config.json")
+	scratch := defaultStr(c.HelperDir, c.Workspace)
+	syncCfg := filepath.Join(scratch, "sync-config.json")
 	cfg, err := json.Marshal(syncConfig)
 	if err != nil {
 		return err
@@ -266,7 +278,7 @@ func upload(ctx context.Context, c Config, w io.Writer, dir string, syncConfig m
 	sync := exec.CommandContext(ctx, defaultStr(c.SyncBin, "ployd-sync"), args...) //nolint:gosec // the image's ployd-sync
 	sync.Dir = c.Workspace
 	// Only ployd-sync gets the object storage keys, and not the build env.
-	sync.Env = []string{"PATH=" + pathOf(c), "HOME=" + filepath.Join(c.Workspace, "home"),
+	sync.Env = []string{"PATH=" + pathOf(c), "HOME=" + filepath.Join(scratch, "home"),
 		"AWS_ACCESS_KEY_ID=" + s3Key, "AWS_SECRET_ACCESS_KEY=" + s3Secret, "AWS_REGION=" + c.S3Region}
 	sync.Stdout, sync.Stderr = w, w
 	ownGroup(sync)

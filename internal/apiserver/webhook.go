@@ -160,7 +160,15 @@ func (s *Server) handlePush(ctx context.Context, delivery string, ev *gh.PushEve
 // install has no domain for previews.
 func (s *Server) previewBuild(ctx context.Context, rp *db.Repos, p db.Project, domain string, ref previews.Ref,
 	msg *string, trigger, by string) (string, error) {
+	// A savepoint, so a refused insert (hostname taken) does not abort the
+	// delivery's transaction and the other projects' builds still commit.
+	if _, err := rp.DB().Exec(ctx, `SAVEPOINT preview_ensure`); err != nil {
+		return "", err
+	}
 	if _, _, err := previews.Ensure(ctx, rp, p, domain, ref, s.now()); err != nil {
+		if _, rerr := rp.DB().Exec(ctx, `ROLLBACK TO SAVEPOINT preview_ensure`); rerr != nil {
+			return "", rerr
+		}
 		if errors.Is(err, previews.ErrNoDomain) {
 			s.log.Info("no preview: the install has no domain", "project", p.ID)
 			return "", nil
@@ -169,6 +177,9 @@ func (s *Server) previewBuild(ctx context.Context, rp *db.Repos, p db.Project, d
 			s.log.Warn("no preview: its hostname is taken", "project", p.ID, "branch", ref.Branch)
 			return "", nil
 		}
+		return "", err
+	}
+	if _, err := rp.DB().Exec(ctx, `RELEASE SAVEPOINT preview_ensure`); err != nil {
 		return "", err
 	}
 	status := "queued"

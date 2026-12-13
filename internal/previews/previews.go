@@ -117,6 +117,14 @@ func label(s string) string {
 	return strings.TrimRight(s[:maxLabel-7], "-") + "-" + hex.EncodeToString(sum[:])[:6]
 }
 
+// uniqueHostname is host (<label>.<domain>) with a short hash of the project
+// ID added to its label.
+func uniqueHostname(host, projectID string) string {
+	lbl, domain, _ := strings.Cut(host, ".")
+	sum := sha256.Sum256([]byte(projectID))
+	return label(lbl+"-"+hex.EncodeToString(sum[:])[:6]) + "." + domain
+}
+
 // SettingsFromDB reads the preview settings from install_settings (for
 // processes without the PloydConfig, such as ployd-build); defaults when
 // unset.

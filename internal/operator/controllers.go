@@ -163,6 +163,15 @@ func (r *PloydConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, setReady(ctx, r.Client, &cfg, &cfg.Status.Conditions, nil,
 			metav1.ConditionFalse, "NoMainDomain", "no main domain: projects need custom domains and previews are off")
 	}
+	// The redirect route lives in the control-plane namespace, which the
+	// hostname-less HTTP listener admits only with this label.
+	ns := &unstructured.Unstructured{}
+	ns.SetGroupVersionKind(schema.GroupVersionKind{Version: "v1", Kind: "Namespace"})
+	ns.SetName(r.Gateway.Namespace)
+	ns.SetLabels(map[string]string{v1alpha1.LabelHTTPRoutes: "true"})
+	if err := applyUnstructured(ctx, r.Client, ns); err != nil {
+		return ctrl.Result{}, err
+	}
 	t := true
 	owner := []metav1.OwnerReference{{APIVersion: v1alpha1.GroupVersion.String(), Kind: "PloydConfig",
 		Name: cfg.Name, UID: cfg.UID, Controller: &t, BlockOwnerDeletion: &t}}

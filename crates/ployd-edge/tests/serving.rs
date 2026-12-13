@@ -141,6 +141,7 @@ async fn hashed_assets_of_previous_releases_still_200() {
                 ),
                 (&asset, &body),
                 (&format!("/only-{i}.html"), "old page"),
+                (&format!("/gone-{i}.txt"), "deleted later"),
             ]),
             &BTreeMap::new(),
             json!({}),
@@ -192,6 +193,8 @@ async fn hashed_assets_of_previous_releases_still_200() {
     );
     // HTML of an old release is never served from it.
     assert_eq!(get(&edge, "app.test", "/only-3.html").await.status, 404);
+    // Nor are removed files that are not content-hashed.
+    assert_eq!(get(&edge, "app.test", "/gone-3.txt").await.status, 404);
 }
 
 /// An upstream that records what reached it.

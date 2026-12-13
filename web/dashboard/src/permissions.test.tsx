@@ -69,3 +69,8 @@ it("useCan reads the provider", () => {
   );
   expect(screen.getByText("no")).toBeTruthy();
 });
+
+it("gives a platform admin everything, even with a limited membership", () => {
+  const me = { platformAdmin: true, memberships: [{ team: { id: "t1" }, permissions: ["view"], projectIds: [] }] } as unknown as Me;
+  expect(permissionsFor(me, "t1")).toBeUndefined();
+});

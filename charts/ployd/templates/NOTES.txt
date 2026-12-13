@@ -24,3 +24,19 @@ Preflight (every check it ran, and why one warned or failed):
   kubectl -n {{ .Release.Namespace }} get configmap ployd-preflight -o jsonpath='{.data.report\.txt}'
   kubectl -n {{ .Release.Namespace }} logs job/{{ include "ployd.fullname" . }}-preflight
 {{- end }}
+{{- if and .Values.profile (not .Values.dev.allowInProfiles) }}
+{{- if and .Values.storage.endpoint (not .Values.storage.existingSecret) (not .Values.storage.accessKeyId) }}
+
+WARNING: no object storage credentials (storage.accessKeyId and secretAccessKey, or storage.existingSecret). Static keys are required: IAM roles (IRSA) are not supported.
+{{- end }}
+{{- if or (not .Values.github.appId) (and (not .Values.github.existingSecret) (not .Values.github.privateKey)) }}
+
+WARNING: the GitHub App is not configured (github.appId and github.privateKey, or github.existingSecret): a random key was generated and sign-in and builds from GitHub will not work.
+{{- end }}
+{{- if eq .Values.profile "standard" }}
+{{- if eq (.Values.registry.mode | default "dev") "dev" }}
+
+WARNING: the standard profile uses the bundled registry (registry.mode dev): one replica, plain HTTP, no authentication, and nodes need a containerd mirror entry for it. Set registry.mode external and registry.external.url for production.
+{{- end }}
+{{- end }}
+{{- end }}

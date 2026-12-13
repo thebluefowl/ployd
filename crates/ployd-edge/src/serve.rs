@@ -142,9 +142,6 @@ impl Edge {
                 "No app is deployed at this address.\n",
             );
         };
-        if !route.environment_id.is_empty() {
-            self.traffic.request(&route.environment_id);
-        }
         let raw_path = req.uri().path().to_owned();
         let Ok(path) = percent_decode_str(&raw_path).decode_utf8() else {
             return text(StatusCode::BAD_REQUEST, "Bad request\n");
@@ -157,9 +154,17 @@ impl Edge {
         if let Some(r) = self.check_access(&req, &host, &route, &table) {
             return r;
         }
+        // Only requests that passed the access check count as activity.
+        if !route.environment_id.is_empty() {
+            self.traffic.request(&route.environment_id);
+        }
         let mut resp = match &route.target {
             Some(pb::route::Target::Spa(_)) => self.spa(req, &route, &raw_path, &path).await,
-            Some(pb::route::Target::Server(t)) if is_preview(&route) => {
+            // A protected production app is routed here whole (the operator
+            // sends it through the edge), so proxy it like a preview.
+            Some(pb::route::Target::Server(t))
+                if is_preview(&route) || access::protected(&route) =>
+            {
                 self.server_preview(req, &route, t, &table, &raw_path, &path)
                     .await
             }
@@ -308,14 +313,14 @@ impl Edge {
             }
         };
         let ret = q.get("return").map_or("/", String::as_str);
-        let ret = if ret.starts_with('/') && !ret.starts_with("//") && !ret.contains('\\') {
-            ret
-        } else {
-            "/"
+        // A return that needed cleaning was an attempt to leave the host.
+        let ret = match local_location(ret) {
+            l if l == ret && ret.starts_with('/') => l,
+            _ => "/".to_owned(),
         };
         let mut r = empty(StatusCode::FOUND);
         let h = r.headers_mut();
-        if let Ok(v) = HeaderValue::from_str(ret) {
+        if let Ok(v) = HeaderValue::from_str(&ret) {
             h.insert(header::LOCATION, v);
         }
         let cookie = format!(
@@ -351,6 +356,9 @@ impl Edge {
                     && !dest.contains('?')
                 {
                     dest = format!("{dest}?{q}");
+                }
+                if dest.starts_with(['/', '\\']) {
+                    dest = local_location(&dest);
                 }
                 let status = StatusCode::from_u16(r.status)
                     .ok()
@@ -389,7 +397,10 @@ impl Edge {
                     return method_not_allowed();
                 }
                 return match lookup(&m, &decoded) {
-                    Some(f) => self.file(&req, &m, raw_path, f, StatusCode::OK).await,
+                    Some(f) => {
+                        self.file(&req, &m, raw_path, &decoded, f, StatusCode::OK)
+                            .await
+                    }
                     None => self.not_found(&req, &m, raw_path).await,
                 };
             }
@@ -399,17 +410,17 @@ impl Edge {
             return method_not_allowed();
         }
         if let Some(f) = lookup(&m, path) {
-            return self.file(&req, &m, raw_path, f, StatusCode::OK).await;
+            return self.file(&req, &m, raw_path, path, f, StatusCode::OK).await;
         }
         // Version skew: a hashed asset an open tab asks for may only be in
         // one of the previous manifests of this environment.
-        if has_extension(path) {
+        if is_hashed(path) {
             for k in keys.iter().skip(1) {
                 if let Ok(prev) = self.content.manifest(k).await
                     && let Some(f) = prev.files.get(path)
                     && !f.content_type.starts_with("text/html")
                 {
-                    return self.file(&req, &m, raw_path, f, StatusCode::OK).await;
+                    return self.file(&req, &m, raw_path, path, f, StatusCode::OK).await;
                 }
             }
         }
@@ -417,7 +428,7 @@ impl Edge {
             && !has_extension(path)
             && let Some(f) = m.files.get(fb)
         {
-            return self.file(&req, &m, raw_path, f, StatusCode::OK).await;
+            return self.file(&req, &m, raw_path, fb, f, StatusCode::OK).await;
         }
         self.not_found(&req, &m, raw_path).await
     }
@@ -447,7 +458,7 @@ impl Edge {
             Err(e) => return unavailable(&e),
         };
         match m.files.get(path) {
-            Some(f) => self.file(req, &m, raw_path, f, StatusCode::OK).await,
+            Some(f) => self.file(req, &m, raw_path, path, f, StatusCode::OK).await,
             None => text(StatusCode::NOT_FOUND, "Not found\n"),
         }
     }
@@ -564,7 +575,10 @@ impl Edge {
 
     async fn not_found(&self, req: &Request<Body>, m: &Manifest, raw_path: &str) -> Response<Body> {
         match m.files.get("/404.html") {
-            Some(f) => self.file(req, m, raw_path, f, StatusCode::NOT_FOUND).await,
+            Some(f) => {
+                self.file(req, m, raw_path, "/404.html", f, StatusCode::NOT_FOUND)
+                    .await
+            }
             None => text(StatusCode::NOT_FOUND, "Not found\n"),
         }
     }
@@ -574,6 +588,7 @@ impl Edge {
         req: &Request<Body>,
         m: &Manifest,
         raw_path: &str,
+        served: &str,
         f: &FileEntry,
         status: StatusCode,
     ) -> Response<Body> {
@@ -587,7 +602,7 @@ impl Edge {
         let mut h = HeaderMap::new();
         let default_cache = if is_html {
             NO_CACHE
-        } else if raw_path.starts_with("/assets/") {
+        } else if is_hashed(served) {
             IMMUTABLE
         } else {
             REVALIDATE
@@ -603,6 +618,9 @@ impl Edge {
         if negotiated {
             h.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
         }
+        if let Ok(v) = HeaderValue::from_str(&f.content_type) {
+            h.insert(header::CONTENT_TYPE, v);
+        }
         apply_rules(m, raw_path, &mut h);
 
         if status == StatusCode::OK && if_none_match(req.headers(), &etag) {
@@ -610,28 +628,34 @@ impl Edge {
             *r.headers_mut() = h;
             return r;
         }
-        if let Ok(v) = HeaderValue::from_str(&f.content_type) {
-            h.insert(header::CONTENT_TYPE, v);
-        }
         let mut hash = f.hash.as_str();
+        let mut size = f.size;
         if negotiated && let Some(enc) = pick_encoding(req.headers(), f) {
             hash = enc.hash.as_str();
+            size = enc.size;
             if let Ok(v) = HeaderValue::from_str(&enc.encoding) {
                 h.insert(header::CONTENT_ENCODING, v);
             }
         }
-        let mut bytes = match self.content.blob(hash).await {
-            Ok(b) => b,
-            Err(e) => return unavailable(&e),
-        };
-        if env.is_some() {
-            bytes = inject_env(&bytes);
-        }
-        h.insert(header::CONTENT_LENGTH, HeaderValue::from(bytes.len()));
-        let body = if req.method() == Method::HEAD {
+        // HEAD is answered from the manifest, except HTML whose length
+        // changes with the injected env.
+        let body = if req.method() == Method::HEAD && env.is_none() {
+            h.insert(header::CONTENT_LENGTH, HeaderValue::from(size));
             Bytes::new()
         } else {
-            bytes
+            let mut bytes = match self.content.blob(hash).await {
+                Ok(b) => b,
+                Err(e) => return unavailable(&e),
+            };
+            if env.is_some() {
+                bytes = inject_env(&bytes);
+            }
+            h.insert(header::CONTENT_LENGTH, HeaderValue::from(bytes.len()));
+            if req.method() == Method::HEAD {
+                Bytes::new()
+            } else {
+                bytes
+            }
         };
         let mut r = Response::new(full(body));
         *r.status_mut() = status;
@@ -778,6 +802,33 @@ fn privatize(h: &mut HeaderMap) {
     {
         h.insert(header::CACHE_CONTROL, v);
     }
+}
+
+/// A Location that stays on this host: control characters (browsers drop
+/// tabs and newlines) are removed and leading slashes and backslashes
+/// collapse to one, so it can never read as `//host`.
+fn local_location(s: &str) -> String {
+    let clean: String = s.chars().filter(|c| !c.is_control()).collect();
+    match clean.strip_prefix(['/', '\\']) {
+        Some(rest) => format!("/{}", rest.trim_start_matches(['/', '\\'])),
+        None => clean,
+    }
+}
+
+/// Whether `path` names a content-hashed (immutable) asset: under the
+/// build-asset directories, or with a hash-like segment in the file name
+/// (`app.3f9a1c7e.js`, `index-DiewCmv4.css`).
+fn is_hashed(path: &str) -> bool {
+    if path.starts_with("/assets/") || path.starts_with("/_next/static/") {
+        return true;
+    }
+    let name = path.rsplit('/').next().unwrap_or("");
+    name.split(['.', '-', '_']).any(|seg| {
+        seg.len() >= 8
+            && seg.bytes().all(|b| b.is_ascii_alphanumeric())
+            && seg.bytes().any(|b| b.is_ascii_digit())
+            && seg.bytes().any(|b| b.is_ascii_alphabetic())
+    })
 }
 
 fn has_extension(path: &str) -> bool {
@@ -962,6 +1013,29 @@ mod tests {
             format!("<header></header>{ENV_TAG}<script src=a.js>")
         );
         assert_eq!(inject_env(b"hi"), format!("{ENV_TAG}hi"));
+    }
+
+    #[test]
+    fn locations_stay_local() {
+        assert_eq!(local_location("/\t/evil.com"), "/evil.com");
+        assert_eq!(local_location("//evil.com"), "/evil.com");
+        assert_eq!(local_location("/\\evil.com"), "/evil.com");
+        assert_eq!(local_location("/a/b?x=//y"), "/a/b?x=//y");
+        assert_eq!(
+            local_location("https://ok.example/x"),
+            "https://ok.example/x"
+        );
+    }
+
+    #[test]
+    fn hashed_names() {
+        assert!(is_hashed("/assets/anything.js"));
+        assert!(is_hashed("/_next/static/chunks/a.js"));
+        assert!(is_hashed("/static/main.3f9a1c7e.js"));
+        assert!(is_hashed("/x/index-DiewCmv4.css"));
+        assert!(!is_hashed("/secret.pdf"));
+        assert!(!is_hashed("/config.json"));
+        assert!(!is_hashed("/robots.txt"));
     }
 
     #[test]

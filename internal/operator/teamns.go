@@ -90,6 +90,7 @@ func (s *Store) TeamIDs(ctx context.Context) ([]string, error) {
 func TeamObjects(team TeamRow, install *v1alpha1.TeamQuotaSpec, network *workload.NetworkRules) []client.Object {
 	q := teamquota.Effective(install, teamquota.FromMap(team.Quota))
 	nsLabels := labels(team.ID, "", "", "")
+	nsLabels[v1alpha1.LabelHTTPRoutes] = "true"
 	for k, v := range podSecurityLabels {
 		nsLabels[k] = v
 	}

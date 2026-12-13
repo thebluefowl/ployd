@@ -30,7 +30,9 @@ func TestSignV4MatchesAWSExample(t *testing.T) {
 func storeServer(t *testing.T, status int, seen *http.Request) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		*seen = *r.Clone(context.Background())
+		if seen.Method == "" { // the first request: the HEAD on the bucket
+			*seen = *r.Clone(context.Background())
+		}
 		w.WriteHeader(status)
 	}))
 	t.Cleanup(srv.Close)
@@ -98,5 +100,32 @@ func TestObjectStoreSeaweedFS(t *testing.T) {
 	res := (&ObjectStore{Endpoint: ep, Bucket: "ployd-preflight-missing", AccessKeyID: "any", SecretKey: "any", BucketCreatedByChart: true}).Run(context.Background())
 	if res.Status != Pass {
 		t.Fatal(res)
+	}
+}
+
+func TestObjectStoreWriteTest(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		put    int
+		want   Status
+		expect string
+	}{
+		{"writable", 200, Pass, "writable"},
+		{"read-only keys", 403, Fail, "cannot write"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPut {
+					w.WriteHeader(tc.put)
+					return
+				}
+				w.WriteHeader(200)
+			}))
+			defer srv.Close()
+			res := (&ObjectStore{Endpoint: srv.URL, Bucket: "ployd", AccessKeyID: "k", SecretKey: "s"}).Run(context.Background())
+			if res.Status != tc.want || !strings.Contains(res.Message, tc.expect) {
+				t.Fatalf("got %s %q", res.Status, res.Message)
+			}
+		})
 	}
 }

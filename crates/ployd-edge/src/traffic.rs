@@ -17,6 +17,8 @@ use ployd_proto::edge::v1 as pb;
 struct Counts {
     requests: u64,
     in_flight: Arc<AtomicU32>,
+    /// The last report was not all zero: one more says it went back to 0.
+    reported: bool,
 }
 
 /// Request and in-flight counts per environment.
@@ -64,8 +66,10 @@ impl Traffic {
     }
 
     /// The report since the last call: every environment with requests in
-    /// the window or requests still in flight, sorted by id. Request counts
-    /// start again from zero; idle environments are forgotten.
+    /// the window or requests still in flight, sorted by id, and once more
+    /// (all zero) when one has gone quiet, so the control plane sees it
+    /// return to 0. Request counts start again from zero; idle environments
+    /// are then forgotten.
     pub fn take(&self) -> Vec<pb::EnvironmentTraffic> {
         let mut m = self.envs.lock().unwrap();
         let mut out: Vec<pb::EnvironmentTraffic> = m
@@ -73,7 +77,10 @@ impl Traffic {
             .filter_map(|(id, c)| {
                 let requests = std::mem::take(&mut c.requests);
                 let open = c.in_flight.load(Ordering::Relaxed);
-                (requests > 0 || open > 0).then(|| pb::EnvironmentTraffic {
+                let active = requests > 0 || open > 0;
+                let report = active || c.reported;
+                c.reported = active;
+                report.then(|| pb::EnvironmentTraffic {
                     environment_id: id.clone(),
                     requests,
                     open_connections: open,
@@ -81,7 +88,7 @@ impl Traffic {
             })
             .collect();
         // Under the lock no guard can be made, so a zero stays zero.
-        m.retain(|_, c| c.in_flight.load(Ordering::Relaxed) > 0);
+        m.retain(|_, c| c.reported || c.in_flight.load(Ordering::Relaxed) > 0);
         out.sort_by(|a, b| a.environment_id.cmp(&b.environment_id));
         out
     }
@@ -103,13 +110,19 @@ mod tests {
         assert_eq!(r.len(), 2);
         assert_eq!((r[0].requests, r[0].open_connections), (2, 0));
         assert_eq!((r[1].requests, r[1].open_connections), (1, 2));
-        // Nothing new for env_a: gone. env_b still has two in flight.
+        // env_a goes quiet: one zero report, then gone. env_b still has two
+        // in flight.
         let r = t.take();
-        assert_eq!(r.len(), 1);
-        assert_eq!((r[0].requests, r[0].open_connections), (0, 2));
+        assert_eq!(r.len(), 2);
+        assert_eq!((r[0].requests, r[0].open_connections), (0, 0));
+        assert_eq!((r[1].requests, r[1].open_connections), (0, 2));
         drop(g1);
         assert_eq!(t.in_flight("env_b"), 1);
         drop(g2);
+        // env_b's return to 0 is reported once.
+        let r = t.take();
+        assert_eq!(r.len(), 1);
+        assert_eq!((r[0].requests, r[0].open_connections), (0, 0));
         assert!(t.take().is_empty());
     }
 }

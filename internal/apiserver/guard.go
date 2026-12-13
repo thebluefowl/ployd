@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -255,6 +257,41 @@ func (s *Server) guard(op opInfo, next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r.WithContext(context.WithValue(ctx, targetKey{}, t)))
 	}
+}
+
+// checkCSRF protects cookie-authenticated unsafe requests: a browser's
+// Origin must be the API's own (PublicURL, else the request host), or
+// Sec-Fetch-Site must say same-origin, and a body must be declared JSON
+// (so a cross-site text/plain form or no-cors fetch cannot reach a
+// handler). Bearer-token requests carry no ambient credential and are exempt;
+// requests with neither header are not from a browser.
+func (s *Server) checkCSRF(r *http.Request) error {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return nil
+	}
+	if r.Header.Get("Authorization") != "" {
+		return nil
+	}
+	if o := r.Header.Get("Origin"); o != "" {
+		own := r.Host
+		if s.cfg.PublicURL != "" {
+			if u, err := url.Parse(s.cfg.PublicURL); err == nil && u.Host != "" {
+				own = u.Host
+			}
+		}
+		if u, err := url.Parse(o); err != nil || !strings.EqualFold(u.Host, own) {
+			return errForbidden("cross-origin request refused")
+		}
+	} else if f := r.Header.Get("Sec-Fetch-Site"); f != "" && f != "same-origin" && f != "none" {
+		return errForbidden("cross-origin request refused")
+	}
+	if r.ContentLength != 0 {
+		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+			return &apiError{http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json"}
+		}
+	}
+	return nil
 }
 
 // resolve loads the operation's target and the environment kind an
