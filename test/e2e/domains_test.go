@@ -74,7 +74,7 @@ func TestCustomDomains(t *testing.T) {
 	// fake DNS server comes later, once the ownership tokens are known.
 	run(t, time.Minute, "kubectl", "-n", namespace, "set", "env", "deployment/"+release+"-api",
 		"PLOYD_DOMAINS_TARGET=gateway."+domainsZone)
-	run(t, 4*time.Minute, "kubectl", "-n", namespace, "rollout", "status", "deployment/"+release+"-api", "--timeout=3m")
+	waitAPIRolledOut(t)
 	api := &apiClient{
 		fw:    portForward(t, namespace, "svc/"+release+"-api", 80),
 		token: env("PLOYD_E2E_BOOTSTRAP_TOKEN", "ployd-dev-bootstrap-token-e2e"),
@@ -174,7 +174,7 @@ func TestCustomDomains(t *testing.T) {
 	startFakeDNS(t, tokens, "notxt."+domainsZone)
 	run(t, time.Minute, "kubectl", "-n", namespace, "set", "env", "deployment/"+release+"-api",
 		"PLOYD_DOMAINS_NAMESERVER="+fakeDNSName+"."+namespace+".svc.cluster.local:53", "PLOYD_DOMAINS_INTERVAL=5s")
-	run(t, 4*time.Minute, "kubectl", "-n", namespace, "rollout", "status", "deployment/"+release+"-api", "--timeout=3m")
+	waitAPIRolledOut(t)
 	api.fw.stop()
 	api.fw = portForward(t, namespace, "svc/"+release+"-api", 80)
 
@@ -383,4 +383,28 @@ spec:
 	// reach a running pod only after the kubelet's sync).
 	run(t, time.Minute, "kubectl", "-n", namespace, "rollout", "restart", "deployment/"+fakeDNSName)
 	run(t, 3*time.Minute, "kubectl", "-n", namespace, "rollout", "status", "deployment/"+fakeDNSName, "--timeout=2m")
+}
+
+// waitAPIRolledOut waits until ployd-api's rollout has finished and the
+// replaced pods are gone. "rollout status" returns as soon as the new pod is
+// ready, while the old one is still terminating: a port-forward opened then
+// can land on the old pod, and the Service, which the fake GitHub posts
+// webhooks to, may not list the new pod yet.
+func waitAPIRolledOut(t *testing.T) {
+	t.Helper()
+	run(t, 4*time.Minute, "kubectl", "-n", namespace, "rollout", "status", "deployment/"+release+"-api", "--timeout=3m")
+	waitFor(t, 2*time.Minute, "the replaced ployd-api pods to go", func() error {
+		out, err := runE(30*time.Second, "kubectl", "-n", namespace, "get", "pods",
+			"-l", "app.kubernetes.io/instance="+release+",app.kubernetes.io/component=api",
+			"-o", `jsonpath={range .items[*]}{.metadata.name}{" "}{.metadata.deletionTimestamp}{"\n"}{end}`)
+		if err != nil {
+			return fmt.Errorf("%v: %s", err, out)
+		}
+		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+			if name, deleting, _ := strings.Cut(line, " "); strings.TrimSpace(deleting) != "" {
+				return fmt.Errorf("%s is still terminating", name)
+			}
+		}
+		return nil
+	})
 }

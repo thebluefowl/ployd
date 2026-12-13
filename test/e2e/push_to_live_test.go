@@ -201,20 +201,39 @@ func fakeInstallation(t *testing.T, gh *forward, repo string) int64 {
 // after checking ployd-api accepted the signed webhook.
 func fakePush(t *testing.T, gh *forward, body map[string]any) string {
 	t.Helper()
-	b, _ := json.Marshal(body)
-	resp, err := http.Post("http://"+gh.addr()+"/__fake/push", "application/json", strings.NewReader(string(b)))
-	if err != nil {
-		t.Fatalf("fake push: %v", err)
+	var (
+		resp *http.Response
+		raw  []byte
+		res  struct {
+			SHA        string `json:"sha"`
+			StatusCode int    `json:"statusCode"`
+			Response   string `json:"response"`
+			Error      string `json:"error"`
+		}
+	)
+	// A webhook that never reached ployd-api (statusCode 0: no ready
+	// endpoint behind the Service yet, e.g. right after a rollout) is sent
+	// again for the same head. The commit, if the body asked for one, is
+	// already made, so a retry only re-sends the push.
+	deadline := time.Now().Add(time.Minute)
+	for {
+		b, _ := json.Marshal(body)
+		var err error
+		resp, err = http.Post("http://"+gh.addr()+"/__fake/push", "application/json", strings.NewReader(string(b)))
+		if err != nil {
+			t.Fatalf("fake push: %v", err)
+		}
+		raw, _ = io.ReadAll(resp.Body)
+		resp.Body.Close()
+		res.SHA, res.StatusCode, res.Response, res.Error = "", 0, "", ""
+		_ = json.Unmarshal(raw, &res)
+		if res.StatusCode != 0 || time.Now().After(deadline) {
+			break
+		}
+		t.Logf("push webhook did not reach ployd-api (%s); sending it again", res.Error)
+		body = map[string]any{"repo": body["repo"], "branch": body["branch"]}
+		time.Sleep(2 * time.Second)
 	}
-	defer resp.Body.Close()
-	var res struct {
-		SHA        string `json:"sha"`
-		StatusCode int    `json:"statusCode"`
-		Response   string `json:"response"`
-		Error      string `json:"error"`
-	}
-	raw, _ := io.ReadAll(resp.Body)
-	_ = json.Unmarshal(raw, &res)
 	if resp.StatusCode != http.StatusOK || res.StatusCode/100 != 2 {
 		t.Fatalf("push webhook not accepted: fake %d, api %d %s %s\n%s", resp.StatusCode, res.StatusCode, res.Response, res.Error, raw)
 	}
