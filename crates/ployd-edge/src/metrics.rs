@@ -31,6 +31,12 @@ pub struct Metrics {
     pub control_connects: AtomicU64,
     pub route_updates: AtomicU64,
     pub ready: AtomicBool,
+    /// Wake proxy (WP-14).
+    pub wakes_sent: AtomicU64,
+    pub wake_held: AtomicU64,
+    pub wake_queue_full: AtomicU64,
+    pub wake_timeouts: AtomicU64,
+    pub upstream_requests: AtomicU64,
 }
 
 impl Metrics {
@@ -125,6 +131,26 @@ impl Metrics {
                 "Route snapshots and updates applied.",
                 &self.route_updates,
             ),
+            (
+                "ployd_edge_wakes_total",
+                "Wake messages sent to ployd-api for sleeping previews.",
+                &self.wakes_sent,
+            ),
+            (
+                "ployd_edge_wake_queue_full_total",
+                "Requests for a sleeping preview refused because the hold queue was full.",
+                &self.wake_queue_full,
+            ),
+            (
+                "ployd_edge_wake_timeouts_total",
+                "Wakes that did not finish within the wake timeout.",
+                &self.wake_timeouts,
+            ),
+            (
+                "ployd_edge_upstream_requests_total",
+                "Requests forwarded to a server-app preview.",
+                &self.upstream_requests,
+            ),
         ];
         for (name, help, c) in counters {
             let _ = writeln!(
@@ -153,6 +179,11 @@ impl Metrics {
                 "ployd_edge_ready",
                 "1 once a route map is loaded.",
                 u64::from(self.ready.load(Ordering::Relaxed)),
+            ),
+            (
+                "ployd_edge_wake_held_requests",
+                "Requests held while a preview wakes.",
+                g(&self.wake_held),
             ),
         ];
         for (name, help, v) in gauges {

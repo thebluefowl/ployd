@@ -150,6 +150,7 @@ func TestNodeServerDeploys(t *testing.T) {
 		return k8sClient.Get(ctx, types.NamespacedName{Namespace: s.ns(), Name: name}, &hpa)
 	})
 	pod := dep.Spec.Template.Spec
+	admitted(t, s.ns(), "the app Deployment's pod", pod) // WP-18: restricted
 	c := pod.Containers[0]
 	switch {
 	case c.Image != image(1):
@@ -319,10 +320,13 @@ func TestFailedRolloutKeepsOldRelease(t *testing.T) {
 	if err := k8sClient.Status().Update(ctx, dep); err != nil {
 		t.Fatal(err)
 	}
-	// The kubelet's view of the new pod: it exits at start.
+	// The kubelet's view of the new pod: it exits at start. (The team
+	// namespace enforces PodSecurity "restricted" and a quota, WP-18.)
+	quotaReady(t, s.ns())
 	p := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: s.ns(), Name: name + "-new",
 		Labels: map[string]string{v1alpha1.LabelEnvironment: s.env.ID, v1alpha1.LabelRelease: rel2.ID}},
-		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: image(4)}}}}
+		Spec: corev1.PodSpec{SecurityContext: workload.RestrictedPod(),
+			Containers: []corev1.Container{{Name: "app", Image: image(4), SecurityContext: workload.RestrictedContainer()}}}}
 	if err := k8sClient.Create(ctx, p); err != nil {
 		t.Fatal(err)
 	}

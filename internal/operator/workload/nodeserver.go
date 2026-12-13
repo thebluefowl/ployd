@@ -55,6 +55,12 @@ const (
 	ServicePort = 80
 	// DefaultPort is the app's port when the release sets none.
 	DefaultPort = 3000
+	// DefaultRouteTimeoutSeconds is ployd-edge's upstream timeout when the
+	// release sets none ([server] route_timeout).
+	DefaultRouteTimeoutSeconds = 60
+	// WakeHoldSeconds is how long ployd-edge holds a request for a sleeping
+	// preview (EdgeSettings.wake_timeout_seconds, default 30).
+	WakeHoldSeconds = 30
 	// preStopSeconds keeps a terminating pod serving while the Gateway
 	// drops it from its endpoints (the drain's minimum, drain.go).
 	preStopSeconds = 5
@@ -93,13 +99,39 @@ func (d NodeServer) Render(in Input) ([]client.Object, error) {
 	}
 	hpa := in.Scaling.HPA && !in.Features.SQLite
 	objs := []client.Object{d.deployment(in, ns, port, hpa), d.service(in, port)}
+	edge := d.viaEdge(in)
 	if in.Route != nil && len(in.Route.Hostnames) > 0 {
-		objs = append(objs, HTTPRoute(in, in.Route, Backend{Name: env.Name, Port: ServicePort}, ns.RouteTimeoutSeconds))
+		if edge {
+			// WP-14: a preview's every request goes to ployd-edge, which
+			// protects it, serves its static mounts, wakes it when it
+			// sleeps and forwards to the Service above. The route waits for
+			// a wake (up to WakeHoldSeconds) on top of the app's timeout.
+			timeout := ns.RouteTimeoutSeconds
+			if timeout <= 0 {
+				timeout = DefaultRouteTimeoutSeconds
+			}
+			objs = append(objs,
+				ReferenceGrant(d.EdgeNamespace, d.EdgeService, env.Namespace, in.TeamID),
+				HTTPRoute(in, in.Route, Backend{Namespace: d.EdgeNamespace, Name: d.EdgeService, Port: d.EdgePort},
+					timeout+WakeHoldSeconds))
+		} else {
+			// Production goes straight to the app's Service.
+			objs = append(objs, HTTPRoute(in, in.Route, Backend{Name: env.Name, Port: ServicePort}, ns.RouteTimeoutSeconds))
+		}
 	}
 	if hpa {
 		objs = append(objs, d.hpa(in))
 	}
+	if edge {
+		return objs, nil
+	}
 	return d.withStatic(in, ns, objs), nil
+}
+
+// viaEdge: the environment's route goes through ployd-edge (a preview,
+// when an edge Service is configured).
+func (d NodeServer) viaEdge(in Input) bool {
+	return d.EdgeService != "" && in.Environment.Spec.Kind == v1alpha1.EnvironmentPreview
 }
 
 func (d NodeServer) deployment(in Input, ns *v1alpha1.NodeServerWorkload, port int32, hpa bool) *appsv1.Deployment {
@@ -130,7 +162,7 @@ func (d NodeServer) deployment(in Input, ns *v1alpha1.NodeServerWorkload, port i
 		Image:   ns.Image,
 		Command: ns.Command,
 		Ports:   []corev1.ContainerPort{{Name: "http", ContainerPort: port, Protocol: corev1.ProtocolTCP}},
-		Env:     []corev1.EnvVar{{Name: "PORT", Value: fmt.Sprint(port)}},
+		Env:     []corev1.EnvVar{{Name: "PORT", Value: fmt.Sprint(port)}, HomeEnv},
 		Resources: corev1.ResourceRequirements{
 			Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(cpu),
 				corev1.ResourceMemory: *resource.NewQuantity(int64(mem)<<20, resource.BinarySI)},
@@ -139,12 +171,8 @@ func (d NodeServer) deployment(in Input, ns *v1alpha1.NodeServerWorkload, port i
 		ReadinessProbe: probe,
 		// Drain (drain.go): keep serving while the Gateway drops the pod,
 		// then wait for pending waitUntil work before SIGTERM.
-		Lifecycle: &corev1.Lifecycle{PreStop: preStopDrain(grace)},
-		SecurityContext: &corev1.SecurityContext{
-			AllowPrivilegeEscalation: ptr(false),
-			Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
-			SeccompProfile:           &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
-		},
+		Lifecycle:                &corev1.Lifecycle{PreStop: preStopDrain(grace)},
+		SecurityContext:          RestrictedContainer(),
 		TerminationMessagePolicy: corev1.TerminationMessageFallbackToLogsOnError,
 	}
 	if in.EnvSecret != "" {
@@ -174,6 +202,7 @@ func (d NodeServer) deployment(in Input, ns *v1alpha1.NodeServerWorkload, port i
 				Spec: corev1.PodSpec{
 					Containers:                    []corev1.Container{c},
 					TerminationGracePeriodSeconds: ptr(grace),
+					SecurityContext:               RestrictedPod(),
 					AutomountServiceAccountToken:  ptr(false),
 					EnableServiceLinks:            ptr(false),
 				},

@@ -37,6 +37,7 @@ import (
 	"github.com/thebluefowl/ployd/internal/build/source"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/jobs"
+	"github.com/thebluefowl/ployd/internal/previews"
 )
 
 // MaxAttempts is how many pods a build may use: the first and one retry on
@@ -908,8 +909,12 @@ func (s *Scheduler) publish(ctx context.Context, j db.BuildJob, p *prepared, sta
 					return err
 				}
 				cfg["buildKey"] = p.key
+				source := "deploy"
+				if j.PromotedFrom != nil {
+					source = "promote"
+				}
 				rel := db.Release{ID: current, EnvironmentID: p.env.ID, BuildID: &j.ID,
-					Source: "deploy", Workload: plan.WorkloadSPA, ResolvedConfig: cfg, EnvSnapshotHash: &p.envHash,
+					Source: source, Workload: plan.WorkloadSPA, ResolvedConfig: cfg, EnvSnapshotHash: &p.envHash,
 					CreatedBy: j.TriggeredBy}
 				if p.plan.Framework != "" {
 					fw := p.plan.Framework
@@ -950,6 +955,19 @@ func (s *Scheduler) publish(ctx context.Context, j db.BuildJob, p *prepared, sta
 			}
 			if _, err := r.Outbox.Enqueue(ctx, "environment", p.env.ID); err != nil {
 				return err
+			}
+			if p.env.Kind == "preview" {
+				// The preview cap (WP-12): an awake server-app preview
+				// beyond it makes room or starts asleep.
+				if err := previews.AdmitDeploy(ctx, r.DB(), p.env.ID, previews.SettingsFromDB(ctx, s.Store)); err != nil {
+					return err
+				}
+			}
+			if j.PromotedFrom != nil && p.env.Kind == "production" {
+				if err := insertEvent(ctx, r, "release.promoted", p.project, envID, map[string]any{
+					"releaseId": current, "fromReleaseId": *j.PromotedFrom, "rebuilt": true}); err != nil {
+					return err
+				}
 			}
 		}
 		data := map[string]any{"buildId": j.ID, "commitSha": j.CommitSHA,

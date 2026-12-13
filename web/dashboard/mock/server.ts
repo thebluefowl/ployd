@@ -6,6 +6,8 @@
 // pagination, the build log SSE stream). Plus /__mock/* controls for tests.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { AdminMock } from "./admin.ts";
+import { MockDomains } from "./domains.ts";
 import { MockError, MockStore, OWNER_PERMISSIONS } from "./store.ts";
 
 const SESSION = "ployd_session";
@@ -61,6 +63,7 @@ export function createMockHandler(store: MockStore) {
     routes.push({ method, path, pattern, keys, handler, open });
   };
   const body = <T>(ctx: Ctx) => (ctx.body ?? {}) as T;
+  const admin = new AdminMock(store);
 
   // auth
   route(
@@ -76,13 +79,18 @@ export function createMockHandler(store: MockStore) {
     },
     true,
   );
+  route("GET", "/auth/providers", () => ({ github: true, oidc: { displayName: "SSO" } }), true);
   route("POST", "/auth/logout", ({ res }) => {
     res.setHeader("set-cookie", `${SESSION}=; Path=/; Max-Age=0`);
     json(res, 204);
   });
   route("GET", "/me", () => store.me);
-  route("GET", "/install", () => ({ mainDomain: store.mainDomain, platformAdmins: ["dana@acme.com"], maxPreviews: 10, previewIdleMinutes: 15, previewWhenFull: "sleep_lru", signIn: { githubOrganizations: ["acme"] } }));
-  route("GET", "/teams", () => ({ items: store.me.memberships.map((m) => m.team) }));
+  route("GET", "/install", () => admin.install());
+  // WP-18 c: the platform admin area.
+  route("PATCH", "/install", (ctx) => admin.updateInstall(body(ctx)));
+  route("GET", "/users", ({ query }) => page(admin.users(), query));
+  route("PUT", "/teams/{team}/quota", (ctx) => admin.setQuota(ctx.params.team, body(ctx)));
+  route("GET", "/teams", () => ({ items: admin.teams() }));
 
   // github
   route("GET", "/github/installations", () => ({ items: store.installations, installUrl: "https://github.com/apps/ployd/installations/new" }));
@@ -142,6 +150,7 @@ export function createMockHandler(store: MockStore) {
   });
   route("GET", "/builds/{build}", ({ params }) => store.build(params.build));
   route("POST", "/builds/{build}/cancel", ({ params }) => store.cancelBuild(params.build));
+  route("POST", "/builds/{build}/approve", ({ params }) => store.approveBuild(params.build));
   route("GET", "/builds/{build}/logs", ({ req, res, params }) => {
     const build = store.build(params.build);
     const after = Number(req.headers["last-event-id"] ?? "0") || 0;
@@ -174,6 +183,22 @@ export function createMockHandler(store: MockStore) {
     return page(items, query);
   });
   route("GET", "/environments/{environment}", ({ params }) => store.environment(params.environment));
+  route("DELETE", "/environments/{environment}", ({ params, res }) => {
+    store.deleteEnvironment(params.environment);
+    json(res, 204);
+  });
+  route("POST", "/environments/{environment}/wake", (ctx) => {
+    ctx.res.statusCode = 202;
+    return store.wakeEnvironment(ctx.params.environment);
+  });
+  route("POST", "/environments/{environment}/share-links", (ctx) => {
+    ctx.res.statusCode = 201;
+    return store.createShareLink(ctx.params.environment, body<{ expiresInSeconds?: number }>(ctx).expiresInSeconds);
+  });
+  route("POST", "/releases/{release}/promote", (ctx) => {
+    ctx.res.statusCode = 201;
+    return store.promote(ctx.params.release);
+  });
   route("GET", "/environments/{environment}/releases", ({ params, query }) => page(store.listReleases(params.environment), query));
   route("POST", "/environments/{environment}/rollback", (ctx) => {
     const { releaseId } = body<{ releaseId?: string }>(ctx);
@@ -208,11 +233,28 @@ export function createMockHandler(store: MockStore) {
   });
   route("GET", "/job-runs/{run}", ({ params }) => store.jobRun(params.run));
 
+  // custom domains (WP-17)
+  const domains = new MockDomains(store);
+  route("GET", "/projects/{project}/domains", ({ params }) => domains.list(params.project));
+  route("POST", "/projects/{project}/domains", (ctx) => {
+    const d = domains.create(ctx.params.project, body(ctx));
+    ctx.res.statusCode = 201;
+    return d;
+  });
+  route("GET", "/domains/{domain}", ({ params }) => domains.get(params.domain));
+  route("DELETE", "/domains/{domain}", ({ params, res }) => {
+    domains.delete(params.domain);
+    json(res, 204);
+  });
+  route("POST", "/domains/{domain}/verify", ({ params }) => domains.verify(params.domain));
+
   async function handle(req: IncomingMessage, res: ServerResponse, next?: () => void): Promise<void> {
     const url = new URL(req.url ?? "/", "http://mock");
     try {
       if (url.pathname === "/__mock/reset" && req.method === "POST") {
         store.reset();
+        admin.reset();
+        domains.clear();
         return json(res, 204);
       }
       if (url.pathname === "/__mock/permissions" && req.method === "PUT") {

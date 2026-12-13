@@ -10,6 +10,7 @@ import (
 	"github.com/thebluefowl/ployd/internal/db"
 	edgev1 "github.com/thebluefowl/ployd/internal/edge/v1"
 	"github.com/thebluefowl/ployd/internal/edgeserver"
+	"github.com/thebluefowl/ployd/internal/previews"
 )
 
 // Wake on a sleeping preview flips it awake in Postgres with an outbox row
@@ -61,5 +62,44 @@ func TestWakeFlipsSleepingPreview(t *testing.T) {
 	}
 	if res, _ := edgeserver.Wake(ctx, f.store, "env_01jf3vc12b4c6d8e0f2g4h6j8z"); res.GetOutcome() != edgev1.WakeOutcome_WAKE_OUTCOME_FAILED {
 		t.Fatalf("unknown: %v", res)
+	}
+}
+
+// The cap decides the Wake RPC (WP-12): with the cap full and nothing idle
+// to evict, a sleeping server-app preview is QUEUED; the snapshot carries
+// the preview access keys.
+func TestWakeUnderCapAndAccessKeys(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	mk := func(name string, asleep bool) db.Environment {
+		branch := name
+		e, err := f.store.Environments.Create(ctx, db.Environment{ProjectID: f.project.ID, Kind: "preview",
+			RefBranch: &branch, Hostname: "web-" + name + ".apps.test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel, err := f.store.Releases.Create(ctx, db.Release{EnvironmentID: e.ID, Source: "deploy", Workload: "node-server"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.store.Pool.Exec(ctx, `UPDATE environments SET current_release_id = $2, asleep = $3,
+			state = CASE WHEN $3 THEN 'sleeping' ELSE 'running' END, open_connections = 1 WHERE id = $1`, e.ID, rel.ID, asleep); err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	mk("a", false)
+	b := mk("b", true)
+	res, err := edgeserver.WakeWith(ctx, f.store, b.ID, previews.Settings{Max: 1, WhenFull: previews.WhenFullSleepLRU})
+	if err != nil || res.GetOutcome() != edgev1.WakeOutcome_WAKE_OUTCOME_QUEUED {
+		t.Fatalf("wake beyond the cap: %v %v", res, err)
+	}
+	if res, _ := edgeserver.WakeWith(ctx, f.store, b.ID, previews.Settings{Max: 2}); res.GetOutcome() != edgev1.WakeOutcome_WAKE_OUTCOME_WAKING {
+		t.Fatalf("wake with room: %v", res)
+	}
+	key := &edgev1.AccessKey{KeyId: "pk1", PublicKey: make([]byte, 32)}
+	srv := edgeserver.New(edgeserver.Config{Store: f.store, Token: "t", AccessKeys: []*edgev1.AccessKey{key}})
+	if ks := srv.Snapshot().GetAccessKeys(); len(ks) != 1 || ks[0].GetKeyId() != "pk1" {
+		t.Fatalf("snapshot keys: %v", ks)
 	}
 }

@@ -6,8 +6,10 @@ import { Link, Navigate, Outlet, Route, Routes, useLocation } from "react-router
 
 import { api, ApiError, call, type Me } from "./api.ts";
 import { Loading } from "./components/ui.tsx";
+import { AdminRoutes } from "./pages/admin/Admin.tsx";
 import { BuildLog } from "./pages/BuildLog.tsx";
 import { Deployments } from "./pages/Deployments.tsx";
+import { Domains } from "./pages/Domains.tsx";
 import { EnvVars } from "./pages/EnvVars.tsx";
 import { Jobs } from "./pages/Jobs.tsx";
 import { Login } from "./pages/Login.tsx";
@@ -15,6 +17,8 @@ import { NewProject } from "./pages/NewProject.tsx";
 import { ProjectLayout } from "./pages/ProjectLayout.tsx";
 import { Projects } from "./pages/Projects.tsx";
 import { Settings } from "./pages/Settings.tsx";
+import { Team } from "./pages/Team.tsx";
+import { Tokens } from "./pages/Tokens.tsx";
 import { PermissionsProvider, permissionsFor } from "./permissions.tsx";
 
 export function App() {
@@ -24,13 +28,17 @@ export function App() {
       <Route element={<Shell />}>
         <Route index element={<Projects />} />
         <Route path="new" element={<NewProject />} />
+        <Route path="team" element={<Team />} />
+        <Route path="tokens" element={<Tokens />} />
         <Route path="projects/:projectId" element={<ProjectLayout />}>
           <Route index element={<Deployments />} />
           <Route path="builds/:buildId" element={<BuildLog />} />
           <Route path="env" element={<EnvVars />} />
           <Route path="jobs" element={<Jobs />} />
+          <Route path="domains" element={<Domains />} />
           <Route path="settings" element={<Settings />} />
         </Route>
+        <Route path="admin/*" element={<AdminRoutes />} />
       </Route>
     </Routes>
   );
@@ -92,7 +100,14 @@ function Shell() {
               ))}
             </select>
           )}
+          <Link to="/team">Team</Link>
+          <Link to="/tokens">Tokens</Link>
           <span className="spacer" />
+          {data.platformAdmin && (
+            <Link to="/admin" className="btn btn-ghost">
+              Admin
+            </Link>
+          )}
           <span className="muted">{data.user.githubLogin ?? data.user.name}</span>
           <button className="btn btn-ghost" onClick={logout}>
             Sign out

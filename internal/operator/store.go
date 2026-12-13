@@ -70,12 +70,15 @@ type EnvironmentRow struct {
 	Asleep            bool       `db:"asleep"`
 	WokenAt           *time.Time `db:"woken_at"`
 	FailedReleaseID   *string    `db:"failed_release_id"`
+	// FromFork: a preview of a pull request from a fork (migration
+	// 00100); its pods never get the project's env.
+	FromFork bool `db:"from_fork"`
 }
 
 const envSelect = `SELECT e.id, e.project_id, e.kind, e.ref_branch, e.ref_pr, e.hostname, e.state,
-	e.current_release_id, e.deployed_release_id, e.asleep, e.woken_at, e.failed_release_id,
+	e.current_release_id, e.deployed_release_id, e.asleep, e.woken_at, e.failed_release_id, e.from_fork,
 	COALESCE((SELECT array_agg(d.hostname ORDER BY d.hostname) FROM domains d
-	          WHERE d.environment_id = e.id AND d.verification_state = 'verified'), '{}') AS domains
+	          WHERE d.environment_id = e.id AND d.verification_state = 'verified' AND d.tls_state = 'issued'), '{}') AS domains
 	FROM environments e`
 
 // ReleaseRow is a release with what its build recorded.
@@ -316,9 +319,13 @@ func (s *Store) RuntimeEnv(ctx context.Context, prj ProjectRow, env EnvironmentR
 
 // RuntimeEnv picks the variables an environment's pods get: runtime and
 // runtime_public kinds, scope production for production; for a preview
-// scope preview, overridden by branch:<its branch>.
+// scope preview, overridden by branch:<its branch>. A fork's preview gets
+// none, approved or not (WP-12).
 func RuntimeEnv(vars []db.EnvVar, env EnvironmentRow) map[string]string {
 	out := map[string]string{}
+	if env.FromFork && env.Kind != "production" {
+		return out
+	}
 	pick := func(scope string) {
 		for _, v := range vars {
 			if v.Scope == scope && (v.Kind == "runtime" || v.Kind == "runtime_public") {
@@ -337,11 +344,11 @@ func RuntimeEnv(vars []db.EnvVar, env EnvironmentRow) map[string]string {
 	return out
 }
 
-// SchemaReady reports whether the operator's migrations (00030, 00060)
-// have run; only ployd-api migrates, so the operator waits for them.
+// SchemaReady reports whether the operator's migrations (00030, 00060,
+// 00100) have run; only ployd-api migrates, so the operator waits for them.
 func (s *Store) SchemaReady(ctx context.Context) (bool, error) {
 	var ok bool
 	err := s.DB.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
-		WHERE table_schema = current_schema() AND table_name = 'environments' AND column_name = 'failed_release_id')`).Scan(&ok)
+		WHERE table_schema = current_schema() AND table_name = 'environments' AND column_name = 'from_fork')`).Scan(&ok)
 	return ok, err
 }

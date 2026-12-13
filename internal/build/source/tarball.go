@@ -204,8 +204,15 @@ func (s *Snapshot) Paths() []string {
 // Extract writes a gzip tarball under dir (created if missing). Paths that
 // would leave dir, through ".." or through a symlink extracted earlier,
 // are refused.
+//
+// dir is 0755 like the directories inside it: it becomes the build
+// context, whose modes the image keeps, and the app runs as another user
+// (uid 1000) than the build.
 func Extract(r io.Reader, dir string) error {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // the build context is read by the app's user
+		return err
+	}
+	if err := os.Chmod(dir, 0o755); err != nil { //nolint:gosec // the build context is read by the app's user
 		return err
 	}
 	root, err := os.OpenRoot(dir)

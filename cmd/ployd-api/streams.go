@@ -9,12 +9,15 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/thebluefowl/ployd/internal/apiserver"
 	"github.com/thebluefowl/ployd/internal/apiserver/sse"
 	"github.com/thebluefowl/ployd/internal/authz"
 	"github.com/thebluefowl/ployd/internal/db"
+	edgev1 "github.com/thebluefowl/ployd/internal/edge/v1"
 	"github.com/thebluefowl/ployd/internal/edgeserver"
+	"github.com/thebluefowl/ployd/internal/previews"
 )
 
 // streamDeps is what the WP-03 c/d packages (internal/apiserver/sse and
@@ -27,6 +30,11 @@ type streamDeps struct {
 	EdgeToken  string // bearer token edges present (PLOYD_EDGE_TOKEN)
 	BuilderURL string // ployd-build's log endpoint base
 	S3         s3Config
+	// Previews (WP-12): where the edge sends visitors who must sign in,
+	// the keys that verify their access tokens, and the cap settings.
+	PublicURL       string
+	AccessKeys      []*edgev1.AccessKey
+	PreviewSettings func(context.Context) previews.Settings
 }
 
 // newStreams builds the SSE handlers (build logs, events).
@@ -68,7 +76,12 @@ func sseCaller(store *db.Store) sse.CallerFunc {
 
 // startEdge starts the edge control server; it serves until ctx ends.
 func startEdge(ctx context.Context, d streamDeps) error {
-	deps := edgeserver.Deps{Store: d.Store, Addr: d.GRPCAddr, Token: d.EdgeToken, Logger: d.Logger}
+	deps := edgeserver.Deps{Store: d.Store, Addr: d.GRPCAddr, Token: d.EdgeToken, Logger: d.Logger,
+		AccessKeys: d.AccessKeys, PreviewSettings: d.PreviewSettings,
+		Settings: &edgev1.EdgeSettings{WakeTimeoutSeconds: 30, TrafficReportSeconds: 10}}
+	if d.PublicURL != "" {
+		deps.Settings.AuthUrl = strings.TrimRight(d.PublicURL, "/") + apiserver.EdgeAuthPath
+	}
 	if d.S3.Endpoint != "" {
 		s3, err := edgeserver.NewS3(edgeserver.S3Config{Endpoint: d.S3.Endpoint, Bucket: d.S3.Bucket,
 			Region: d.S3.Region, AccessKey: os.Getenv("AWS_ACCESS_KEY_ID"), SecretKey: os.Getenv("AWS_SECRET_ACCESS_KEY")})

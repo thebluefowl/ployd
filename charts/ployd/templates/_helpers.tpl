@@ -253,3 +253,31 @@ app.kubernetes.io/component: {{ .component }}
   mountPath: /var/run/ployd/install-key
   readOnly: true
 {{- end -}}
+
+{{/* OIDC sign-in (WP-18a): ployd-api only; nothing when no issuer. */}}
+{{- define "ployd.secret.oidc" -}}
+{{- default "ployd-oidc" .Values.signIn.oidc.existingSecret -}}
+{{- end -}}
+{{- define "ployd.env.oidc" -}}
+{{- $o := .Values.signIn.oidc -}}
+{{- if $o.issuer }}
+- name: PLOYD_OIDC_ISSUER
+  value: {{ $o.issuer | quote }}
+- name: PLOYD_OIDC_CLIENT_ID
+  value: {{ required "signIn.oidc.clientId is required with signIn.oidc.issuer" $o.clientId | quote }}
+- name: PLOYD_OIDC_CLIENT_SECRET
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "ployd.secret.oidc" . }}
+      key: client-secret
+      optional: true
+- name: PLOYD_OIDC_SCOPES
+  value: {{ join "," $o.scopes | quote }}
+- name: PLOYD_OIDC_GROUPS_CLAIM
+  value: {{ $o.groupsClaim | quote }}
+- name: PLOYD_OIDC_DISPLAY_NAME
+  value: {{ $o.displayName | quote }}
+- name: PLOYD_OIDC_TEAM_MAPPING
+  value: {{ $o.teamMapping | toJson | quote }}
+{{- end }}
+{{- end -}}

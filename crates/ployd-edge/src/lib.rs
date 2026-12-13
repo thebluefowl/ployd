@@ -5,7 +5,9 @@
 //! hostname → release manifest (kept current over the edge control stream,
 //! with a last-known-good copy on disk and `routes/current.json` in object
 //! storage), content-addressed blobs from object storage with an in-memory
-//! LRU and a disk cache, and the manifest's routing rules.
+//! LRU and a disk cache, and the manifest's routing rules. It is also the
+//! front door and wake proxy of server-app previews (WP-14): it holds the
+//! first requests to a sleeping preview while ployd-api wakes it.
 
 pub mod access;
 pub mod app;
@@ -19,6 +21,9 @@ pub mod metrics;
 pub mod proxy;
 pub mod routes;
 pub mod serve;
+pub mod traffic;
+pub mod upstream;
+pub mod wake;
 
 /// The crate version, from Cargo.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

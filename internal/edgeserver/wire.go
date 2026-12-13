@@ -16,6 +16,8 @@ import (
 	"google.golang.org/grpc/keepalive"
 
 	"github.com/thebluefowl/ployd/internal/db"
+	edgev1 "github.com/thebluefowl/ployd/internal/edge/v1"
+	"github.com/thebluefowl/ployd/internal/previews"
 )
 
 // DefaultAddr is the edge control gRPC port.
@@ -31,6 +33,10 @@ type Deps struct {
 	Token   string
 	Objects ObjectStore
 	Logger  *slog.Logger
+	// Settings, AccessKeys and PreviewSettings go to Config (WP-12).
+	Settings        *edgev1.EdgeSettings
+	AccessKeys      []*edgev1.AccessKey
+	PreviewSettings func(context.Context) previews.Settings
 }
 
 // Start listens on Deps.Addr and serves the edge control stream until ctx
@@ -70,7 +76,8 @@ func Start(ctx context.Context, d Deps) error {
 	if err != nil {
 		return fmt.Errorf("edgeserver: listen %s: %w", d.Addr, err)
 	}
-	srv := New(Config{Store: d.Store, Token: d.Token, Objects: d.Objects, Logger: log})
+	srv := New(Config{Store: d.Store, Token: d.Token, Objects: d.Objects, Logger: log, Settings: d.Settings,
+		AccessKeys: d.AccessKeys, PreviewSettings: d.PreviewSettings})
 	g := NewGRPCServer()
 	srv.Register(g)
 	go func() {

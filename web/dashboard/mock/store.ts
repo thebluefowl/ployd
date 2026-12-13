@@ -197,6 +197,11 @@ export class MockStore {
     };
     this.environments.set(preview.id, preview);
     this.release(p, preview, prBuild, prBuild.finishedAt);
+    // A fork pull request: its build waits for a member's approval.
+    const forkBuild = this.insertBuild(p, "contrib/typo", "pull_request", "Fix typo in README", "2026-12-08T10:00:00Z");
+    forkBuild.pullRequest = 43;
+    forkBuild.fromFork = true;
+    forkBuild.status = "awaiting_approval";
     this.addEnvVar(p.id, { key: "VITE_API_URL", value: "https://api.acme.com", kind: "build", scope: "production" });
     this.addEnvVar(p.id, { key: "SENTRY_DSN", value: "https://key@sentry.acme.com/4", kind: "runtime", scope: "production" });
     this.addEnvVar(p.id, { key: "PUBLIC_FEATURE_FLAGS", value: "roles,audit", kind: "runtime_public", scope: "preview" });
@@ -449,6 +454,14 @@ export class MockStore {
     return b;
   }
 
+  approveBuild(id: string): Build {
+    const b = this.build(id);
+    if (b.status !== "awaiting_approval") throw new MockError(409, "conflict", `Build is ${b.status}, not awaiting approval`);
+    b.status = "queued";
+    this.run(this.project(b.projectId), b);
+    return b;
+  }
+
   private scriptFor(p: Project, b: Build): Omit<LogLine, "seq" | "at">[] {
     return [
       { stream: "system", step: "checkout", text: `Cloning ${p.repo.owner}/${p.repo.name} at ${b.commitSha.slice(0, 7)} (${b.branch})` },
@@ -607,6 +620,43 @@ export class MockStore {
     const e = this.environments.get(id);
     if (!e) throw new MockError(404, "not_found", "No such environment");
     return e;
+  }
+
+  deleteEnvironment(id: string): void {
+    const e = this.environment(id);
+    if (e.kind === "production") throw new MockError(409, "production_environment", "Production cannot be deleted");
+    e.state = "deleted";
+  }
+
+  wakeEnvironment(id: string): Environment {
+    const e = this.environment(id);
+    if (e.kind !== "preview" || e.state === "deleted") throw new MockError(409, "conflict", "Only a live preview can be woken");
+    if (e.state === "sleeping" || e.state === "queued") e.state = "waking";
+    const t = setTimeout(() => {
+      this.timers.delete(t);
+      if (e.state === "waking") e.state = "running";
+    }, this.stepMs);
+    this.timers.add(t);
+    return e;
+  }
+
+  createShareLink(id: string, expiresInSeconds = 604800): { id: string; url: string; expiresAt: string } {
+    const e = this.environment(id);
+    if (expiresInSeconds < 300 || expiresInSeconds > 2592000) throw new MockError(400, "bad_request", "expiresInSeconds must be 300..2592000");
+    const exp = new Date(Date.now() + expiresInSeconds * 1000).toISOString();
+    return { id: newId("shl"), url: `https://${e.hostname}/__ployd/auth?token=v1.mock.${sha(e.id + exp)}&return=/`, expiresAt: exp };
+  }
+
+  promote(releaseId: string): Release {
+    const src = this.releases.get(releaseId);
+    if (!src) throw new MockError(404, "not_found", "No such release");
+    const env = this.environment(src.environmentId);
+    if (env.kind !== "preview") throw new MockError(409, "conflict", "Only a preview release can be promoted");
+    const p = this.project(env.projectId);
+    const prod = this.productionOf(p.id)!;
+    const b = this.builds.get(src.buildId ?? "")!;
+    const r = this.release(p, prod, b, now(), { source: "promote", rolledBackFrom: src.id, commitSha: src.commitSha, resolvedConfig: structuredClone(src.resolvedConfig) });
+    return this.releaseView(r);
   }
 
   // ------------------------------------------------------------ env vars

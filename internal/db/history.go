@@ -111,11 +111,14 @@ func (r *AuditRepo) ListByTeam(ctx context.Context, teamID string, beforeID int6
 // OutboxEntry asks the reconciler to project object ObjectID of Kind
 // (e.g. "project", "environment", "release") into its CRs.
 type OutboxEntry struct {
-	ID          int64      `db:"id"`
-	Kind        string     `db:"kind"`
-	ObjectID    string     `db:"object_id"`
-	CreatedAt   time.Time  `db:"created_at"`
-	ProcessedAt *time.Time `db:"processed_at"`
+	ID       int64  `db:"id"`
+	Kind     string `db:"kind"`
+	ObjectID string `db:"object_id"`
+	// Payload is extra data for the consumer; the `team` kind carries
+	// {id, slug, deleted} (WP-18), the others none.
+	Payload     map[string]any `db:"payload"`
+	CreatedAt   time.Time      `db:"created_at"`
+	ProcessedAt *time.Time     `db:"processed_at"`
 }
 
 // OutboxRepo writes and drains the outbox.
@@ -126,6 +129,15 @@ type OutboxRepo struct{ base }
 func (r *OutboxRepo) Enqueue(ctx context.Context, kind, objectID string) (OutboxEntry, error) {
 	return one[OutboxEntry](ctx, r.db, `INSERT INTO outbox (kind, object_id) VALUES ($1, $2) RETURNING `+colsOf[OutboxEntry](),
 		kind, objectID)
+}
+
+// EnqueuePayload adds an entry with a payload (see OutboxEntry.Payload).
+func (r *OutboxRepo) EnqueuePayload(ctx context.Context, kind, objectID string, payload map[string]any) (OutboxEntry, error) {
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	return one[OutboxEntry](ctx, r.db, `INSERT INTO outbox (kind, object_id, payload) VALUES ($1, $2, $3) RETURNING `+
+		colsOf[OutboxEntry](), kind, objectID, payload)
 }
 
 // Claim locks up to limit unprocessed entries, oldest first, skipping ones

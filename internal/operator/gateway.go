@@ -44,6 +44,11 @@ type GatewayConfig struct {
 	// sends traffic to.
 	EdgeService string
 	EdgePort    int64
+	// DomainIssuer and DomainIssuerKind issue custom-domain certificates
+	// (WP-17: an ACME HTTP-01 ClusterIssuer in production, the dev CA on
+	// kind); empty uses Issuer.
+	DomainIssuer     string
+	DomainIssuerKind string
 }
 
 // Fixed names of the shared objects.
@@ -54,6 +59,10 @@ const (
 	RedirectRouteName = "ployd-https-redirect"
 	listenerHTTP      = "http"
 	listenerHTTPS     = "https"
+	// ListenerDomainsHTTP is the Gateway's hostname-less HTTP listener:
+	// custom domains' plain HTTP (redirected to HTTPS) and cert-manager's
+	// HTTP-01 challenge routes attach to it (WP-17).
+	ListenerDomainsHTTP = "http-domains"
 )
 
 // domains returns the wildcard domains the Gateway serves: the main domain
@@ -110,9 +119,22 @@ func gatewayObject(gc GatewayConfig, doms []string) *unstructured.Unstructured {
 				},
 			})
 	}
+	listeners = append(listeners, map[string]any{
+		"name": ListenerDomainsHTTP, "protocol": "HTTP", "port": int64(80),
+		"allowedRoutes": map[string]any{"namespaces": map[string]any{"from": "Selector", "selector": teamSelector()}},
+	})
 	return obj(GatewayGVK, gc.Namespace, GatewayName, labels("", "", "", ""), map[string]any{
 		"gatewayClassName": gc.ClassName, "listeners": listeners,
+		// Custom domains' HTTPS listeners come in ListenerSets from team
+		// namespaces (WP-17), so the Gateway is not bound by its own
+		// 64-listener limit.
+		"allowedListeners": map[string]any{"namespaces": map[string]any{"from": "Selector", "selector": teamSelector()}},
 	})
+}
+
+// teamSelector selects the team namespaces.
+func teamSelector() map[string]any {
+	return map[string]any{"matchExpressions": []any{map[string]any{"key": v1alpha1.LabelTeam, "operator": "Exists"}}}
 }
 
 // certificateObject is the wildcard certificate for every Gateway domain.
@@ -136,6 +158,8 @@ func redirectRouteObject(gc GatewayConfig, doms []string) *unstructured.Unstruct
 		parents = append(parents, map[string]any{"group": "gateway.networking.k8s.io", "kind": "Gateway",
 			"name": GatewayName, "sectionName": listenerName(listenerHTTP, i)})
 	}
+	parents = append(parents, map[string]any{"group": "gateway.networking.k8s.io", "kind": "Gateway",
+		"name": GatewayName, "sectionName": ListenerDomainsHTTP})
 	return obj(HTTPRouteGVK, gc.Namespace, RedirectRouteName, labels("", "", "", ""), map[string]any{
 		"parentRefs": parents,
 		"rules": []any{map[string]any{"filters": []any{map[string]any{
@@ -185,17 +209,32 @@ func sectionsFor(hosts, doms []string) []int {
 }
 
 // routeFor is the environment's attachment to the shared Gateway: its
-// hostnames under a Gateway domain and the HTTPS listeners they need; nil
-// when the operator does not manage the Gateway or no hostname qualifies.
+// hostnames under a Gateway domain and the HTTPS listeners they need, plus
+// its active custom domains (Environment.spec.hostnames after the first,
+// outside every Gateway domain), each on the HTTPS listener of its own
+// ListenerSet in the route's namespace; nil when the operator does not
+// manage the Gateway or no hostname qualifies.
 func routeFor(gc GatewayConfig, hostnames, doms []string) *workload.Route {
 	hosts := routeHostnames(hostnames, doms)
-	if !gc.Enabled || len(hosts) == 0 {
+	var custom []string
+	if len(hostnames) > 1 {
+		for _, h := range hostnames[1:] {
+			if len(routeHostnames([]string{h}, doms)) == 0 {
+				custom = append(custom, h)
+			}
+		}
+	}
+	if !gc.Enabled || len(hosts)+len(custom) == 0 {
 		return nil
 	}
-	r := &workload.Route{Hostnames: hosts}
+	r := &workload.Route{Hostnames: append(hosts, custom...)}
 	for _, i := range sectionsFor(hosts, doms) {
 		r.Parents = append(r.Parents, workload.ParentRef{Namespace: gc.Namespace, Name: GatewayName,
 			SectionName: listenerName(listenerHTTPS, i)})
+	}
+	for _, h := range custom {
+		r.Parents = append(r.Parents, workload.ParentRef{Kind: "ListenerSet", Name: DomainObjectName(h),
+			SectionName: domainListener})
 	}
 	return r
 }

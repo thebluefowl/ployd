@@ -10,6 +10,7 @@ import { ago, duration, shortId, shortSha } from "../format.ts";
 import { isActive, useBuilds, useEnvironments, useReleases } from "../hooks.ts";
 import { useCan } from "../permissions.tsx";
 import { useProjectContext } from "./ProjectLayout.tsx";
+import { ApproveButton, PreviewTable } from "./Previews.tsx";
 
 export function Deployments() {
   const p = useProjectContext();
@@ -167,7 +168,7 @@ export function Deployments() {
           <h2>Previews</h2>
           <span className="muted small">{p.protection.previews ? "team sign-in required" : "public"}</span>
         </div>
-        <PreviewTable previews={previews} />
+        <PreviewTable project={p} previews={previews} />
       </section>
 
       {rollbackTo && prod && <RollbackDialog project={p} env={prod} target={rollbackTo} onClose={() => setRollbackTo(undefined)} />}
@@ -203,7 +204,8 @@ function BuildTable({ builds, projectId }: { builds: Build[]; projectId: string 
             <td>
               <Link to={`/projects/${projectId}/builds/${b.id}`} aria-label={`Build ${shortId(b.id)}`}>
                 <StatusPill status={b.status} />
-              </Link>
+              </Link>{" "}
+              <ApproveButton build={b} />
             </td>
             <td className="mono">
               {b.branch}
@@ -215,41 +217,6 @@ function BuildTable({ builds, projectId }: { builds: Build[]; projectId: string 
             <td>{b.trigger.replace(/_/g, " ")}</td>
             <td className="muted">{duration(b.startedAt ?? b.createdAt, b.finishedAt)}</td>
             <td className="muted">{ago(b.createdAt)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-function PreviewTable({ previews }: { previews: Environment[] }) {
-  if (previews.length === 0) return <div className="pad muted">No previews. Open a pull request to get one.</div>;
-  return (
-    <table className="table" aria-label="Preview list">
-      <thead>
-        <tr>
-          <th>Hostname</th>
-          <th>Branch</th>
-          <th>State</th>
-          <th>Last request</th>
-        </tr>
-      </thead>
-      <tbody>
-        {previews.map((e) => (
-          <tr key={e.id}>
-            <td>
-              <a href={e.url} target="_blank" rel="noreferrer" className="mono">
-                {e.hostname}
-              </a>
-            </td>
-            <td className="mono">
-              {e.ref.branch}
-              {e.ref.pullRequest ? ` (PR #${e.ref.pullRequest})` : ""}
-            </td>
-            <td>
-              <StatusPill status={e.state} />
-            </td>
-            <td className="muted">{e.lastRequestAt ? ago(e.lastRequestAt) : "—"}</td>
           </tr>
         ))}
       </tbody>

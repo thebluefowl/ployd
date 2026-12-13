@@ -104,6 +104,74 @@ paths:
       responses:
         "302":
           description: Redirect to the dashboard, with the session cookie set on success.
+  /auth/providers:
+    get:
+      tags: [auth]
+      operationId: getAuthProviders
+      summary: The sign-in methods this install offers (for the sign-in page)
+      x-ployd-phase: 2
+      x-ployd-permission: public
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [github]
+                properties:
+                  github: { type: boolean, description: "GitHub OAuth sign-in is offered." }
+                  oidc:
+                    type: object
+                    description: Present when OIDC sign-in is configured (chart values signIn.oidc).
+                    required: [displayName]
+                    properties:
+                      displayName: { type: string, example: Okta }
+  /auth/oidc/login:
+    get:
+      tags: [auth]
+      operationId: oidcLogin
+      summary: Start OIDC sign-in (WP-18a)
+      description: |
+        Redirects to the configured OpenID Connect provider (authorization
+        code flow with PKCE and a nonce). 404 when OIDC is not configured.
+      x-ployd-phase: 2
+      x-ployd-permission: public
+      security: []
+      parameters:
+        - name: redirect_to
+          in: query
+          description: Path on the dashboard to return to after sign-in. Must be a relative path.
+          schema: { type: string }
+      responses:
+        "302":
+          description: Redirect to the provider.
+        "404": { $ref: "#/components/responses/NotFound" }
+  /auth/oidc/callback:
+    get:
+      tags: [auth]
+      operationId: oidcCallback
+      summary: Finish OIDC sign-in
+      description: |
+        Checks the state, exchanges the code, verifies the ID token and its
+        nonce, applies the sign-in rules (an OIDC group in
+        `signIn.oidcGroups`, an invited verified email, or a platform admin)
+        and the group-to-team mapping, and sets the session cookie. A
+        refused account is redirected to the dashboard's sign-in page with
+        `error=not_allowed`; a failed exchange or verification with
+        `error=oidc`.
+      x-ployd-phase: 2
+      x-ployd-permission: public
+      security: []
+      parameters:
+        - { name: code, in: query, schema: { type: string } }
+        - { name: state, in: query, required: true, schema: { type: string } }
+        - { name: error, in: query, description: "Set by the provider when it refused.", schema: { type: string } }
+      responses:
+        "302":
+          description: Redirect to the dashboard, with the session cookie set on success.
+        "400": { $ref: "#/components/responses/BadRequest" }
   /auth/logout:
     post:
       tags: [auth]
@@ -159,6 +227,29 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/InstallSettings" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  # --------------------------------------------------------------- users
+  /users:
+    get:
+      tags: [install]
+      operationId: listUsers
+      summary: Every user of the install, with their teams (platform admin area)
+      description: >-
+        `platformAdmin` is read from PloydConfig spec.platformAdmins (read-only;
+        no API writes it). Team membership is changed with setMember and
+        removeMember.
+      x-ployd-phase: 2
+      x-ployd-permission: platform-admin
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminUserList" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
   # --------------------------------------------------------------- teams
@@ -240,6 +331,33 @@ paths:
         "204": { description: "Deleted" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
+  /teams/{team}/quota:
+    parameters:
+      - $ref: "#/components/parameters/TeamId"
+    put:
+      tags: [teams]
+      operationId: setTeamQuota
+      summary: Set the team's quota overrides (platform admin area)
+      description: >-
+        Replaces the team's overrides; a field left out falls back to the
+        install default (InstallSettings.teamQuota). The operator applies the
+        result to the team namespace as a ResourceQuota and a LimitRange.
+      x-ployd-phase: 2
+      x-ployd-permission: platform-admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TeamQuota" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Team" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /teams/{team}/members:
     parameters:
       - $ref: "#/components/parameters/TeamId"
@@ -658,7 +776,7 @@ paths:
     post:
       tags: [env-vars]
       operationId: createEnvVar
-      description: Phase 1 accepts the production scope only; preview and branch scopes arrive in Phase 2.
+      description: "Scope production, preview (every preview) or branch:<name> (the previews of that branch; wins over preview for them)."
       x-ployd-phase: 1
       x-ployd-permission: "secrets:{env}"
       x-ployd-scope: env-var
@@ -778,8 +896,10 @@ paths:
       description: |
         Reading a secret value is not a permission (WP-18e). This action
         needs a reason; it is written to the audit log and the members of
-        the team with roles:manage are notified. Platform admins may use
-        it; who else may is decided in WP-18.
+        the team with roles:manage are notified (a `secret.revealed` event
+        the dashboard shows them). Platform admins may use it, and so may a
+        member whose role may change the variable (`secrets:<scope>` on its
+        project); nobody else.
       x-ployd-phase: 2
       x-ployd-permission: break-glass
       requestBody:
@@ -1709,6 +1829,8 @@ components:
           enum: [sleep_lru, queue]
           default: sleep_lru
         signIn: { $ref: "#/components/schemas/SignInRules" }
+        teamQuota: { $ref: "#/components/schemas/TeamQuota" }
+        retention: { $ref: "#/components/schemas/Retention" }
         githubApp:
           type: object
           readOnly: true
@@ -1725,6 +1847,57 @@ components:
         previewIdleMinutes: { type: integer, minimum: 1 }
         previewWhenFull: { type: string, enum: [sleep_lru, queue] }
         signIn: { $ref: "#/components/schemas/SignInRules" }
+        teamQuota: { $ref: "#/components/schemas/TeamQuota" }
+        retention: { $ref: "#/components/schemas/Retention" }
+    TeamQuota:
+      type: object
+      description: >-
+        Limits of one team namespace. In InstallSettings it is the default of
+        every team (from the chart's ployd.teamQuota); on a Team it holds that
+        team's overrides. Quantities use Kubernetes notation ("4", "500m",
+        "8Gi"). cpu, memory, storage and pods become the namespace's
+        ResourceQuota (requests.cpu, requests.memory and limits.memory,
+        requests.storage, pods); the default* fields its LimitRange.
+      properties:
+        cpu: { type: string, example: "8" }
+        memory: { type: string, example: 16Gi }
+        storage: { type: string, example: 50Gi }
+        pods: { type: integer, minimum: 1, maximum: 10000 }
+        maxReplicas: { type: integer, minimum: 1, maximum: 1000, description: Pod ceiling of one environment. }
+        defaultCpuRequest: { type: string, example: 100m }
+        defaultMemoryRequest: { type: string, example: 256Mi }
+        defaultMemoryLimit: { type: string, example: 512Mi }
+    Retention:
+      type: object
+      description: How long history is kept, in days.
+      properties:
+        logsDays: { type: integer, minimum: 1, maximum: 3650 }
+        metricsDays: { type: integer, minimum: 1, maximum: 3650 }
+        buildHistoryDays: { type: integer, minimum: 1, maximum: 3650 }
+        jobRunsDays: { type: integer, minimum: 1, maximum: 3650 }
+    AdminUser:
+      type: object
+      required: [user, platformAdmin, teams]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        platformAdmin: { type: boolean, readOnly: true, description: From PloydConfig spec.platformAdmins. }
+        teams:
+          type: array
+          items:
+            type: object
+            required: [team, roleId, roleName, projectIds]
+            properties:
+              team: { $ref: "#/components/schemas/Team" }
+              roleId: { type: string }
+              roleName: { type: string }
+              projectIds: { type: array, items: { type: string } }
+        createdAt: { type: string, format: date-time }
+    AdminUserList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/AdminUser" } }
+        nextCursor: { type: string }
     SignInRules:
       type: object
       description: Who may sign in. An account matching none is refused.
@@ -1741,6 +1914,7 @@ components:
         slug: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$" }
         name: { type: string }
         namespace: { type: string, description: "ployd-t-<slug>", readOnly: true }
+        quota: { $ref: "#/components/schemas/TeamQuota" }
         createdAt: { type: string, format: date-time }
     TeamCreate:
       type: object
@@ -2086,6 +2260,10 @@ components:
             target: { type: string, description: "CNAME target (or the gateway IP for an apex A record)." }
             ownershipRecord: { type: string, example: _ployd-challenge.www.acme.com }
             ownershipValue: { type: string }
+            addresses:
+              type: array
+              items: { type: string }
+              description: "Gateway IP addresses for an A record (an apex name cannot be a CNAME); absent when the install names none."
         message: { type: string, description: "What is wrong, when state is error." }
         lastCheckedAt: { type: string, format: date-time }
 

@@ -34,7 +34,11 @@
         "preview.deleted",
         "job.run.finished",
         "alert.fired",
-        "alert.resolved"
+        "alert.resolved",
+        "secret.revealed",
+        "domain.verified",
+        "domain.activated",
+        "domain.failed"
       ]
     },
     "occurredAt": {
@@ -786,6 +790,168 @@
               },
               "name": {
                 "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "secret.revealed"
+          }
+        }
+      },
+      "then": {
+        "description": "A secret value was read through the audited break-glass action (WP-18e). notify lists the team members with roles:manage, who the dashboard alerts.",
+        "required": [
+          "data",
+          "projectId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "envVarId",
+              "key",
+              "scope",
+              "reason",
+              "notify"
+            ],
+            "properties": {
+              "envVarId": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "scope": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 10,
+                "maxLength": 1000
+              },
+              "notify": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^usr_[0-9a-z]{26}$"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "domain.verified"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data",
+          "projectId",
+          "environmentId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "domainId",
+              "hostname"
+            ],
+            "properties": {
+              "domainId": {
+                "type": "string",
+                "pattern": "^dom_[0-9a-z]{26}$"
+              },
+              "hostname": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "domain.activated"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data",
+          "projectId",
+          "environmentId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "domainId",
+              "hostname"
+            ],
+            "properties": {
+              "domainId": {
+                "type": "string",
+                "pattern": "^dom_[0-9a-z]{26}$"
+              },
+              "hostname": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "domain.failed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data",
+          "projectId",
+          "environmentId"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "domainId",
+              "hostname",
+              "message"
+            ],
+            "properties": {
+              "domainId": {
+                "type": "string",
+                "pattern": "^dom_[0-9a-z]{26}$"
+              },
+              "hostname": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string",
+                "description": "Why the domain no longer checks out (DNS or TXT record)."
               }
             },
             "additionalProperties": false

@@ -335,23 +335,26 @@ func recvUpdate(t *testing.T, st edgev1.EdgeControlService_SessionClient) *edgev
 }
 
 // A rollback release serves the manifest of the release it reuses; a
-// verified custom domain routes like the environment's own hostname.
+// verified custom domain with its certificate issued routes like the
+// environment's own hostname (WP-17: verified but no certificate yet does
+// not).
 func TestLoadRoutesRollbackAndDomains(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	r1 := f.deploy(t, db.Release{})
 	r2 := f.deploy(t, db.Release{})
 	r3 := f.deploy(t, db.Release{Source: "rollback", RolledBackFrom: &r1.ID})
-	if _, err := f.store.Pool.Exec(ctx, `INSERT INTO domains (id, project_id, environment_id, hostname, verification_state, ownership_value)
-		VALUES ($1, $2, $3, 'www.acme.test', 'verified', 'x'), ($4, $2, $3, 'pending.acme.test', 'pending_dns', 'y')`,
-		db.NewID(db.PrefixDomain), f.project.ID, f.env.ID, db.NewID(db.PrefixDomain)); err != nil {
+	if _, err := f.store.Pool.Exec(ctx, `INSERT INTO domains (id, project_id, environment_id, hostname, verification_state, tls_state, ownership_value)
+		VALUES ($1, $2, $3, 'www.acme.test', 'verified', 'issued', 'x'), ($4, $2, $3, 'pending.acme.test', 'pending_dns', 'pending', 'y'),
+		($5, $2, $3, 'nocert.acme.test', 'verified', 'pending', 'z')`,
+		db.NewID(db.PrefixDomain), f.project.ID, f.env.ID, db.NewID(db.PrefixDomain), db.NewID(db.PrefixDomain)); err != nil {
 		t.Fatal(err)
 	}
 	routes, err := edgeserver.LoadRoutes(ctx, f.store.Pool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(routes) != 2 || routes["www.acme.test"] == nil || routes["pending.acme.test"] != nil {
+	if len(routes) != 2 || routes["www.acme.test"] == nil || routes["pending.acme.test"] != nil || routes["nocert.acme.test"] != nil {
 		t.Fatalf("routes: %v", routes)
 	}
 	r := routes["web.apps.test"]
@@ -425,5 +428,84 @@ func TestLoadRoutesNodeServerStatic(t *testing.T) {
 	if routes, _ := edgeserver.LoadRoutes(ctx, f.store.Pool); routes["web.apps.test"].GetSpa() == nil ||
 		routes["web.apps.test"].GetReleaseId() != spa.ID {
 		t.Fatalf("spa after server: %v", routes)
+	}
+}
+
+// WP-14: every node-server PREVIEW is in the route map, static manifest or
+// not, with its Service, its state for the wake proxy and the project's
+// preview protection; a production one without static files stays out
+// (the Gateway sends it straight to its Service).
+func TestLoadRoutesNodeServerPreview(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	branch := "feat"
+	prev, err := f.store.Environments.Create(ctx, db.Environment{ProjectID: f.project.ID, Kind: "preview",
+		RefBranch: &branch, Hostname: "web-feat.preview.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := "reg/acme/web@sha256:" + strings.Repeat("b", 64)
+	for _, env := range []string{f.env.ID, prev.ID} {
+		if err := f.store.WithTx(ctx, func(r *db.Repos) error {
+			rel, err := r.Releases.Create(ctx, db.Release{EnvironmentID: env, Source: "deploy", Workload: "node-server",
+				ImageRef: &img})
+			if err != nil {
+				return err
+			}
+			return r.Environments.SetCurrentRelease(ctx, env, rel.ID)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set := func(state string, asleep, protect bool) *edgev1.Route {
+		t.Helper()
+		if _, err := f.store.Pool.Exec(ctx, `UPDATE environments SET state = $2, asleep = $3 WHERE id = $1`,
+			prev.ID, state, asleep); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.store.Pool.Exec(ctx, `UPDATE projects SET protect_previews = $2 WHERE id = $1`,
+			f.project.ID, protect); err != nil {
+			t.Fatal(err)
+		}
+		routes, err := edgeserver.LoadRoutes(ctx, f.store.Pool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := routes["web.apps.test"]; ok {
+			t.Fatalf("production node-server without static files is routed by the edge: %v", routes)
+		}
+		return routes["web-feat.preview.test"]
+	}
+	r := set("sleeping", true, true)
+	srv := r.GetServer()
+	if r == nil || srv == nil || r.GetKind() != edgev1.EnvironmentKind_ENVIRONMENT_KIND_PREVIEW ||
+		r.GetEnvironmentId() != prev.ID ||
+		srv.GetServiceHost() != strings.ReplaceAll(prev.ID, "_", "-")+"."+f.team.Namespace+".svc.cluster.local" ||
+		srv.GetServicePort() != 80 || len(srv.GetStaticMounts()) != 0 ||
+		srv.GetState() != edgev1.ServerState_SERVER_STATE_SLEEPING ||
+		!r.GetProtection().GetEnabled() || r.GetProtection().GetTeamId() != f.team.ID {
+		t.Fatalf("sleeping preview route %v", r)
+	}
+	for _, c := range []struct {
+		state   string
+		asleep  bool
+		protect bool
+		want    edgev1.ServerState
+	}{
+		{"waking", false, true, edgev1.ServerState_SERVER_STATE_WAKING},
+		{"running", false, false, edgev1.ServerState_SERVER_STATE_RUNNING},
+		{"queued", true, true, edgev1.ServerState_SERVER_STATE_QUEUED},
+		{"running", true, true, edgev1.ServerState_SERVER_STATE_SLEEPING},
+	} {
+		r := set(c.state, c.asleep, c.protect)
+		if got := r.GetServer().GetState(); got != c.want {
+			t.Fatalf("%s asleep=%v: state %v, want %v", c.state, c.asleep, got, c.want)
+		}
+		if r.GetProtection().GetEnabled() != c.protect {
+			t.Fatalf("%s: protection %v", c.state, r.GetProtection())
+		}
+	}
+	if edgeserver.ServerState("production", "sleeping", true) != edgev1.ServerState_SERVER_STATE_RUNNING {
+		t.Fatal("a production server app is always RUNNING")
 	}
 }

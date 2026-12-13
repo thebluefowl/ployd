@@ -99,6 +99,32 @@ func TestExtract(t *testing.T) {
 	}
 }
 
+// The extracted tree is the image's build context and the app runs as
+// another user (uid 1000) than the build: every directory, the root
+// included, must be searchable by others.
+func TestExtractIsReadableByOtherUsers(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "src")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tgz := buildtest.TarGz(t, map[string]string{"a/b/c.txt": "c"})
+	if err := source.Extract(bytes.NewReader(tgz), dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{".", "a", "a/b"} {
+		fi, err := os.Stat(filepath.Join(dir, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm()&0o005 != 0o005 {
+			t.Errorf("%s is %v: other users cannot enter it", rel, fi.Mode().Perm())
+		}
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "a/b/c.txt")); err != nil || fi.Mode().Perm()&0o004 == 0 {
+		t.Errorf("a/b/c.txt is not readable by others: %v %v", fi, err)
+	}
+}
+
 func TestExtractRefusesEscapes(t *testing.T) {
 	t.Run("dotdot", func(t *testing.T) {
 		tgz := buildtest.TarGz(t, map[string]string{"../evil": "x"})

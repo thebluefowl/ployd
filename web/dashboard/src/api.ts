@@ -50,6 +50,16 @@ export function loginUrl(next: string): string {
   return `${API_BASE}/auth/github/login?redirect_to=${encodeURIComponent(next)}`;
 }
 
+export function oidcLoginUrl(next: string): string {
+  return `${API_BASE}/auth/oidc/login?redirect_to=${encodeURIComponent(next)}`;
+}
+
+export type Role = Schemas["Role"];
+export type Member = Schemas["Member"];
+export type ApiToken = Schemas["ApiToken"];
+export type Team = Schemas["Team"];
+export type PloydEvent = Schemas["Event"];
+
 export function buildLogsUrl(buildId: string): string {
   return `${API_BASE}/builds/${encodeURIComponent(buildId)}/logs`;
 }

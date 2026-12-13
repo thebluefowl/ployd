@@ -38,6 +38,7 @@ export function ProjectLayout() {
         </NavLink>
         <NavLink to={`/projects/${p.id}/env`}>Environment variables</NavLink>
         <NavLink to={`/projects/${p.id}/jobs`}>Jobs</NavLink>
+        <NavLink to={`/projects/${p.id}/domains`}>Domains</NavLink>
         <NavLink to={`/projects/${p.id}/settings`}>Settings</NavLink>
       </nav>
       <Outlet context={p} />

@@ -367,3 +367,82 @@ func TestNodeServerStaticRule(t *testing.T) {
 		}
 	}
 }
+
+// WP-14: a node-server PREVIEW is routed through ployd-edge (its wake
+// proxy, which also serves its static mounts and protects it), with the
+// wake hold on top of the app's timeout and the grant that lets the team's
+// route use the edge Service; production stays direct to the app Service.
+func TestNodeServerPreviewRoutesThroughEdge(t *testing.T) {
+	d := workload.NodeServer{EdgeNamespace: "ployd-system", EdgeService: "ployd-edge", EdgePort: 80}
+	in := nodeInput()
+	in.Environment.Spec.Kind = v1alpha1.EnvironmentPreview
+	in.Scaling = workload.Scaling{Min: 1, Max: 1}
+	in.Release.Spec.Workload.NodeServer.StaticMounts = []v1alpha1.StaticMount{{PathPrefix: "/_next/static/",
+		ManifestKey: "manifests/x.json"}}
+	backends := func(objs []client.Object) (refs []map[string]any, timeouts []any, grants int) {
+		for _, o := range objs {
+			u, ok := o.(*unstructured.Unstructured)
+			if !ok {
+				continue
+			}
+			switch u.GroupVersionKind() {
+			case workload.ReferenceGrantGVK:
+				grants++
+				if u.GetNamespace() != "ployd-system" {
+					t.Fatalf("grant in %s", u.GetNamespace())
+				}
+			case workload.HTTPRouteGVK:
+				rules, _, _ := unstructured.NestedSlice(u.Object, "spec", "rules")
+				for _, r := range rules {
+					rule := r.(map[string]any)
+					refs = append(refs, rule["backendRefs"].([]any)[0].(map[string]any))
+					timeouts = append(timeouts, rule["timeouts"])
+				}
+			}
+		}
+		return refs, timeouts, grants
+	}
+	objs, err := d.Render(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs, timeouts, grants := backends(objs)
+	if len(refs) != 1 || grants != 1 || refs[0]["name"] != "ployd-edge" || refs[0]["namespace"] != "ployd-system" ||
+		refs[0]["port"] != int64(80) {
+		t.Fatalf("preview route backends %v grants %d", refs, grants)
+	}
+	if timeouts[0].(map[string]any)["request"] != "90s" {
+		t.Fatalf("preview route timeout %v", timeouts)
+	}
+	// The app's own timeout plus the wake hold.
+	in.Release.Spec.Workload.NodeServer.RouteTimeoutSeconds = 120
+	objs, _ = d.Render(in)
+	if _, timeouts, _ := backends(objs); timeouts[0].(map[string]any)["request"] != "150s" {
+		t.Fatalf("preview route timeout %v", timeouts)
+	}
+	// Asleep: still routed to the edge (which wakes it), zero pods.
+	slept := d.Sleep(objs)
+	if refs, _, _ := backends(slept); len(refs) != 1 || refs[0]["name"] != "ployd-edge" {
+		t.Fatalf("sleeping preview route %v", refs)
+	}
+	for _, o := range slept {
+		if dep, ok := o.(*appsv1.Deployment); ok && *dep.Spec.Replicas != 0 {
+			t.Fatalf("asleep with %d replicas", *dep.Spec.Replicas)
+		}
+	}
+
+	// Production: straight to the app Service (the edge only gets the
+	// static mounts).
+	in.Environment.Spec.Kind = v1alpha1.EnvironmentProduction
+	objs, _ = d.Render(in)
+	refs, _, _ = backends(objs)
+	if len(refs) != 2 || refs[1]["name"] != in.Environment.Name || refs[1]["namespace"] != nil {
+		t.Fatalf("production backends %v", refs)
+	}
+	// No edge configured: a preview goes straight to its Service too.
+	in.Environment.Spec.Kind = v1alpha1.EnvironmentPreview
+	objs, _ = workload.NodeServer{}.Render(in)
+	if refs, _, grants := backends(objs); len(refs) != 1 || refs[0]["name"] != in.Environment.Name || grants != 0 {
+		t.Fatalf("preview without an edge %v", refs)
+	}
+}

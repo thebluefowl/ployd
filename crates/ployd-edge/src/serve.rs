@@ -9,9 +9,9 @@
 //! rule, so no rewrite can forward it to an app or a proxy target.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
 use http::header::{self, HeaderMap, HeaderName, HeaderValue};
@@ -26,6 +26,9 @@ use crate::manifest::{FileEntry, Manifest, match_pattern, substitute};
 use crate::metrics::Metrics;
 use crate::proxy::{Proxy, full};
 use crate::routes::{RouteTable, Routes, normalize_host};
+use crate::traffic::Traffic;
+use crate::upstream::{self, Upstream};
+use crate::wake::{self, Outcome, Waker};
 
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 pub type Body = http_body_util::combinators::BoxBody<Bytes, BoxError>;
@@ -77,8 +80,13 @@ pub struct Edge {
     pub content: Arc<Content>,
     pub proxy: Option<Proxy>,
     pub metrics: Arc<Metrics>,
-    /// Requests per environment since the last Traffic report.
-    pub traffic: Mutex<HashMap<String, u64>>,
+    /// Requests per environment since the last Traffic report, and
+    /// requests in flight to server-app previews.
+    pub traffic: Traffic,
+    /// Single-flight wakes of sleeping server-app previews (WP-14).
+    pub wake: Waker,
+    /// Forwards to server-app previews' Services.
+    pub upstream: Upstream,
 }
 
 impl Edge {
@@ -88,18 +96,22 @@ impl Edge {
         proxy: Option<Proxy>,
         metrics: Arc<Metrics>,
     ) -> Self {
+        let wake = Waker::new(wake::DEFAULT_QUEUE, Arc::clone(&metrics));
         Edge {
             routes,
             content,
             proxy,
             metrics,
-            traffic: Mutex::new(HashMap::new()),
+            traffic: Traffic::default(),
+            wake,
+            upstream: Upstream::new(),
         }
     }
 
-    /// Takes the per-environment request counts since the last call.
-    pub fn take_traffic(&self) -> HashMap<String, u64> {
-        std::mem::take(&mut *self.traffic.lock().unwrap())
+    /// The Traffic report since the last call (requests, and requests in
+    /// flight to proxied previews).
+    pub fn take_traffic(&self) -> Vec<pb::EnvironmentTraffic> {
+        self.traffic.take()
     }
 
     pub async fn handle<B>(&self, req: Request<B>) -> Response<Body>
@@ -131,12 +143,7 @@ impl Edge {
             );
         };
         if !route.environment_id.is_empty() {
-            *self
-                .traffic
-                .lock()
-                .unwrap()
-                .entry(route.environment_id.clone())
-                .or_default() += 1;
+            self.traffic.request(&route.environment_id);
         }
         let raw_path = req.uri().path().to_owned();
         let Ok(path) = percent_decode_str(&raw_path).decode_utf8() else {
@@ -152,6 +159,10 @@ impl Edge {
         }
         let mut resp = match &route.target {
             Some(pb::route::Target::Spa(_)) => self.spa(req, &route, &raw_path, &path).await,
+            Some(pb::route::Target::Server(t)) if is_preview(&route) => {
+                self.server_preview(req, &route, t, &table, &raw_path, &path)
+                    .await
+            }
             Some(pb::route::Target::Server(t)) => {
                 self.server_static(&req, t, &raw_path, &path).await
             }
@@ -441,6 +452,116 @@ impl Edge {
         }
     }
 
+    /// A server-app preview (WP-14): the Gateway sends its every request
+    /// here. Static mounts come from object storage; everything else goes
+    /// to the preview's Service, waking it first when it sleeps.
+    async fn server_preview(
+        &self,
+        req: Request<Body>,
+        route: &pb::Route,
+        t: &pb::ServerTarget,
+        table: &RouteTable,
+        raw_path: &str,
+        path: &str,
+    ) -> Response<Body> {
+        if static_mount(t, path).is_some() {
+            return self.server_static(&req, t, raw_path, path).await;
+        }
+        let env = route.environment_id.as_str();
+        let in_flight = self.traffic.start(env);
+        let resp = match pb::ServerState::try_from(t.state) {
+            Ok(pb::ServerState::Queued) => queued_page(0),
+            Ok(pb::ServerState::Sleeping | pb::ServerState::Waking)
+                if !self.wake.recently_awake(env) =>
+            {
+                self.hold(req, route, t, table).await
+            }
+            _ => self.forward(req, t, false).await,
+        };
+        // In flight until the body is sent (a stream counts while open).
+        resp.map(|b| {
+            b.map_frame(move |f| {
+                let _keep = &in_flight;
+                f
+            })
+            .boxed()
+        })
+    }
+
+    /// Holds `req` while the preview wakes, then forwards it.
+    async fn hold(
+        &self,
+        req: Request<Body>,
+        route: &pb::Route,
+        t: &pb::ServerTarget,
+        table: &RouteTable,
+    ) -> Response<Body> {
+        let Some(held) = self.wake.hold() else {
+            crate::log(&format!(
+                "wake queue full ({} held): refusing a request for {}",
+                self.wake.limit(),
+                route.hostname
+            ));
+            return busy_page();
+        };
+        let timeout = match table.settings.wake_timeout_seconds {
+            0 => wake::DEFAULT_TIMEOUT,
+            n => Duration::from_secs(u64::from(n)),
+        };
+        let target = wake::Target {
+            environment_id: route.environment_id.clone(),
+            hostname: normalize_host(&route.hostname),
+            service: service_of(t),
+        };
+        let mut rx = self.wake.join(&self.routes, &target, timeout);
+        let outcome = tokio::time::timeout(timeout, wake::outcome(&mut rx))
+            .await
+            .ok()
+            .flatten();
+        drop(held);
+        match outcome {
+            Some(Outcome::Ready) => self.forward(req, t, true).await,
+            Some(Outcome::Queued(pos)) => queued_page(pos),
+            Some(Outcome::Failed(msg)) => {
+                crate::log(&format!("wake of {} failed: {msg}", route.hostname));
+                failed_page(&msg)
+            }
+            None => starting_page(),
+        }
+    }
+
+    async fn forward(
+        &self,
+        req: Request<Body>,
+        t: &pb::ServerTarget,
+        retry: bool,
+    ) -> Response<Body> {
+        let Some((host, port)) = service_of(t) else {
+            return text(
+                StatusCode::BAD_GATEWAY,
+                "Bad gateway
+",
+            );
+        };
+        let timeout = match t.route_timeout_seconds {
+            0 => upstream::DEFAULT_TIMEOUT,
+            n => Duration::from_secs(u64::from(n)),
+        };
+        self.metrics
+            .upstream_requests
+            .fetch_add(1, Ordering::Relaxed);
+        self.upstream
+            .forward(
+                req,
+                &host,
+                port,
+                timeout,
+                retry,
+                self.proxy.as_ref().map(Proxy::geo),
+            )
+            .await
+    }
+
     async fn not_found(&self, req: &Request<Body>, m: &Manifest, raw_path: &str) -> Response<Body> {
         match m.files.get("/404.html") {
             Some(f) => self.file(req, m, raw_path, f, StatusCode::NOT_FOUND).await,
@@ -517,6 +638,114 @@ impl Edge {
         *r.headers_mut() = h;
         r
     }
+}
+
+fn is_preview(route: &pb::Route) -> bool {
+    route.kind == pb::EnvironmentKind::Preview as i32
+}
+
+/// The preview's Service, (host, port); port 80 when unset.
+fn service_of(t: &pb::ServerTarget) -> Option<(String, u16)> {
+    if t.service_host.is_empty() {
+        return None;
+    }
+    let port = u16::try_from(t.service_port)
+        .ok()
+        .filter(|p| *p != 0)
+        .unwrap_or(80);
+    Some((t.service_host.clone(), port))
+}
+
+fn html(status: StatusCode, retry_after: &'static str, body: String) -> Response<Body> {
+    let mut r = Response::new(full(Bytes::from(body)));
+    *r.status_mut() = status;
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert(header::RETRY_AFTER, HeaderValue::from_static(retry_after));
+    r
+}
+
+fn page(title: &str, refresh: u32, msg: &str) -> String {
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"{refresh}\">\
+<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title>\
+<style>body{{font:16px system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 1rem;color:#222}}\
+p{{color:#555}}</style></head><body><h1>{title}</h1><p>{msg}</p></body></html>\n"
+    )
+}
+
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// The "Preview queued" page: the install's preview cap is full.
+pub fn queued_page(position: u32) -> Response<Body> {
+    let pos = if position > 0 {
+        format!(" It is number {position} in the queue.")
+    } else {
+        String::new()
+    };
+    html(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "10",
+        page(
+            "Preview queued",
+            10,
+            &format!(
+                "Every preview slot on this Ployd install is in use. This preview starts as soon as one frees up.{pos} This page refreshes by itself."
+            ),
+        ),
+    )
+}
+
+/// The hold queue of this replica is full.
+fn busy_page() -> Response<Body> {
+    html(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "5",
+        page(
+            "Preview starting",
+            5,
+            "This preview is starting and too many requests are waiting for it. This page refreshes by itself.",
+        ),
+    )
+}
+
+/// The wake did not finish within the wake timeout.
+fn starting_page() -> Response<Body> {
+    html(
+        StatusCode::GATEWAY_TIMEOUT,
+        "5",
+        page(
+            "Preview starting",
+            5,
+            "This preview is taking longer than usual to start. This page refreshes by itself.",
+        ),
+    )
+}
+
+fn failed_page(msg: &str) -> Response<Body> {
+    let detail = if msg.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", escape(msg))
+    };
+    html(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "30",
+        page(
+            "Preview unavailable",
+            30,
+            &format!("This preview cannot be started{detail}."),
+        ),
+    )
 }
 
 fn is_read(m: &Method) -> bool {

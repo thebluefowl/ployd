@@ -124,6 +124,15 @@ type Environment struct {
 	LastRequestAt    *time.Time `db:"last_request_at"`
 	CreatedAt        time.Time  `db:"created_at"`
 	UpdatedAt        time.Time  `db:"updated_at"`
+	// Previews (migrations 00060 and 00100, WP-12).
+	Asleep             bool       `db:"asleep"`
+	FromFork           bool       `db:"from_fork"`
+	LastPushAt         *time.Time `db:"last_push_at"`
+	QueuedAt           *time.Time `db:"queued_at"`
+	OpenConnections    int        `db:"open_connections"`
+	HeadSHA            *string    `db:"head_sha"`
+	GithubDeploymentID *int64     `db:"github_deployment_id"`
+	GithubCommentID    *int64     `db:"github_comment_id"`
 }
 
 // EnvironmentRepo stores environments.
@@ -136,8 +145,10 @@ func (r *EnvironmentRepo) Create(ctx context.Context, e Environment) (Environmen
 		e.State = "building"
 	}
 	return one[Environment](ctx, r.db, insertSQL("environments",
-		[]string{"id", "project_id", "kind", "ref_branch", "ref_pr", "hostname", "state"}, colsOf[Environment]()),
-		idOr(e.ID, PrefixEnvironment), e.ProjectID, e.Kind, e.RefBranch, e.RefPR, e.Hostname, e.State)
+		[]string{"id", "project_id", "kind", "ref_branch", "ref_pr", "hostname", "state", "from_fork", "last_push_at",
+			"head_sha"}, colsOf[Environment]()),
+		idOr(e.ID, PrefixEnvironment), e.ProjectID, e.Kind, e.RefBranch, e.RefPR, e.Hostname, e.State, e.FromFork,
+		e.LastPushAt, e.HeadSHA)
 }
 
 // Get returns the environment with id.

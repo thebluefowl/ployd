@@ -108,6 +108,10 @@ type Route struct {
 
 // ParentRef is one Gateway listener a route attaches to.
 type ParentRef struct {
+	// Kind is "Gateway" when empty, or "ListenerSet" (a custom domain's
+	// listener, WP-17).
+	Kind string
+	// Namespace is "" for the route's own namespace.
 	Namespace   string
 	Name        string
 	SectionName string

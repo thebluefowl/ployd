@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/thebluefowl/ployd/test/fixtures"
+	"github.com/thebluefowl/ployd/test/fixtures/gen"
 )
 
 // WP-15: Next.js and NestJS on kind.
@@ -294,7 +295,7 @@ func TestNextAppShape(t *testing.T) {
 		t.Fatalf("%d of %d routes misbehave:\n%s", len(problems), len(paths), strings.Join(problems, "\n"))
 	}
 	// The traced .pptx is in the standalone output.
-	resp, body := get(t, client, base+"/api/files/sample", cookie)
+	resp, body := get(t, client, base+"/"+gen.SampleFileRoute, cookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"zip":true`) {
 		t.Fatalf("sample file: %d %s", resp.StatusCode, body)
 	}

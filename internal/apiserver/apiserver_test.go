@@ -5,11 +5,13 @@ package apiserver_test
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"net/http"
 	"strings"
 	"testing"
 
 	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
+	"github.com/thebluefowl/ployd/internal/apiserver"
 	"github.com/thebluefowl/ployd/internal/db"
 	fakegh "github.com/thebluefowl/ployd/internal/fakes/github"
 )
@@ -447,8 +449,10 @@ func TestEnvVars(t *testing.T) {
 	if code, b := mk(bob, "API_KEY", "runtime", "production"); code != http.StatusForbidden {
 		t.Fatalf("developer writing a production var: %d %s", code, b)
 	}
-	if code, b := mk(alice, "API_KEY", "runtime", "preview"); code != http.StatusBadRequest {
-		t.Fatalf("preview scope in Phase 1: %d %s", code, b)
+	for _, scope := range []string{"staging", "branch:", "branch:a b"} {
+		if code, b := mk(alice, "API_KEY", "runtime", scope); code != http.StatusBadRequest {
+			t.Fatalf("scope %q: %d %s", scope, code, b)
+		}
 	}
 	if code, b := mk(alice, "PUBLIC_X", "runtime_public", "production"); code != http.StatusBadRequest {
 		t.Fatalf("runtime_public without runtimePublicEnv: %d %s", code, b)
@@ -520,15 +524,6 @@ func TestGuard(t *testing.T) {
 	}
 	if code, _ := e.bearer("pld_nope").do("GET", "/me", nil, nil); code != http.StatusUnauthorized {
 		t.Fatalf("unknown token: %d", code)
-	}
-	// Phase 2+ operations are 501 with the error body.
-	for _, c := range []struct{ method, path string }{
-		{"POST", "/teams"}, {"GET", "/tokens"}, {"POST", "/releases/" + "rel_x/promote"},
-	} {
-		code, b := alice.do(c.method, c.path, map[string]any{}, nil)
-		if code != http.StatusNotImplemented || errCode(b) != "not_implemented" {
-			t.Fatalf("%s %s: %d %s", c.method, c.path, code, b)
-		}
 	}
 	// A member of another team does not see the project.
 	other, err := e.store.Teams.Create(e.ctx, db.Team{Slug: "other", Name: "Other"})
@@ -632,7 +627,9 @@ func TestGuard(t *testing.T) {
 }
 
 // PLOYD_DEV_BOOTSTRAP_TOKEN: the token works as the default team's Owner
-// and can create a project (the kind e2e harness relies on this).
+// and can create a project, and as the platform admin it was made for, so
+// it can create a team (the kind e2e harness relies on both). A team API
+// token left with the same secret by an earlier Bootstrap is replaced.
 func TestBootstrapToken(t *testing.T) {
 	e := newEnv(t)
 	for range 2 { // idempotent
@@ -640,11 +637,21 @@ func TestBootstrapToken(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n := e.count(`SELECT count(*) FROM api_tokens`); n != 1 {
-		t.Fatalf("%d tokens", n)
+	if n := e.count(`SELECT count(*) FROM user_tokens`); n != 1 {
+		t.Fatalf("%d personal tokens", n)
+	}
+	if n := e.count(`SELECT count(*) FROM api_tokens`); n != 0 {
+		t.Fatalf("%d team tokens", n)
 	}
 	c := e.bearer("pld_dev_bootstrap")
+	var me apiv1.Me
+	if code, b := c.do("GET", "/me", nil, &me); code != http.StatusOK || !me.PlatformAdmin {
+		t.Fatalf("GET /me: %d %s", code, b)
+	}
 	team := defaultTeam(t, c)
+	if code, b := c.do("POST", "/teams", apiv1.TeamCreate{Slug: "second", Name: "Second"}, nil); code != http.StatusCreated {
+		t.Fatalf("create team: %d %s", code, b)
+	}
 	repo := e.gh.AddRepo("acme", "spa")
 	inst := e.gh.AddInstallation("acme", repo)
 	p := e.createProject(c, team.Id, repo, inst)
@@ -657,7 +664,44 @@ func TestBootstrapToken(t *testing.T) {
 	}
 }
 
-// Every Phase 2+ operation answers 501 with the standard error body.
+// An install bootstrapped before the token became personal kept a team
+// token with the secret: the next Bootstrap replaces it, so the secret
+// carries the admin's platform-admin standing.
+func TestBootstrapReplacesTeamToken(t *testing.T) {
+	e := newEnv(t)
+	if err := e.api.Bootstrap(e.ctx, "pld_dev_bootstrap", "ployd-dev-admin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.store.Pool.Exec(e.ctx, `DELETE FROM user_tokens`); err != nil {
+		t.Fatal(err)
+	}
+	team, err := e.store.Teams.GetBySlug(e.ctx, apiserver.DefaultTeamSlug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := e.store.Roles.GetByTemplate(e.ctx, team.ID, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("pld_dev_bootstrap"))
+	if _, err := e.store.Tokens.Create(e.ctx, db.APIToken{TeamID: team.ID, Name: "dev-bootstrap", Prefix: "pld_dev_",
+		Hash: sum[:], RoleID: owner.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.api.Bootstrap(e.ctx, "pld_dev_bootstrap", "ployd-dev-admin"); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(`SELECT count(*) FROM api_tokens`); n != 0 {
+		t.Fatalf("%d team tokens", n)
+	}
+	var me apiv1.Me
+	if code, b := e.bearer("pld_dev_bootstrap").do("GET", "/me", nil, &me); code != http.StatusOK || !me.PlatformAdmin {
+		t.Fatalf("GET /me: %d %s", code, b)
+	}
+}
+
+// Every operation not served yet (a later phase, or listed in notYet)
+// answers 501 with the standard error body.
 func TestEveryLaterPhaseOperationIs501(t *testing.T) {
 	e := newEnv(t)
 	spec, err := apiv1.GetSpec()
@@ -668,7 +712,9 @@ func TestEveryLaterPhaseOperationIs501(t *testing.T) {
 	n := 0
 	for path, item := range spec.Paths.Map() {
 		for method, op := range item.Operations() {
-			if ph, ok := op.Extensions["x-ployd-phase"].(float64); !ok || ph < 2 {
+			ph, _ := op.Extensions["x-ployd-phase"].(float64)
+			id := strings.ToLower(op.OperationID[:1]) + op.OperationID[1:]
+			if _, pending := apiserver.NotYet[id]; !pending && int(ph) <= apiserver.ReleasePhase {
 				continue
 			}
 			p := path
@@ -683,7 +729,7 @@ func TestEveryLaterPhaseOperationIs501(t *testing.T) {
 			n++
 		}
 	}
-	if n < 20 {
-		t.Fatalf("only %d later-phase operations found", n)
+	if n != len(apiserver.NotYet) {
+		t.Fatalf("%d operations answered 501, notYet lists %d", n, len(apiserver.NotYet))
 	}
 }

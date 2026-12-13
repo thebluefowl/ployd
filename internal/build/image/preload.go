@@ -36,10 +36,25 @@ const (
 const PreloadOption = "--require " + PreloadPath
 
 // InstallPreload writes the preload's files under contextDir/PreloadDir.
+//
+// The directories are world-readable (0755) and the files 0644 because
+// the image keeps the modes of the build context and the app runs as a
+// different user (uid 1000, the restricted securityContext of app and
+// pre-deploy pods) from the build: with 0750 directories Node could not
+// open the preload and every server pod exited with "Cannot find module
+// '/app/.ployd/functions/index.cjs'" (wave 7 e2e-previews and
+// e2e-predeploy).
 func InstallPreload(contextDir string) error {
 	dir := filepath.Join(contextDir, filepath.FromSlash(PreloadDir))
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // read by the app's user in the image
 		return fmt.Errorf("image: preload: %w", err)
+	}
+	// MkdirAll leaves an existing directory's mode alone and is subject
+	// to the umask; set both levels explicitly.
+	for _, d := range []string{filepath.Dir(dir), dir} {
+		if err := os.Chmod(d, 0o755); err != nil { //nolint:gosec // read by the app's user in the image
+			return fmt.Errorf("image: preload: %w", err)
+		}
 	}
 	entries, err := preloadFS.ReadDir("preload")
 	if err != nil {

@@ -258,6 +258,27 @@ ployd:
   # Emails or GitHub logins. Required: the chart refuses an empty list, and
   # there is no API that changes it.
   platformAdmins: []
+  # WP-18: the default limits of every team namespace ployd-t-<slug>
+  # (ResourceQuota requests.cpu, requests/limits.memory, requests.storage,
+  # pods; LimitRange defaults of a container that names none). A team's own
+  # overrides are set in the admin area (PUT /teams/{team}/quota); a field
+  # left empty here uses the built-in default (internal/teamquota).
+  teamQuota:
+    cpu: "8"
+    memory: 16Gi
+    storage: 50Gi
+    pods: 100
+    defaultCpuRequest: 100m
+    defaultMemoryRequest: 256Mi
+    defaultMemoryLimit: 512Mi
+  # WP-18: how long history is kept, in days (the admin area changes it).
+  # jobRunsDays prunes job run history; the others are shown and kept for
+  # the observability stack.
+  retention:
+    logsDays: 14
+    metricsDays: 30
+    buildHistoryDays: 90
+    jobRunsDays: 30
 
 # WP-08: the shared Gateway "ployd" (in this namespace), the wildcard
 # Certificate "ployd-wildcard" for *.<mainDomain> and one HTTPRoute per SPA
@@ -285,6 +306,25 @@ gateway:
     existingSecret: ""
     certManagerNamespace: cert-manager
 
+# Custom domains (WP-17). ployd-api checks each domain's DNS every
+# checkInterval: a CNAME to target (default cname.<mainDomain>, which the
+# main domain's wildcard record already sends to the gateway) or an A record
+# to one of addresses, plus TXT _ployd-challenge.<host> with the project's
+# token. ployd-operator then gets a certificate from issuer (HTTP-01 through
+# the Gateway) and attaches the hostname through a ListenerSet.
+domains:
+  target: ""
+  # Gateway IPs for apex A records; shown in the dashboard's instructions.
+  addresses: []
+  # DNS server ployd-api asks (host:port); empty: the cluster's resolver.
+  nameserver: ""
+  checkInterval: 1m
+  # cert-manager issuer of custom-domain certificates. Empty: with
+  # gateway.acme.enabled, the chart's HTTP-01 ClusterIssuer
+  # <gateway.acme.name>-http01; otherwise gateway.issuer (kind: the dev CA).
+  issuer: ""
+  issuerKind: ClusterIssuer
+
 # ployd-edge (WP-07): serves every SPA environment from object storage.
 edge:
   enabled: true
@@ -297,6 +337,9 @@ edge:
     key: token
   memoryCacheMB: 256
   diskCacheMB: 2048
+  # Requests one replica holds while sleeping server-app previews wake
+  # (WP-14); past it a request gets a 503 with Retry-After at once.
+  wakeQueue: 1000
   # The cluster's pod and service CIDRs: proxy rewrites never reach them,
   # even when they are public ranges.
   clusterCIDRs: []
@@ -454,6 +497,28 @@ github:
   webhookSecret: ""
   # A Secret with keys app-private-key, webhook-secret, client-secret.
   existingSecret: ""
+
+# WP-18a: sign-in with an OpenID Connect provider (Okta, Google Workspace,
+# Entra ID, Keycloak) beside GitHub. Off while issuer is empty. Register
+# <publicURL>/api/v1/auth/oidc/callback as the redirect URI at the
+# provider. Who may sign in is the install's signIn rules (oidcGroups,
+# invitedEmails; set in the admin area); teamMapping makes members of a
+# provider group members of a team on sign-in.
+signIn:
+  oidc:
+    issuer: ""
+    clientId: ""
+    clientSecret: ""
+    # A Secret with key client-secret (instead of clientSecret).
+    existingSecret: ""
+    # Requested besides openid; empty: email, profile, groups.
+    scopes: []
+    groupsClaim: groups
+    # Label of the dashboard's sign-in button.
+    displayName: SSO
+    # e.g. [{group: platform-team, team: default, role: owner}]; role is a
+    # role name or default template of that team (default developer).
+    teamMapping: []
 
 # WP-32: backups of the control-plane Postgres. Mirrored into PloydConfig
 # spec.backup; with postgres.mode cnpg the chart renders a barman-cloud

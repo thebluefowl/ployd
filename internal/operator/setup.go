@@ -26,8 +26,11 @@
 //     the Service, HPA in production), materialises the runtime env from
 //     Postgres into a per-Environment Secret, judges the rollout (a failed
 //     one keeps the old pods serving and writes deploy.failed once) and
-//     scales previews to zero and back (Environment.spec.asleep). Team
-//     namespaces get default-deny NetworkPolicies.
+//     scales previews to zero and back (Environment.spec.asleep).
+//   - Team namespaces (teamns.go, WP-18 d) are projected from the outbox
+//     kind "team" and every team in Postgres: PodSecurity "restricted"
+//     (enforced), a ResourceQuota and a LimitRange from the team's quota,
+//     and default-deny NetworkPolicies; a deleted team's namespace goes.
 //   - A release with a pre-deploy command (ployd.toml [deploy] pre, WP-30)
 //     runs it once as a Job on its image before anything of it is rendered
 //     (predeploy.go); a failure fails the deploy and the old release keeps
@@ -87,6 +90,9 @@ func Setup(mgr ctrl.Manager, store *Store, cfg Config) error {
 		cfg.Workloads.Hooks.PreDeploy = pd.Run
 	}
 	if err := setupControllers(mgr, store, p, cfg); err != nil {
+		return err
+	}
+	if err := setupTeamNamespaces(mgr, store, p); err != nil {
 		return err
 	}
 	return mgr.Add(&Outbox{Store: store, Projector: p, Log: mgr.GetLogger().WithName("outbox"),

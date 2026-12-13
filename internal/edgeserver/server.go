@@ -28,6 +28,7 @@ import (
 
 	"github.com/thebluefowl/ployd/internal/db"
 	edgev1 "github.com/thebluefowl/ployd/internal/edge/v1"
+	"github.com/thebluefowl/ployd/internal/previews"
 )
 
 // Config configures a Server.
@@ -45,7 +46,13 @@ type Config struct {
 	// Settings is sent in every snapshot (default wake timeout 30 s,
 	// traffic report 10 s).
 	Settings *edgev1.EdgeSettings
-	Logger   *slog.Logger
+	// AccessKeys verify preview access tokens and share links (sent in
+	// every snapshot; internal/previews.Signer).
+	AccessKeys []*edgev1.AccessKey
+	// PreviewSettings returns the preview cap settings a Wake is decided
+	// with (default previews.DefaultSettings).
+	PreviewSettings func(context.Context) previews.Settings
+	Logger          *slog.Logger
 }
 
 // Server implements edgev1.EdgeControlServiceServer.
@@ -92,6 +99,9 @@ func New(cfg Config) *Server {
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
+	}
+	if cfg.PreviewSettings == nil {
+		cfg.PreviewSettings = func(context.Context) previews.Settings { return previews.DefaultSettings() }
 	}
 	return &Server{
 		cfg:    cfg,
@@ -262,6 +272,7 @@ func (s *Server) snapshotLocked() *edgev1.RouteSnapshot {
 		Routes:      rs,
 		GeneratedAt: timestamppb.Now(),
 		Settings:    proto.Clone(s.cfg.Settings).(*edgev1.EdgeSettings),
+		AccessKeys:  cloneKeys(s.cfg.AccessKeys),
 	}
 }
 
@@ -342,9 +353,10 @@ func (s *Server) Session(stream edgev1.EdgeControlService_SessionServer) error {
 				sub.acked = v.Ack.GetRevision()
 				s.mu.Unlock()
 			case *edgev1.SessionRequest_Wake:
-				// Server-app previews (WP-13): flip the environment awake
-				// in Postgres; the operator scales it up.
-				res, err := Wake(stream.Context(), s.cfg.Store, v.Wake.GetEnvironmentId())
+				// Server-app previews: wake under the preview cap
+				// (internal/previews); the operator scales it up.
+				res, err := WakeWith(stream.Context(), s.cfg.Store, v.Wake.GetEnvironmentId(),
+					s.cfg.PreviewSettings(stream.Context()))
 				if err != nil {
 					log.Warn("wake failed", "environment", v.Wake.GetEnvironmentId(), "err", err)
 					res = &edgev1.WakeResult{EnvironmentId: v.Wake.GetEnvironmentId(),
@@ -356,8 +368,13 @@ func (s *Server) Session(stream edgev1.EdgeControlService_SessionServer) error {
 				case <-stream.Context().Done():
 					return
 				}
-			case *edgev1.SessionRequest_Traffic, *edgev1.SessionRequest_Hello:
-				// Traffic drives the preview idle timer (WP-13).
+			case *edgev1.SessionRequest_Traffic:
+				// Traffic drives the preview idle timer and keeps previews
+				// with open connections awake (internal/previews.Sweep).
+				if err := s.recordTraffic(stream.Context(), v.Traffic); err != nil {
+					log.Warn("traffic report not recorded", "err", err)
+				}
+			case *edgev1.SessionRequest_Hello:
 			}
 		}
 	}()
@@ -384,6 +401,26 @@ func (s *Server) Session(stream edgev1.EdgeControlService_SessionServer) error {
 			}
 		}
 	}
+}
+
+func (s *Server) recordTraffic(ctx context.Context, t *edgev1.Traffic) error {
+	ts := make([]previews.Traffic, 0, len(t.GetEnvironments()))
+	for _, e := range t.GetEnvironments() {
+		if e.GetEnvironmentId() == "" {
+			continue
+		}
+		ts = append(ts, previews.Traffic{EnvironmentID: e.GetEnvironmentId(), Requests: e.GetRequests(),
+			OpenConnections: e.GetOpenConnections()})
+	}
+	return previews.RecordTraffic(ctx, s.cfg.Store.Pool, time.Now(), ts)
+}
+
+func cloneKeys(ks []*edgev1.AccessKey) []*edgev1.AccessKey {
+	out := make([]*edgev1.AccessKey, len(ks))
+	for i, k := range ks {
+		out[i] = proto.Clone(k).(*edgev1.AccessKey)
+	}
+	return out
 }
 
 // authorize checks `authorization: Bearer <PLOYD_EDGE_TOKEN>` in constant

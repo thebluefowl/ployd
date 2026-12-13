@@ -39,12 +39,71 @@ type PloydConfigSpec struct {
 	// +kubebuilder:validation:Enum=sleep_lru;queue
 	// +kubebuilder:default=sleep_lru
 	PreviewWhenFull string `json:"previewWhenFull,omitempty"`
+	// TeamQuota is the default limit of every team namespace (WP-18):
+	// the operator renders it as the namespace's ResourceQuota and
+	// LimitRange, with a team's own overrides (teams.quota) on top. Set
+	// from the chart's ployd.teamQuota and from PATCH /install.
+	// +optional
+	TeamQuota *TeamQuotaSpec `json:"teamQuota,omitempty"`
+	// Retention of history, in days (WP-18). Set from the chart's
+	// ployd.retention and from PATCH /install.
+	// +optional
+	Retention *RetentionSpec `json:"retention,omitempty"`
 	// Backup describes how the control-plane Postgres is backed up (WP-32).
 	// Mirrored from the chart's backup values; with postgres.mode cnpg the
 	// chart also renders the CloudNativePG backup objects from the same
 	// values. Informational for the API and the admin area.
 	// +optional
 	Backup *BackupSpec `json:"backup,omitempty"`
+}
+
+// TeamQuotaSpec limits one team namespace. Quantities are Kubernetes
+// quantities ("8", "500m", "16Gi"); empty or zero means the built-in
+// default.
+type TeamQuotaSpec struct {
+	// CPU is the namespace's total CPU requests (requests.cpu).
+	// +optional
+	CPU string `json:"cpu,omitempty"`
+	// Memory is the namespace's total memory requests and limits
+	// (requests.memory, limits.memory).
+	// +optional
+	Memory string `json:"memory,omitempty"`
+	// Storage is the namespace's total PVC requests (requests.storage).
+	// +optional
+	Storage string `json:"storage,omitempty"`
+	// Pods is the most pods the namespace may hold.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	Pods int32 `json:"pods,omitempty"`
+	// MaxReplicas is the pod ceiling of one environment.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	MaxReplicas int32 `json:"maxReplicas,omitempty"`
+	// DefaultCPURequest, DefaultMemoryRequest and DefaultMemoryLimit are
+	// the LimitRange defaults of a container that names none.
+	// +optional
+	DefaultCPURequest string `json:"defaultCpuRequest,omitempty"`
+	// +optional
+	DefaultMemoryRequest string `json:"defaultMemoryRequest,omitempty"`
+	// +optional
+	DefaultMemoryLimit string `json:"defaultMemoryLimit,omitempty"`
+}
+
+// RetentionSpec is how long history is kept, in days; zero means the
+// default (logs 14, metrics 30, build history 90, job runs 30).
+type RetentionSpec struct {
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	LogsDays int32 `json:"logsDays,omitempty"`
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	MetricsDays int32 `json:"metricsDays,omitempty"`
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	BuildHistoryDays int32 `json:"buildHistoryDays,omitempty"`
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	JobRunsDays int32 `json:"jobRunsDays,omitempty"`
 }
 
 // BackupSpec is the control-plane Postgres backup configuration: base

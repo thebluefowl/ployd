@@ -116,7 +116,7 @@ var ErrNotAllowed = errors.New("this account is not allowed to sign in")
 // allowedToSignIn applies the rules: a platform admin always may; else the
 // account must belong to an allowed GitHub organisation or have an
 // invited email. With no rules set, only platform admins may sign in.
-// OIDC groups come with WP-18.
+// OIDC sign-in has its own rules (allowedOIDC, oidc.go).
 func allowedToSignIn(gu GitHubUser, rules db.SignInRules, info InstallInfo) bool {
 	if info.IsPlatformAdmin(gu.Email, gu.Login) {
 		return true
@@ -178,31 +178,35 @@ func (s *Server) SignIn(ctx context.Context, gu GitHubUser) (db.User, error) {
 			}
 		}
 		out = u
-		ms, err := rp.Memberships.ListByUser(ctx, u.ID)
-		if err != nil || len(ms) > 0 {
-			return err
-		}
-		// First sign-in: join the default team, as Owner when the team has
-		// nobody yet, else as Developer.
-		members, err := rp.Memberships.ListByTeam(ctx, team.ID)
-		if err != nil {
-			return err
-		}
-		tmpl := string(authz.TemplateDeveloper)
-		if len(members) == 0 {
-			tmpl = string(authz.TemplateOwner)
-		}
-		role, err := rp.Roles.GetByTemplate(ctx, team.ID, tmpl)
-		if err != nil {
-			return err
-		}
-		if _, err := rp.Memberships.Add(ctx, u.ID, team.ID, role.ID, nil); err != nil {
-			return err
-		}
-		return s.auditTx(ctx, rp, &Caller{User: u}, team.ID, "member.joined", "user", u.ID,
-			map[string]any{"role": role.Name, "via": "first sign-in"})
+		return s.joinDefaultTeam(ctx, rp, u, team, "first sign-in")
 	})
 	return out, err
+}
+
+// joinDefaultTeam makes u, when a member of no team, a member of the
+// default team: as Owner when the team has nobody yet, else as Developer.
+func (s *Server) joinDefaultTeam(ctx context.Context, rp *db.Repos, u db.User, team db.Team, via string) error {
+	ms, err := rp.Memberships.ListByUser(ctx, u.ID)
+	if err != nil || len(ms) > 0 {
+		return err
+	}
+	members, err := rp.Memberships.ListByTeam(ctx, team.ID)
+	if err != nil {
+		return err
+	}
+	tmpl := string(authz.TemplateDeveloper)
+	if len(members) == 0 {
+		tmpl = string(authz.TemplateOwner)
+	}
+	role, err := rp.Roles.GetByTemplate(ctx, team.ID, tmpl)
+	if err != nil {
+		return err
+	}
+	if _, err := rp.Memberships.Add(ctx, u.ID, team.ID, role.ID, nil); err != nil {
+		return err
+	}
+	return s.auditTx(ctx, rp, &Caller{User: u}, team.ID, "member.joined", "user", u.ID,
+		map[string]any{"role": role.Name, "via": via})
 }
 
 // ensureDefaultTeam returns the default team, creating it with the three
@@ -213,22 +217,8 @@ func (s *Server) ensureDefaultTeam(ctx context.Context) (db.Team, error) {
 		return t, err
 	}
 	err = s.store.WithTx(ctx, func(rp *db.Repos) error {
-		t, err = rp.Teams.Create(ctx, db.Team{Slug: DefaultTeamSlug, Name: "Default"})
-		if err != nil {
-			return err
-		}
-		for _, tmpl := range authz.Templates() {
-			ar, _ := authz.TemplateRole(tmpl)
-			perms := make([]string, len(ar.Permissions))
-			for i, p := range ar.Permissions {
-				perms[i] = string(p)
-			}
-			if _, err := rp.Roles.Create(ctx, db.Role{TeamID: t.ID, Name: ar.Name, Template: string(tmpl),
-				Permissions: perms}); err != nil {
-				return err
-			}
-		}
-		return nil
+		t, err = seedTeam(ctx, rp, DefaultTeamSlug, "Default")
+		return err
 	})
 	if errors.Is(err, db.ErrConflict) {
 		// Another replica made it first.
@@ -239,8 +229,13 @@ func (s *Server) ensureDefaultTeam(ctx context.Context) (db.Team, error) {
 
 // Bootstrap is the dev-only PLOYD_DEV_BOOTSTRAP_TOKEN: it makes (once) a
 // platform-admin user with GitHub login `login`, the default team with
-// that user as Owner, and an API token with secret `token` and the Owner
-// role in the default team. Running it again changes nothing.
+// that user as Owner, and a personal API token of that user with secret
+// `token`, limited to no team, so it acts as the user: Owner of the
+// default team and platform admin (the kind e2e jobs create teams with
+// it). A team API token would not do: it acts only in its own team with
+// its role and never has platform-admin standing (WP-18b). A team token
+// with the same secret, left by an earlier Bootstrap, is replaced.
+// Running it again changes nothing.
 func (s *Server) Bootstrap(ctx context.Context, token, login string) error {
 	if token == "" {
 		return errors.New("apiserver: empty bootstrap token")
@@ -268,7 +263,16 @@ func (s *Server) Bootstrap(ctx context.Context, token, login string) error {
 		} else if err != nil {
 			return err
 		}
-		if _, err := rp.Tokens.GetByHash(ctx, hashSecret(token)); err == nil {
+		// The team token lookup comes first in tokenCaller, so an old
+		// team token with this secret would shadow the personal one.
+		if old, err := rp.Tokens.GetByHash(ctx, hashSecret(token)); err == nil {
+			if err := rp.Tokens.Delete(ctx, old.ID); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, db.ErrNotFound) {
+			return err
+		}
+		if _, err := rp.UserTokens().GetByHash(ctx, hashSecret(token)); err == nil {
 			return nil
 		} else if !errors.Is(err, db.ErrNotFound) {
 			return err
@@ -277,8 +281,8 @@ func (s *Server) Bootstrap(ctx context.Context, token, login string) error {
 		if len(prefix) > 8 {
 			prefix = prefix[:8]
 		}
-		_, err = rp.Tokens.Create(ctx, db.APIToken{TeamID: team.ID, Name: "dev-bootstrap", Prefix: prefix,
-			Hash: hashSecret(token), RoleID: owner.ID, CreatedBy: &u.ID})
+		_, err = rp.UserTokens().Create(ctx, db.UserToken{UserID: u.ID, Name: "dev-bootstrap", Prefix: prefix,
+			Hash: hashSecret(token)})
 		return err
 	})
 }

@@ -132,6 +132,66 @@ spec:
                 - sleep_lru
                 - queue
                 type: string
+              retention:
+                description: |-
+                  Retention of history, in days (WP-18). Set from the chart's
+                  ployd.retention and from PATCH /install.
+                properties:
+                  buildHistoryDays:
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  jobRunsDays:
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  logsDays:
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  metricsDays:
+                    format: int32
+                    minimum: 0
+                    type: integer
+                type: object
+              teamQuota:
+                description: |-
+                  TeamQuota is the default limit of every team namespace (WP-18):
+                  the operator renders it as the namespace's ResourceQuota and
+                  LimitRange, with a team's own overrides (teams.quota) on top. Set
+                  from the chart's ployd.teamQuota and from PATCH /install.
+                properties:
+                  cpu:
+                    description: CPU is the namespace's total CPU requests (requests.cpu).
+                    type: string
+                  defaultCpuRequest:
+                    description: |-
+                      DefaultCPURequest, DefaultMemoryRequest and DefaultMemoryLimit are
+                      the LimitRange defaults of a container that names none.
+                    type: string
+                  defaultMemoryLimit:
+                    type: string
+                  defaultMemoryRequest:
+                    type: string
+                  maxReplicas:
+                    description: MaxReplicas is the pod ceiling of one environment.
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  memory:
+                    description: |-
+                      Memory is the namespace's total memory requests and limits
+                      (requests.memory, limits.memory).
+                    type: string
+                  pods:
+                    description: Pods is the most pods the namespace may hold.
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  storage:
+                    description: Storage is the namespace's total PVC requests (requests.storage).
+                    type: string
+                type: object
             required:
             - platformAdmins
             type: object

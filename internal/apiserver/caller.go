@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,8 +35,12 @@ type Caller struct {
 	// User is the signed-in user; for a token, the user who created it
 	// (zero when none).
 	User db.User
-	// Token is set when the request used an API token.
+	// Token is set when the request used a team API token.
 	Token *db.APIToken
+	// Personal is set when the request used a personal API token (WP-18b):
+	// User is its owner, acting with their own roles, limited to the
+	// token's teams when it names some.
+	Personal *db.UserToken
 	// PlatformAdmin users (PloydConfig spec.platformAdmins, or a user
 	// marked is_install_admin, e.g. the dev bootstrap admin) have implicit
 	// full access to every team; their writes there are audited.
@@ -170,7 +175,7 @@ func (s *Server) authenticate(r *http.Request) (*Caller, error) {
 func (s *Server) tokenCaller(ctx context.Context, secret string, now time.Time) (*Caller, error) {
 	t, err := s.store.Tokens.GetByHash(ctx, hashSecret(secret))
 	if errors.Is(err, db.ErrNotFound) {
-		return nil, errUnauthenticated
+		return s.personalCaller(ctx, secret, now)
 	}
 	if err != nil {
 		return nil, err
@@ -194,6 +199,45 @@ func (s *Server) tokenCaller(ctx context.Context, secret string, now time.Time) 
 	}
 	if t.LastUsedAt == nil || now.Sub(*t.LastUsedAt) > time.Minute {
 		_ = s.store.Tokens.Touch(ctx, t.ID, now)
+	}
+	return c, nil
+}
+
+// personalCaller resolves a personal API token: its owner's memberships,
+// read now (so a role change or removal applies on the next request),
+// limited to the token's teams. A token limited to some teams is not a
+// platform admin's.
+func (s *Server) personalCaller(ctx context.Context, secret string, now time.Time) (*Caller, error) {
+	repo := s.store.UserTokens()
+	t, err := repo.GetByHash(ctx, hashSecret(secret))
+	if errors.Is(err, db.ErrNotFound) {
+		return nil, errUnauthenticated
+	}
+	if err != nil {
+		return nil, err
+	}
+	if t.ExpiresAt != nil && !now.Before(*t.ExpiresAt) {
+		return nil, errUnauthenticated
+	}
+	u, err := s.store.Users.Get(ctx, t.UserID)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.userCaller(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	c.Personal = &t
+	if len(t.TeamIDs) > 0 {
+		c.PlatformAdmin = false
+		for id := range c.Memberships {
+			if !slices.Contains(t.TeamIDs, id) {
+				delete(c.Memberships, id)
+			}
+		}
+	}
+	if t.LastUsedAt == nil || now.Sub(*t.LastUsedAt) > time.Minute {
+		_ = repo.Touch(ctx, t.ID, now)
 	}
 	return c, nil
 }

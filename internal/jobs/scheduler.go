@@ -36,6 +36,9 @@ type Config struct {
 	Runner *Runner
 	// HistoryDays is how long job_runs are kept (default 30).
 	HistoryDays int
+	// HistoryDaysOf, when set and above zero, overrides HistoryDays at each
+	// prune: the install's retention setting (WP-18 admin area).
+	HistoryDaysOf func(context.Context) int
 	// Poll is how often the periodic jobs are rebuilt even without a
 	// NOTIFY (default 30 s).
 	Poll time.Duration
@@ -315,6 +318,12 @@ func (s *Scheduler) Prune(ctx context.Context) (int64, error) {
 		AND r.started_at < now() - make_interval(secs => j.timeout_seconds * (j.retries + 1) + 600)`); err != nil {
 		return 0, err
 	}
-	cut := time.Now().Add(-time.Duration(s.cfg.HistoryDays) * 24 * time.Hour)
+	days := s.cfg.HistoryDays
+	if s.cfg.HistoryDaysOf != nil {
+		if d := s.cfg.HistoryDaysOf(ctx); d > 0 {
+			days = d
+		}
+	}
+	cut := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
 	return s.cfg.Store.JobRuns.DeleteStartedBefore(ctx, cut)
 }

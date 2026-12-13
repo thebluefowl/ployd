@@ -30,3 +30,7 @@ type ObjectRef struct {
 const (
 	ConditionReady = "Ready"
 )
+
+// LabelDomain is the domain ID on a Domain CR and the objects it owns
+// (WP-17).
+const LabelDomain = "ployd.dev/domain"

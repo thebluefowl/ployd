@@ -6,6 +6,7 @@ import { Link } from "react-router";
 
 import { api, call, type EnvKind, type EnvVar, type Project } from "../api.ts";
 import { RadioGroup } from "../components/RadioGroup.tsx";
+import { RevealDialog } from "../components/RevealDialog.tsx";
 import { Dialog, ErrorNote, Loading } from "../components/ui.tsx";
 import { ago, KIND_LABEL, scopeLabel } from "../format.ts";
 import { envPermission, useCan } from "../permissions.tsx";
@@ -118,8 +119,9 @@ export function EnvVars() {
 function EnvRow({ v, onEdit, onDelete }: { v: EnvVar; onEdit: () => void; onDelete: () => void }) {
   const can = useCan();
   // Secret values are never shown: reading one is a break-glass action
-  // with a reason (Phase 2). Values that reach the browser are public.
+  // with a reason (WP-18e). Values that reach the browser are public.
   const value = v.value;
+  const [revealing, setRevealing] = useState(false);
   return (
     <tr data-key={v.key}>
       <td className="mono strong">{v.key}</td>
@@ -136,6 +138,12 @@ function EnvRow({ v, onEdit, onDelete }: { v: EnvVar; onEdit: () => void; onDele
       <td className="actions">
         {can(envPermission("secrets", v.scope)) && (
           <>
+            {value === undefined && (
+              <button className="btn btn-small" onClick={() => setRevealing(true)}>
+                Reveal
+              </button>
+            )}
+            {revealing && <RevealDialog v={v} onClose={() => setRevealing(false)} />}
             <button className="btn btn-small" onClick={onEdit}>
               Edit
             </button>

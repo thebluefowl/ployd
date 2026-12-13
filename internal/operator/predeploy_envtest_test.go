@@ -151,6 +151,7 @@ func TestPreDeployRunsBeforeRollout(t *testing.T) {
 		"deploy": map[string]any{"pre": "npm run migrate", "pre_timeout": "2m"}})
 	name := operator.CRName(s.env.ID)
 	j := preJob(t, s, rel)
+	admitted(t, s.ns(), "the pre-deploy Job's pod", j.Spec.Template.Spec) // WP-18: restricted
 
 	c := j.Spec.Template.Spec.Containers[0]
 	switch {

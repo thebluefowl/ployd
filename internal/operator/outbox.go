@@ -182,8 +182,8 @@ func (o *Outbox) batch(ctx context.Context) (claimed, done int, err error) {
 	return claimed, done, err
 }
 
-// ResyncAll projects every project, environment, unpruned release and job in
-// Postgres, logging (not returning) failures.
+// ResyncAll projects every team, project, environment, unpruned release and
+// job in Postgres, logging (not returning) failures.
 func (o *Outbox) ResyncAll(ctx context.Context) {
 	projects, envs, releases, err := o.Store.AllIDs(ctx)
 	if err != nil {
@@ -201,11 +201,31 @@ func (o *Outbox) ResyncAll(ctx context.Context) {
 		}
 		return
 	}
+	domainIDs, err := o.Store.DomainIDs(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			resyncsTotal.WithLabelValues("error").Inc()
+			o.Log.Error(err, "resync: list domains")
+		}
+		return
+	}
 	failed := 0
+	// Teams first: every team gets its namespace, quota and policies,
+	// whether it has projects or not.
+	if err := o.Projector.resyncTeams(ctx, func(id string, err error) {
+		failed++
+		o.Log.Error(err, "resync", "kind", "team", "id", id)
+	}); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		failed++
+		o.Log.Error(err, "resync: list teams")
+	}
 	for _, set := range []struct {
 		kind string
 		ids  []string
-	}{{"project", projects}, {"environment", envs}, {"release", releases}, {"job", jobIDs}} {
+	}{{"project", projects}, {"environment", envs}, {"release", releases}, {"job", jobIDs}, {"domain", domainIDs}} {
 		for _, id := range set.ids {
 			if err := o.Projector.Apply(ctx, set.kind, id); err != nil {
 				if ctx.Err() != nil {

@@ -85,6 +85,10 @@ type Repos struct {
 	Outbox        *OutboxRepo
 }
 
+// DB is what the repositories run on (the pool, or the transaction inside
+// WithTx), for packages that write their own SQL in the same transaction.
+func (r *Repos) DB() DBTX { return r.Users.db }
+
 type base struct {
 	db  DBTX
 	env *envelope.Envelope

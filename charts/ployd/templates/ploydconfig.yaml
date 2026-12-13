@@ -1,7 +1,9 @@
 {{- /* SPDX-License-Identifier: AGPL-3.0-only */ -}}
 {{- /* The one install-wide PloydConfig, from values "ployd". The operator
      reconciles the Gateway and the wildcard Certificate from it. */ -}}
-{{- if not .Values.ployd.platformAdmins }}
+{{- /* Blank entries are not admins: `--set ployd.platformAdmins={}` gives [""]. */ -}}
+{{- $admins := compact (.Values.ployd.platformAdmins | default list) }}
+{{- if not $admins }}
 {{- fail "ployd.platformAdmins must name at least one platform admin (an email or GitHub login)" }}
 {{- end }}
 apiVersion: ployd.dev/v1alpha1
@@ -12,7 +14,7 @@ metadata:
     {{- include "ployd.labels" . | nindent 4 }}
 spec:
   platformAdmins:
-    {{- toYaml .Values.ployd.platformAdmins | nindent 4 }}
+    {{- toYaml $admins | nindent 4 }}
   {{- with .Values.ployd.mainDomain }}
   mainDomain: {{ . | lower | quote }}
   {{- end }}
@@ -20,6 +22,22 @@ spec:
   previewDomain: {{ . | lower | quote }}
   {{- end }}
   maxPreviews: {{ .Values.ployd.maxPreviews }}
+  {{- with .Values.ployd.teamQuota }}
+  # WP-18: the default quota of every team namespace (the operator renders
+  # it as each namespace's ResourceQuota and LimitRange).
+  teamQuota:
+    {{- range $k, $v := . }}
+    {{- if and $v (kindIs "string" $v) }}
+    {{ $k }}: {{ $v | quote }}
+    {{- else if $v }}
+    {{ $k }}: {{ $v }}
+    {{- end }}
+    {{- end }}
+  {{- end }}
+  {{- with .Values.ployd.retention }}
+  retention:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   # WP-32: the backup settings (values "backup"), for the API and the
   # admin area; postgres-cnpg.yaml renders the CNPG objects from the same.
   backup:
