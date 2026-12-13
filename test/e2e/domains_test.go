@@ -398,7 +398,7 @@ func waitAPIRolledOut(t *testing.T) {
 			"-l", "app.kubernetes.io/instance="+release+",app.kubernetes.io/component=api",
 			"-o", `jsonpath={range .items[*]}{.metadata.name}{" "}{.metadata.deletionTimestamp}{"\n"}{end}`)
 		if err != nil {
-			return fmt.Errorf("%v: %s", err, out)
+			return fmt.Errorf("%w: %s", err, out)
 		}
 		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
 			if name, deleting, _ := strings.Cut(line, " "); strings.TrimSpace(deleting) != "" {
