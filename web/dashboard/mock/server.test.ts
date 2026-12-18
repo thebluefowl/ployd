@@ -281,4 +281,27 @@ describe("mock API", () => {
     expect((await api("DELETE", `/domains/${d.id}`)).status).toBe(204);
     expect((await api("GET", `/domains/${d.id}`)).status).toBe(404);
   });
+
+  it("keeps a team's database connections without their credentials and links them per scope", async () => {
+    const { data: projects } = await api<{ items: { id: string }[] }>("GET", `/teams/${team}/projects`);
+    const p = projects.items[0].id;
+    const { status, data: c } = await api<{ id: string; host: string; check: { state: string } }>("POST", `/teams/${team}/db-connections`, { name: "main", engine: "postgres", url: "postgres://app:Hunter2@db.example.com:5432/app" });
+    expect(status).toBe(201);
+    expect(c.host).toBe("db.example.com:5432");
+    expect(JSON.stringify(c)).not.toContain("Hunter2");
+    expect((await api("POST", `/teams/${team}/db-connections`, { name: "kv", engine: "redis_rest", url: "https://kv.example.io" })).status).toBe(400);
+    const { data: kv } = await api<{ id: string }>("POST", `/teams/${team}/db-connections`, { name: "kv", engine: "redis_rest", url: "https://kv.example.io", token: "t0k" });
+    expect(JSON.stringify((await api("GET", `/teams/${team}/db-connections`)).data)).not.toMatch(/Hunter2|t0k/);
+    expect((await api("POST", `/db-connections/${c.id}/test`)).status).toBe(202);
+    const { status: ls, data: link } = await api<{ id: string; envVarName: string }>("POST", `/projects/${p}/db-links`, { dbConnectionId: c.id, scope: "production" });
+    expect(ls).toBe(201);
+    expect(link.envVarName).toBe("DATABASE_URL");
+    const { data: kvLink } = await api<{ tokenEnvVarName: string }>("POST", `/projects/${p}/db-links`, { dbConnectionId: kv.id, scope: "production" });
+    expect(kvLink.tokenEnvVarName).toBe("UPSTASH_REDIS_REST_TOKEN");
+    expect((await api("POST", `/projects/${p}/db-links`, { dbConnectionId: kv.id, scope: "production", envVarName: "DATABASE_URL" })).status).toBe(409);
+    expect((await api<{ items: unknown[] }>("GET", `/projects/${p}/db-links`)).data.items).toHaveLength(2);
+    expect((await api("DELETE", `/db-links/${link.id}`)).status).toBe(204);
+    expect((await api("DELETE", `/db-connections/${kv.id}`)).status).toBe(204);
+    expect((await api<{ items: unknown[] }>("GET", `/projects/${p}/db-links`)).data.items).toHaveLength(0);
+  });
 });

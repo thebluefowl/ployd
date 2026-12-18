@@ -135,6 +135,9 @@ type Target struct {
 	Job     *db.Job
 	JobRun  *db.JobRun
 	Domain  *db.Domain
+	// DBConnection and DBLink: external databases (WP-23).
+	DBConnection *db.DBConnection
+	DBLink       *db.ProjectDBLink
 	// EnvKind is the environment kind an env-dependent permission was
 	// resolved for ("production" or "preview", or an env var scope).
 	EnvKind string
@@ -349,6 +352,26 @@ func (s *Server) resolve(ctx context.Context, op opInfo, r *http.Request) (*Targ
 		if err := setProject(d.ProjectID); err != nil {
 			return nil, err
 		}
+	case r.PathValue("dbConnection") != "":
+		c, err := st.DBConnections.Get(ctx, r.PathValue("dbConnection"))
+		if err != nil {
+			return nil, notFound(err)
+		}
+		t.DBConnection = &c
+		tm, err := st.Teams.Get(ctx, c.TeamID)
+		if err != nil {
+			return nil, err
+		}
+		t.Team = &tm
+	case r.PathValue("dbLink") != "":
+		l, err := st.DBConnections.GetLink(ctx, r.PathValue("dbLink"))
+		if err != nil {
+			return nil, notFound(err)
+		}
+		t.DBLink = &l
+		if err := setProject(l.ProjectID); err != nil {
+			return nil, err
+		}
 	case r.PathValue("environment") != "":
 		if t.Env, err = s.envOf(ctx, r.PathValue("environment")); err != nil {
 			return nil, notFound(err)
@@ -377,6 +400,8 @@ func (s *Server) resolve(ctx context.Context, op opInfo, r *http.Request) (*Targ
 	switch {
 	case op.Scope == "env-var" && t.EnvVar != nil:
 		t.EnvKind = t.EnvVar.Scope
+	case op.Scope == "env-var" && t.DBLink != nil:
+		t.EnvKind = t.DBLink.Scope
 	case op.Scope == "env-var":
 		var body struct {
 			Scope string `json:"scope"`

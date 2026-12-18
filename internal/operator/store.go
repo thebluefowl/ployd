@@ -7,11 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/thebluefowl/ployd/internal/db"
+	"github.com/thebluefowl/ployd/internal/extdb"
 )
 
 // Store is the operator's view of Postgres: the rows it projects into CRs,
@@ -307,14 +309,19 @@ func (s *Store) MarkWoken(ctx context.Context, teamID, projectID, envID string) 
 }
 
 // RuntimeEnv returns the decrypted runtime values (kinds runtime and
-// runtime_public; build values never reach pods) for an environment. It
+// runtime_public; build values never reach pods) for an environment, with
+// the external databases linked to the project in its scope (WP-23). It
 // needs the Store's envelope (the install key).
 func (s *Store) RuntimeEnv(ctx context.Context, prj ProjectRow, env EnvironmentRow) (map[string]string, error) {
 	vars, err := s.DB.EnvVars.ListWithValues(ctx, prj.ID)
 	if err != nil {
 		return nil, err
 	}
-	return RuntimeEnv(vars, env), nil
+	links, err := s.DB.DBConnections.LinkedValues(ctx, prj.ID)
+	if err != nil {
+		return nil, err
+	}
+	return RuntimeEnvWithLinks(vars, links, env), nil
 }
 
 // RuntimeEnv picks the variables an environment's pods get: runtime and
@@ -322,11 +329,25 @@ func (s *Store) RuntimeEnv(ctx context.Context, prj ProjectRow, env EnvironmentR
 // scope preview, overridden by branch:<its branch>. A fork's preview gets
 // none, approved or not (WP-12).
 func RuntimeEnv(vars []db.EnvVar, env EnvironmentRow) map[string]string {
+	return RuntimeEnvWithLinks(vars, nil, env)
+}
+
+// RuntimeEnvWithLinks is RuntimeEnv with linked external databases: each
+// scope applies its links, then its env vars (a variable set by hand wins
+// over a link of the same scope), and branch:<name> applies after
+// preview, so a branch's own database wins over the previews' one. A
+// fork's preview gets no database either.
+func RuntimeEnvWithLinks(vars []db.EnvVar, links []db.LinkedDB, env EnvironmentRow) map[string]string {
 	out := map[string]string{}
 	if env.FromFork && env.Kind != "production" {
 		return out
 	}
 	pick := func(scope string) {
+		for _, l := range links {
+			if l.Scope == scope {
+				maps.Copy(out, extdb.Values(l.Engine, l.TLSMode, l.EnvVarName, l.URL, l.Token))
+			}
+		}
 		for _, v := range vars {
 			if v.Scope == scope && (v.Kind == "runtime" || v.Kind == "runtime_public") {
 				out[v.Key] = v.Value
@@ -345,10 +366,13 @@ func RuntimeEnv(vars []db.EnvVar, env EnvironmentRow) map[string]string {
 }
 
 // SchemaReady reports whether the operator's migrations (00030, 00060,
-// 00100) have run; only ployd-api migrates, so the operator waits for them.
+// 00100, 00170) have run; only ployd-api migrates, so the operator waits
+// for them.
 func (s *Store) SchemaReady(ctx context.Context) (bool, error) {
 	var ok bool
 	err := s.DB.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
-		WHERE table_schema = current_schema() AND table_name = 'environments' AND column_name = 'from_fork')`).Scan(&ok)
+		WHERE table_schema = current_schema() AND table_name = 'environments' AND column_name = 'from_fork')
+		AND EXISTS (SELECT 1 FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'db_connections' AND column_name = 'check_requested_at')`).Scan(&ok)
 	return ok, err
 }

@@ -197,6 +197,9 @@ spec:
             - --max-replicas={{ .Values.workloads.maxReplicas }}
             - --rollout-timeout={{ .Values.workloads.rolloutTimeout }}
             - --pre-deploy-timeout={{ .Values.workloads.preDeployTimeout }}
+            # External database reachability tests run this image as
+            # `ployd-operator dbcheck` in the team namespace (WP-23).
+            - --dbcheck-image={{ include "ployd.image" (dict "root" . "name" "ployd-operator") }}
             - --network-policies={{ .Values.workloads.networkPolicies.enabled }}
             - --ingress-namespaces={{ join "," (prepend .Values.workloads.networkPolicies.ingressNamespaces .Release.Namespace) }}
             {{- with .Values.workloads.networkPolicies.blockedCIDRs }}
