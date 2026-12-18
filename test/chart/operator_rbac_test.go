@@ -57,6 +57,7 @@ func TestOperatorClusterRoleCoversWhatItWatches(t *testing.T) {
 		"ployd.dev/environments/finalizers": {"update"},
 		"ployd.dev/ploydconfigs/finalizers": {"update"},
 		"ployd.dev/domains/finalizers":      {"update"},
+		"ployd.dev/jobs/finalizers":         {"update"},
 		// Team namespaces (WP-18).
 		"/namespaces":     {"get", "list", "watch", "create", "patch", "delete"},
 		"/resourcequotas": {"get", "list", "watch", "create", "patch", "delete"},
@@ -68,7 +69,8 @@ func TestOperatorClusterRoleCoversWhatItWatches(t *testing.T) {
 		"/pods":                                {"get", "list"},
 		"/pods/log":                            {"get"},
 		"/events":                              {"create", "patch"},
-		"batch/jobs":                           {"get", "list", "create", "patch", "delete"},
+		"batch/jobs":                           all, // and command jobs (WP-19b), watched
+		"batch/cronjobs":                       all,
 		"autoscaling/horizontalpodautoscalers": all,
 		"networking.k8s.io/networkpolicies":    all,
 		// The Gateway, routes, edge and wake ReferenceGrants (WP-08,

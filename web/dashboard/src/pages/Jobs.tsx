@@ -79,11 +79,11 @@ export function Jobs() {
                     {j.schedule ?? <span className="muted">on demand</span>}
                     {j.timeZone && j.timeZone !== "UTC" && <span className="muted small"> {j.timeZone}</span>}
                   </td>
-                  <td className="mono">{j.type === "http" ? `${j.method ?? "GET"} ${j.path ?? ""}` : <span className="muted">command (Phase 3)</span>}</td>
+                  <td className="mono">{j.type === "http" ? `${j.method ?? "GET"} ${j.path ?? ""}` : `$ ${j.command ?? ""}`}</td>
                   <td>{j.lastRun ? <><StatusPill status={j.lastRun.status} /> <span className="muted small">{ago(j.lastRun.startedAt)}</span></> : <span className="muted">never</span>}</td>
                   <td className="muted small">{j.nextRunAt ? new Date(j.nextRunAt).toLocaleString() : ""}</td>
                   <td className="actions">
-                    {j.type === "http" && can("jobs:run") && (
+                    {can("jobs:run") && (
                       <button className="btn btn-small" disabled={run.isPending} onClick={() => run.mutate(j)}>
                         Run now
                       </button>
@@ -155,7 +155,7 @@ function History({ job }: { job: Job }) {
                 <td className="muted small">{new Date(r.startedAt).toLocaleString()}</td>
                 <td>{r.trigger}</td>
                 <td>{r.durationMs !== undefined ? `${r.durationMs} ms` : ""}</td>
-                <td className="mono">{r.httpStatus ?? ""}</td>
+                <td className="mono">{r.httpStatus ?? (r.exitCode !== undefined ? `exit ${r.exitCode}` : "")}</td>
                 <td>{bytes(r.responseBytes)}</td>
                 <td className="small">
                   {r.error && <span className="muted">{r.error}</span>}
@@ -166,6 +166,15 @@ function History({ job }: { job: Job }) {
                         {shown === r.id ? "Hide response" : "Response"}
                       </button>
                       {shown === r.id && <pre className="mono small">{r.responseExcerpt}</pre>}
+                    </>
+                  )}
+                  {r.log && (
+                    <>
+                      {" "}
+                      <button className="btn btn-link small" onClick={() => setShown(shown === r.id ? undefined : r.id)}>
+                        {shown === r.id ? "Hide output" : "Output"}
+                      </button>
+                      {shown === r.id && <pre className="mono small">{r.log}</pre>}
                     </>
                   )}
                 </td>

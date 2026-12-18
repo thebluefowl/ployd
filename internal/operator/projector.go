@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
+	"github.com/thebluefowl/ployd/internal/jobs"
 	"github.com/thebluefowl/ployd/internal/operator/workload"
 )
 
@@ -36,12 +37,15 @@ type Projector struct {
 	Store  *Store
 	// Network, when set, is applied to every team namespace.
 	Network *workload.NetworkRules
+	// Runs starts a command job's "run now" (outbox kind "job_run",
+	// CommandJobs.ApplyRun); nil drops those rows.
+	Runs func(ctx context.Context, runID string) error
 
 	teams teamMemo // what was last applied per team (teamns.go)
 }
 
 // Apply projects one outbox kind ("team", "project", "environment",
-// "release", "job").
+// "release", "job", "domain") or starts a command job run ("job_run").
 // An unknown kind is an error the caller logs and drops.
 func (p *Projector) Apply(ctx context.Context, kind, id string) error {
 	switch kind {
@@ -57,6 +61,10 @@ func (p *Projector) Apply(ctx context.Context, kind, id string) error {
 		return p.ApplyJob(ctx, id)
 	case "domain":
 		return p.ApplyDomain(ctx, id)
+	case jobs.OutboxJobRun:
+		if p.Runs != nil {
+			return p.Runs(ctx, id)
+		}
 	}
 	return fmt.Errorf("%w: %q", errUnknownKind, kind)
 }

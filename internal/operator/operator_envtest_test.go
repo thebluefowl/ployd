@@ -130,7 +130,8 @@ func run(m *testing.M) int {
 			IssuerKind: "ClusterIssuer", Issuer: "ployd-dev-ca", EdgeService: "ployd-edge", EdgePort: 80,
 			DomainIssuer: "ployd-http01", DomainIssuerKind: "ClusterIssuer"},
 		OutboxPoll: 200 * time.Millisecond, Resync: -1,
-		PreDeploy: operator.PreDeployConfig{PodLogs: preLogs, Logs: preStore}, // predeploy_envtest_test.go
+		PreDeploy:   operator.PreDeployConfig{PodLogs: preLogs, Logs: preStore}, // predeploy_envtest_test.go
+		CommandJobs: operator.CommandJobConfig{PodLogs: preLogs},                // commandjob_envtest_test.go
 		Workloads: operator.WorkloadConfig{MinReplicas: 2, MaxReplicas: 4, RolloutTimeout: 2 * time.Minute,
 			Network:  &workload.NetworkRules{IngressNamespaces: []string{"envoy-gateway-system", systemNS}},
 			Inflight: &fakeInflight},

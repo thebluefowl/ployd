@@ -14,9 +14,11 @@ import (
 )
 
 // KubePodLogs is PodLogs over the API server's pod log endpoint: the
-// newest pod of the Job, its pre container.
+// newest pod of the Job, its Container (PreContainer when empty; command
+// jobs read JobContainer).
 type KubePodLogs struct {
-	Client kubernetes.Interface
+	Client    kubernetes.Interface
+	Container string
 }
 
 // JobOutput implements PodLogs.
@@ -32,14 +34,18 @@ func (k KubePodLogs) JobOutput(ctx context.Context, namespace, job string, limit
 		return pods.Items[i].CreationTimestamp.After(pods.Items[j].CreationTimestamp.Time)
 	})
 	pod := pods.Items[0]
+	container := k.Container
+	if container == "" {
+		container = PreContainer
+	}
 	var exit *int32
 	for _, cs := range pod.Status.ContainerStatuses {
-		if cs.Name == PreContainer && cs.State.Terminated != nil {
+		if cs.Name == container && cs.State.Terminated != nil {
 			c := cs.State.Terminated.ExitCode
 			exit = &c
 		}
 	}
-	rc, err := k.Client.CoreV1().Pods(namespace).GetLogs(pod.Name, &corev1.PodLogOptions{Container: PreContainer,
+	rc, err := k.Client.CoreV1().Pods(namespace).GetLogs(pod.Name, &corev1.PodLogOptions{Container: container,
 		LimitBytes: &limitBytes}).Stream(ctx)
 	if err != nil {
 		return nil, exit, err

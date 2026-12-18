@@ -24,8 +24,9 @@
 //     production, through deploys and rollbacks.
 //   - Run history is kept HistoryDays (30 by default, an install setting).
 //
-// Command jobs are WP-19b (Phase 3): they are stored and listed, never run
-// here.
+// Command jobs (WP-19b) are stored, listed and imported here, but run by
+// ployd-operator as Kubernetes Jobs (internal/operator/commandjob.go); its
+// runs end with the same events (Emit).
 package jobs
 
 import (
