@@ -85,6 +85,78 @@ func (e BuildTrigger) Valid() bool {
 	}
 }
 
+// Defines values for DbCheckState.
+const (
+	DbCheckStateFailed  DbCheckState = "failed"
+	DbCheckStateOk      DbCheckState = "ok"
+	DbCheckStatePending DbCheckState = "pending"
+)
+
+// Valid indicates whether the value is a known member of the DbCheckState enum.
+func (e DbCheckState) Valid() bool {
+	switch e {
+	case DbCheckStateFailed:
+		return true
+	case DbCheckStateOk:
+		return true
+	case DbCheckStatePending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DbEngine.
+const (
+	Mongodb   DbEngine = "mongodb"
+	Mysql     DbEngine = "mysql"
+	Postgres  DbEngine = "postgres"
+	Redis     DbEngine = "redis"
+	RedisRest DbEngine = "redis_rest"
+	Url       DbEngine = "url"
+)
+
+// Valid indicates whether the value is a known member of the DbEngine enum.
+func (e DbEngine) Valid() bool {
+	switch e {
+	case Mongodb:
+		return true
+	case Mysql:
+		return true
+	case Postgres:
+		return true
+	case Redis:
+		return true
+	case RedisRest:
+		return true
+	case Url:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DbTlsMode.
+const (
+	Disable    DbTlsMode = "disable"
+	Require    DbTlsMode = "require"
+	VerifyFull DbTlsMode = "verify-full"
+)
+
+// Valid indicates whether the value is a known member of the DbTlsMode enum.
+func (e DbTlsMode) Valid() bool {
+	switch e {
+	case Disable:
+		return true
+	case Require:
+		return true
+	case VerifyFull:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DomainState.
 const (
 	DomainStateActive             DomainState = "active"
@@ -692,6 +764,138 @@ type BuildStatus string
 
 // BuildTrigger defines model for BuildTrigger.
 type BuildTrigger string
+
+// DbCheck defines model for DbCheck.
+type DbCheck struct {
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+
+	// Message What the last test found.
+	Message *string      `json:"message,omitempty"`
+	State   DbCheckState `json:"state"`
+}
+
+// DbCheckState defines model for DbCheck.State.
+type DbCheckState string
+
+// DbConnection Never carries the password, the query string or the token.
+type DbConnection struct {
+	Check     DbCheck   `json:"check"`
+	CreatedAt time.Time `json:"createdAt"`
+	Database  *string   `json:"database,omitempty"`
+
+	// Engine postgres (postgres:// or postgresql://), mysql (mysql://), mongodb
+	// (mongodb:// or mongodb+srv://), redis (redis:// or rediss://),
+	// redis_rest (a Redis-compatible REST endpoint: an https URL and a
+	// token, such as a serverless Redis), url (any other URL with a host
+	// and a port).
+	Engine   DbEngine `json:"engine"`
+	HasToken *bool    `json:"hasToken,omitempty"`
+
+	// Host Host (and port) of the URL; several comma-separated for a multi-host URL.
+	Host      string `json:"host"`
+	Id        string `json:"id"`
+	LinkCount *int   `json:"linkCount,omitempty"`
+	Name      string `json:"name"`
+
+	// RedactedUrl scheme://user@host:port/database: no password, no query.
+	RedactedUrl *string `json:"redactedUrl,omitempty"`
+	TeamId      string  `json:"teamId"`
+
+	// TlsMode What the reachability test demands. disable: a TCP connection is
+	// enough. require: TLS must be offered (certificate not verified).
+	// verify-full: TLS with a certificate valid for the host. For
+	// postgres a URL without sslmode gets sslmode=<this mode> when it is
+	// injected.
+	TlsMode   DbTlsMode `json:"tlsMode"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	Username  *string   `json:"username,omitempty"`
+}
+
+// DbConnectionCreate defines model for DbConnectionCreate.
+type DbConnectionCreate struct {
+	// Engine postgres (postgres:// or postgresql://), mysql (mysql://), mongodb
+	// (mongodb:// or mongodb+srv://), redis (redis:// or rediss://),
+	// redis_rest (a Redis-compatible REST endpoint: an https URL and a
+	// token, such as a serverless Redis), url (any other URL with a host
+	// and a port).
+	Engine DbEngine `json:"engine"`
+	Name   string   `json:"name"`
+
+	// TlsMode What the reachability test demands. disable: a TCP connection is
+	// enough. require: TLS must be offered (certificate not verified).
+	// verify-full: TLS with a certificate valid for the host. For
+	// postgres a URL without sslmode gets sslmode=<this mode> when it is
+	// injected.
+	TlsMode *DbTlsMode `json:"tlsMode,omitempty"`
+
+	// Token redis_rest only, required there (write-only).
+	Token *string `json:"token,omitempty"`
+
+	// Url The connection URL with its credentials (write-only).
+	Url string `json:"url"`
+}
+
+// DbConnectionUpdate defines model for DbConnectionUpdate.
+type DbConnectionUpdate struct {
+	Name *string `json:"name,omitempty"`
+
+	// TlsMode What the reachability test demands. disable: a TCP connection is
+	// enough. require: TLS must be offered (certificate not verified).
+	// verify-full: TLS with a certificate valid for the host. For
+	// postgres a URL without sslmode gets sslmode=<this mode> when it is
+	// injected.
+	TlsMode *DbTlsMode `json:"tlsMode,omitempty"`
+	Token   *string    `json:"token,omitempty"`
+	Url     *string    `json:"url,omitempty"`
+}
+
+// DbEngine postgres (postgres:// or postgresql://), mysql (mysql://), mongodb
+// (mongodb:// or mongodb+srv://), redis (redis:// or rediss://),
+// redis_rest (a Redis-compatible REST endpoint: an https URL and a
+// token, such as a serverless Redis), url (any other URL with a host
+// and a port).
+type DbEngine string
+
+// DbLink defines model for DbLink.
+type DbLink struct {
+	CreatedAt        time.Time `json:"createdAt"`
+	DbConnectionId   string    `json:"dbConnectionId"`
+	DbConnectionName *string   `json:"dbConnectionName,omitempty"`
+
+	// Engine postgres (postgres:// or postgresql://), mysql (mysql://), mongodb
+	// (mongodb:// or mongodb+srv://), redis (redis:// or rediss://),
+	// redis_rest (a Redis-compatible REST endpoint: an https URL and a
+	// token, such as a serverless Redis), url (any other URL with a host
+	// and a port).
+	Engine     *DbEngine `json:"engine,omitempty"`
+	EnvVarName string    `json:"envVarName"`
+	Id         string    `json:"id"`
+	ProjectId  string    `json:"projectId"`
+
+	// Scope production, preview (every preview), or branch:<name> (previews of one branch).
+	Scope EnvScope `json:"scope"`
+
+	// TokenEnvVarName redis_rest only: the variable carrying the token (envVarName with _URL replaced by _TOKEN, else with _TOKEN appended).
+	TokenEnvVarName *string `json:"tokenEnvVarName,omitempty"`
+}
+
+// DbLinkCreate defines model for DbLinkCreate.
+type DbLinkCreate struct {
+	DbConnectionId string `json:"dbConnectionId"`
+
+	// EnvVarName Defaults by engine: DATABASE_URL (postgres, mysql, url), MONGODB_URI, REDIS_URL, UPSTASH_REDIS_REST_URL (redis_rest).
+	EnvVarName *string `json:"envVarName,omitempty"`
+
+	// Scope production, preview (every preview), or branch:<name> (previews of one branch).
+	Scope EnvScope `json:"scope"`
+}
+
+// DbTlsMode What the reachability test demands. disable: a TCP connection is
+// enough. require: TLS must be offered (certificate not verified).
+// verify-full: TLS with a certificate valid for the host. For
+// postgres a URL without sslmode gets sslmode=<this mode> when it is
+// injected.
+type DbTlsMode string
 
 // Domain defines model for Domain.
 type Domain struct {
@@ -1399,6 +1603,9 @@ type BuildId = string
 // Cursor defines model for Cursor.
 type Cursor = string
 
+// DbConnectionId defines model for DbConnectionId.
+type DbConnectionId = string
+
 // EnvironmentId defines model for EnvironmentId.
 type EnvironmentId = string
 
@@ -1649,6 +1856,9 @@ type ListUsersParams struct {
 	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// UpdateDbConnectionJSONRequestBody defines body for UpdateDbConnection for application/json ContentType.
+type UpdateDbConnectionJSONRequestBody = DbConnectionUpdate
+
 // UpdateEnvVarJSONRequestBody defines body for UpdateEnvVar for application/json ContentType.
 type UpdateEnvVarJSONRequestBody = EnvVarUpdate
 
@@ -1679,6 +1889,9 @@ type SetAutoDeployJSONRequestBody SetAutoDeployJSONBody
 // CreateBuildJSONRequestBody defines body for CreateBuild for application/json ContentType.
 type CreateBuildJSONRequestBody CreateBuildJSONBody
 
+// CreateDbLinkJSONRequestBody defines body for CreateDbLink for application/json ContentType.
+type CreateDbLinkJSONRequestBody = DbLinkCreate
+
 // CreateDomainJSONRequestBody defines body for CreateDomain for application/json ContentType.
 type CreateDomainJSONRequestBody CreateDomainJSONBody
 
@@ -1699,6 +1912,9 @@ type CreateTeamJSONRequestBody = TeamCreate
 
 // UpdateTeamJSONRequestBody defines body for UpdateTeam for application/json ContentType.
 type UpdateTeamJSONRequestBody = TeamUpdate
+
+// CreateDbConnectionJSONRequestBody defines body for CreateDbConnection for application/json ContentType.
+type CreateDbConnectionJSONRequestBody = DbConnectionCreate
 
 // SetMemberJSONRequestBody defines body for SetMember for application/json ContentType.
 type SetMemberJSONRequestBody SetMemberJSONBody
@@ -1920,6 +2136,38 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /builds/{build}/logs (the `StreamBuildLogs` operationId).
 	StreamBuildLogs(ctx context.Context, build BuildId, params *StreamBuildLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteDbConnection performs a DELETE /db-connections/{dbConnection} (the `DeleteDbConnection` operationId) request.
+	//
+	// Also removes its links; linked projects lose the variable at their next deploy.
+	DeleteDbConnection(ctx context.Context, dbConnection DbConnectionId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetDbConnection performs a GET /db-connections/{dbConnection} (the `GetDbConnection` operationId) request.
+	GetDbConnection(ctx context.Context, dbConnection DbConnectionId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateDbConnectionWithBody performs a PATCH /db-connections/{dbConnection} (the `UpdateDbConnection` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Changing the URL, token or TLS mode starts a new reachability test. Linked projects get the new value at their next deploy.
+	UpdateDbConnectionWithBody(ctx context.Context, dbConnection DbConnectionId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateDbConnection performs a PATCH /db-connections/{dbConnection} (the `UpdateDbConnection` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Changing the URL, token or TLS mode starts a new reachability test. Linked projects get the new value at their next deploy.
+	UpdateDbConnection(ctx context.Context, dbConnection DbConnectionId, body UpdateDbConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// TestDbConnection Test reachability again
+	//
+	// Starts a reachability test from a short-lived pod in the team namespace (through Ployd's outbound rules); `check.state` is pending until it ends.
+	//
+	// Corresponds with POST /db-connections/{dbConnection}/test (the `TestDbConnection` operationId).
+	TestDbConnection(ctx context.Context, dbConnection DbConnectionId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteDbLink performs a DELETE /db-links/{dbLink} (the `DeleteDbLink` operationId) request.
+	//
+	// The variable leaves the scope's environments at their next deploy.
+	DeleteDbLink(ctx context.Context, dbLink string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteDomain performs a DELETE /domains/{domain} (the `DeleteDomain` operationId) request.
 	DeleteDomain(ctx context.Context, domain string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2215,6 +2463,33 @@ type ClientInterface interface {
 	// Corresponds with POST /projects/{project}/builds (the `CreateBuild` operationId).
 	CreateBuild(ctx context.Context, project ProjectId, body CreateBuildJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListDbLinks performs a GET /projects/{project}/db-links (the `ListDbLinks` operationId) request.
+	ListDbLinks(ctx context.Context, project ProjectId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateDbLinkWithBody performs a POST /projects/{project}/db-links (the `CreateDbLink` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Links a connection of the project's team to the project in one
+	// scope. From the next deploy of an environment in that scope, its
+	// pods get the connection's URL as the runtime variable `envVarName`
+	// (a REST-style connection also gets its token, see DbLink). A
+	// branch:<name> link wins over a preview link for that branch's
+	// previews; an env var with the same key in the same scope wins over
+	// a link, so a link that one would hide is refused.
+	CreateDbLinkWithBody(ctx context.Context, project ProjectId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateDbLink performs a POST /projects/{project}/db-links (the `CreateDbLink` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Links a connection of the project's team to the project in one
+	// scope. From the next deploy of an environment in that scope, its
+	// pods get the connection's URL as the runtime variable `envVarName`
+	// (a REST-style connection also gets its token, see DbLink). A
+	// branch:<name> link wins over a preview link for that branch's
+	// previews; an env var with the same key in the same scope wins over
+	// a link, so a link that one would hide is refused.
+	CreateDbLink(ctx context.Context, project ProjectId, body CreateDbLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListDomains performs a GET /projects/{project}/domains (the `ListDomains` operationId) request.
 	ListDomains(ctx context.Context, project ProjectId, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -2344,6 +2619,29 @@ type ClientInterface interface {
 	// UpdateTeam performs a PATCH /teams/{team} (the `UpdateTeam` operationId) request.
 	// Takes a body of the `application/json` content type.
 	UpdateTeam(ctx context.Context, team TeamId, body UpdateTeamJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListDbConnections performs a GET /teams/{team}/db-connections (the `ListDbConnections` operationId) request.
+	//
+	// The team's external database connections. Credentials are never returned.
+	ListDbConnections(ctx context.Context, team TeamId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateDbConnectionWithBody performs a POST /teams/{team}/db-connections (the `CreateDbConnection` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Registers a database Ployd does not host. The URL (and the token of
+	// a REST-style connection) is stored encrypted and never returned. A
+	// reachability test from a short-lived pod in the team namespace
+	// starts at once; its result is `check`.
+	CreateDbConnectionWithBody(ctx context.Context, team TeamId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateDbConnection performs a POST /teams/{team}/db-connections (the `CreateDbConnection` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Registers a database Ployd does not host. The URL (and the token of
+	// a REST-style connection) is stored encrypted and never returned. A
+	// reachability test from a short-lived pod in the team namespace
+	// starts at once; its result is `check`.
+	CreateDbConnection(ctx context.Context, team TeamId, body CreateDbConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListMembers performs a GET /teams/{team}/members (the `ListMembers` operationId) request.
 	ListMembers(ctx context.Context, team TeamId, params *ListMembersParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2675,6 +2973,98 @@ func (c *Client) CancelBuild(ctx context.Context, build BuildId, reqEditors ...R
 // Corresponds with GET /builds/{build}/logs (the `StreamBuildLogs` operationId).
 func (c *Client) StreamBuildLogs(ctx context.Context, build BuildId, params *StreamBuildLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewStreamBuildLogsRequest(c.Server, build, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteDbConnection performs a DELETE /db-connections/{dbConnection} (the `DeleteDbConnection` operationId) request.
+//
+// Also removes its links; linked projects lose the variable at their next deploy.
+func (c *Client) DeleteDbConnection(ctx context.Context, dbConnection DbConnectionId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteDbConnectionRequest(c.Server, dbConnection)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetDbConnection performs a GET /db-connections/{dbConnection} (the `GetDbConnection` operationId) request.
+func (c *Client) GetDbConnection(ctx context.Context, dbConnection DbConnectionId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetDbConnectionRequest(c.Server, dbConnection)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateDbConnectionWithBody performs a PATCH /db-connections/{dbConnection} (the `UpdateDbConnection` operationId) request,
+// with any type of body and a specified content type.
+//
+// Changing the URL, token or TLS mode starts a new reachability test. Linked projects get the new value at their next deploy.
+func (c *Client) UpdateDbConnectionWithBody(ctx context.Context, dbConnection DbConnectionId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateDbConnectionRequestWithBody(c.Server, dbConnection, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateDbConnection performs a PATCH /db-connections/{dbConnection} (the `UpdateDbConnection` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Changing the URL, token or TLS mode starts a new reachability test. Linked projects get the new value at their next deploy.
+func (c *Client) UpdateDbConnection(ctx context.Context, dbConnection DbConnectionId, body UpdateDbConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateDbConnectionRequest(c.Server, dbConnection, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// TestDbConnection Test reachability again
+//
+// Starts a reachability test from a short-lived pod in the team namespace (through Ployd's outbound rules); `check.state` is pending until it ends.
+//
+// Corresponds with POST /db-connections/{dbConnection}/test (the `TestDbConnection` operationId).
+func (c *Client) TestDbConnection(ctx context.Context, dbConnection DbConnectionId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewTestDbConnectionRequest(c.Server, dbConnection)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteDbLink performs a DELETE /db-links/{dbLink} (the `DeleteDbLink` operationId) request.
+//
+// The variable leaves the scope's environments at their next deploy.
+func (c *Client) DeleteDbLink(ctx context.Context, dbLink string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteDbLinkRequest(c.Server, dbLink)
 	if err != nil {
 		return nil, err
 	}
@@ -3419,6 +3809,63 @@ func (c *Client) CreateBuild(ctx context.Context, project ProjectId, body Create
 	return c.Client.Do(req)
 }
 
+// ListDbLinks performs a GET /projects/{project}/db-links (the `ListDbLinks` operationId) request.
+func (c *Client) ListDbLinks(ctx context.Context, project ProjectId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListDbLinksRequest(c.Server, project)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateDbLinkWithBody performs a POST /projects/{project}/db-links (the `CreateDbLink` operationId) request,
+// with any type of body and a specified content type.
+//
+// Links a connection of the project's team to the project in one
+// scope. From the next deploy of an environment in that scope, its
+// pods get the connection's URL as the runtime variable `envVarName`
+// (a REST-style connection also gets its token, see DbLink). A
+// branch:<name> link wins over a preview link for that branch's
+// previews; an env var with the same key in the same scope wins over
+// a link, so a link that one would hide is refused.
+func (c *Client) CreateDbLinkWithBody(ctx context.Context, project ProjectId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateDbLinkRequestWithBody(c.Server, project, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateDbLink performs a POST /projects/{project}/db-links (the `CreateDbLink` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Links a connection of the project's team to the project in one
+// scope. From the next deploy of an environment in that scope, its
+// pods get the connection's URL as the runtime variable `envVarName`
+// (a REST-style connection also gets its token, see DbLink). A
+// branch:<name> link wins over a preview link for that branch's
+// previews; an env var with the same key in the same scope wins over
+// a link, so a link that one would hide is refused.
+func (c *Client) CreateDbLink(ctx context.Context, project ProjectId, body CreateDbLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateDbLinkRequest(c.Server, project, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListDomains performs a GET /projects/{project}/domains (the `ListDomains` operationId) request.
 func (c *Client) ListDomains(ctx context.Context, project ProjectId, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListDomainsRequest(c.Server, project)
@@ -3769,6 +4216,59 @@ func (c *Client) UpdateTeamWithBody(ctx context.Context, team TeamId, contentTyp
 // Takes a body of the `application/json` content type.
 func (c *Client) UpdateTeam(ctx context.Context, team TeamId, body UpdateTeamJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateTeamRequest(c.Server, team, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListDbConnections performs a GET /teams/{team}/db-connections (the `ListDbConnections` operationId) request.
+//
+// The team's external database connections. Credentials are never returned.
+func (c *Client) ListDbConnections(ctx context.Context, team TeamId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListDbConnectionsRequest(c.Server, team)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateDbConnectionWithBody performs a POST /teams/{team}/db-connections (the `CreateDbConnection` operationId) request,
+// with any type of body and a specified content type.
+//
+// Registers a database Ployd does not host. The URL (and the token of
+// a REST-style connection) is stored encrypted and never returned. A
+// reachability test from a short-lived pod in the team namespace
+// starts at once; its result is `check`.
+func (c *Client) CreateDbConnectionWithBody(ctx context.Context, team TeamId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateDbConnectionRequestWithBody(c.Server, team, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateDbConnection performs a POST /teams/{team}/db-connections (the `CreateDbConnection` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Registers a database Ployd does not host. The URL (and the token of
+// a REST-style connection) is stored encrypted and never returned. A
+// reachability test from a short-lived pod in the team namespace
+// starts at once; its result is `check`.
+func (c *Client) CreateDbConnection(ctx context.Context, team TeamId, body CreateDbConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateDbConnectionRequest(c.Server, team, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4601,6 +5101,189 @@ func NewStreamBuildLogsRequest(server string, build BuildId, params *StreamBuild
 			req.Header.Set("Last-Event-ID", headerParam0)
 		}
 
+	}
+
+	return req, nil
+}
+
+// NewDeleteDbConnectionRequest constructs an http.Request for the DeleteDbConnection method
+func NewDeleteDbConnectionRequest(server string, dbConnection DbConnectionId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "dbConnection", dbConnection, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/db-connections/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetDbConnectionRequest constructs an http.Request for the GetDbConnection method
+func NewGetDbConnectionRequest(server string, dbConnection DbConnectionId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "dbConnection", dbConnection, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/db-connections/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateDbConnectionRequest calls the generic UpdateDbConnection builder with application/json body
+func NewUpdateDbConnectionRequest(server string, dbConnection DbConnectionId, body UpdateDbConnectionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateDbConnectionRequestWithBody(server, dbConnection, "application/json", bodyReader)
+}
+
+// NewUpdateDbConnectionRequestWithBody constructs an http.Request for the UpdateDbConnection method, with any body, and a specified content type
+func NewUpdateDbConnectionRequestWithBody(server string, dbConnection DbConnectionId, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "dbConnection", dbConnection, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/db-connections/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewTestDbConnectionRequest constructs an http.Request for the TestDbConnection method
+func NewTestDbConnectionRequest(server string, dbConnection DbConnectionId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "dbConnection", dbConnection, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/db-connections/" + pathParam0 + "/test"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDeleteDbLinkRequest constructs an http.Request for the DeleteDbLink method
+func NewDeleteDbLinkRequest(server string, dbLink string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "dbLink", dbLink, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/db-links/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
 	}
 
 	return req, nil
@@ -6200,6 +6883,87 @@ func NewCreateBuildRequestWithBody(server string, project ProjectId, contentType
 	return req, nil
 }
 
+// NewListDbLinksRequest constructs an http.Request for the ListDbLinks method
+func NewListDbLinksRequest(server string, project ProjectId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "project", project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/projects/" + pathParam0 + "/db-links"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateDbLinkRequest calls the generic CreateDbLink builder with application/json body
+func NewCreateDbLinkRequest(server string, project ProjectId, body CreateDbLinkJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateDbLinkRequestWithBody(server, project, "application/json", bodyReader)
+}
+
+// NewCreateDbLinkRequestWithBody constructs an http.Request for the CreateDbLink method, with any body, and a specified content type
+func NewCreateDbLinkRequestWithBody(server string, project ProjectId, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "project", project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/projects/" + pathParam0 + "/db-links"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListDomainsRequest constructs an http.Request for the ListDomains method
 func NewListDomainsRequest(server string, project ProjectId) (*http.Request, error) {
 	var err error
@@ -6929,6 +7693,87 @@ func NewUpdateTeamRequestWithBody(server string, team TeamId, contentType string
 	}
 
 	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListDbConnectionsRequest constructs an http.Request for the ListDbConnections method
+func NewListDbConnectionsRequest(server string, team TeamId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "team", team, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/teams/" + pathParam0 + "/db-connections"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateDbConnectionRequest calls the generic CreateDbConnection builder with application/json body
+func NewCreateDbConnectionRequest(server string, team TeamId, body CreateDbConnectionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateDbConnectionRequestWithBody(server, team, "application/json", bodyReader)
+}
+
+// NewCreateDbConnectionRequestWithBody constructs an http.Request for the CreateDbConnection method, with any body, and a specified content type
+func NewCreateDbConnectionRequestWithBody(server string, team TeamId, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "team", team, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/teams/" + pathParam0 + "/db-connections"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -7788,6 +8633,48 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /builds/{build}/logs (the `StreamBuildLogs` operationId).
 	StreamBuildLogsWithResponse(ctx context.Context, build BuildId, params *StreamBuildLogsParams, reqEditors ...RequestEditorFn) (*StreamBuildLogsResponse, error)
 
+	// DeleteDbConnectionWithResponse performs a DELETE /db-connections/{dbConnection} (the `DeleteDbConnection` operationId) request.
+	//
+	// Also removes its links; linked projects lose the variable at their next deploy.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteDbConnectionWithResponse(ctx context.Context, dbConnection DbConnectionId, reqEditors ...RequestEditorFn) (*DeleteDbConnectionResponse, error)
+
+	// GetDbConnectionWithResponse performs a GET /db-connections/{dbConnection} (the `GetDbConnection` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetDbConnectionWithResponse(ctx context.Context, dbConnection DbConnectionId, reqEditors ...RequestEditorFn) (*GetDbConnectionResponse, error)
+
+	// UpdateDbConnectionWithBodyWithResponse performs a PATCH /db-connections/{dbConnection} (the `UpdateDbConnection` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Changing the URL, token or TLS mode starts a new reachability test. Linked projects get the new value at their next deploy.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UpdateDbConnectionWithBodyWithResponse(ctx context.Context, dbConnection DbConnectionId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateDbConnectionResponse, error)
+
+	// UpdateDbConnectionWithResponse performs a PATCH /db-connections/{dbConnection} (the `UpdateDbConnection` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Changing the URL, token or TLS mode starts a new reachability test. Linked projects get the new value at their next deploy.
+	UpdateDbConnectionWithResponse(ctx context.Context, dbConnection DbConnectionId, body UpdateDbConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateDbConnectionResponse, error)
+
+	// TestDbConnectionWithResponse Test reachability again
+	//
+	// Starts a reachability test from a short-lived pod in the team namespace (through Ployd's outbound rules); `check.state` is pending until it ends.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /db-connections/{dbConnection}/test (the `TestDbConnection` operationId).
+	TestDbConnectionWithResponse(ctx context.Context, dbConnection DbConnectionId, reqEditors ...RequestEditorFn) (*TestDbConnectionResponse, error)
+
+	// DeleteDbLinkWithResponse performs a DELETE /db-links/{dbLink} (the `DeleteDbLink` operationId) request.
+	//
+	// The variable leaves the scope's environments at their next deploy.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteDbLinkWithResponse(ctx context.Context, dbLink string, reqEditors ...RequestEditorFn) (*DeleteDbLinkResponse, error)
+
 	// DeleteDomainWithResponse performs a DELETE /domains/{domain} (the `DeleteDomain` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -8138,6 +9025,37 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /projects/{project}/builds (the `CreateBuild` operationId).
 	CreateBuildWithResponse(ctx context.Context, project ProjectId, body CreateBuildJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateBuildResponse, error)
 
+	// ListDbLinksWithResponse performs a GET /projects/{project}/db-links (the `ListDbLinks` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListDbLinksWithResponse(ctx context.Context, project ProjectId, reqEditors ...RequestEditorFn) (*ListDbLinksResponse, error)
+
+	// CreateDbLinkWithBodyWithResponse performs a POST /projects/{project}/db-links (the `CreateDbLink` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Links a connection of the project's team to the project in one
+	// scope. From the next deploy of an environment in that scope, its
+	// pods get the connection's URL as the runtime variable `envVarName`
+	// (a REST-style connection also gets its token, see DbLink). A
+	// branch:<name> link wins over a preview link for that branch's
+	// previews; an env var with the same key in the same scope wins over
+	// a link, so a link that one would hide is refused.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateDbLinkWithBodyWithResponse(ctx context.Context, project ProjectId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateDbLinkResponse, error)
+
+	// CreateDbLinkWithResponse performs a POST /projects/{project}/db-links (the `CreateDbLink` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Links a connection of the project's team to the project in one
+	// scope. From the next deploy of an environment in that scope, its
+	// pods get the connection's URL as the runtime variable `envVarName`
+	// (a REST-style connection also gets its token, see DbLink). A
+	// branch:<name> link wins over a preview link for that branch's
+	// previews; an env var with the same key in the same scope wins over
+	// a link, so a link that one would hide is refused.
+	CreateDbLinkWithResponse(ctx context.Context, project ProjectId, body CreateDbLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateDbLinkResponse, error)
+
 	// ListDomainsWithResponse performs a GET /projects/{project}/domains (the `ListDomains` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -8295,6 +9213,33 @@ type ClientWithResponsesInterface interface {
 	// UpdateTeamWithResponse performs a PATCH /teams/{team} (the `UpdateTeam` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	UpdateTeamWithResponse(ctx context.Context, team TeamId, body UpdateTeamJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateTeamResponse, error)
+
+	// ListDbConnectionsWithResponse performs a GET /teams/{team}/db-connections (the `ListDbConnections` operationId) request.
+	//
+	// The team's external database connections. Credentials are never returned.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListDbConnectionsWithResponse(ctx context.Context, team TeamId, reqEditors ...RequestEditorFn) (*ListDbConnectionsResponse, error)
+
+	// CreateDbConnectionWithBodyWithResponse performs a POST /teams/{team}/db-connections (the `CreateDbConnection` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Registers a database Ployd does not host. The URL (and the token of
+	// a REST-style connection) is stored encrypted and never returned. A
+	// reachability test from a short-lived pod in the team namespace
+	// starts at once; its result is `check`.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateDbConnectionWithBodyWithResponse(ctx context.Context, team TeamId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateDbConnectionResponse, error)
+
+	// CreateDbConnectionWithResponse performs a POST /teams/{team}/db-connections (the `CreateDbConnection` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Registers a database Ployd does not host. The URL (and the token of
+	// a REST-style connection) is stored encrypted and never returned. A
+	// reachability test from a short-lived pod in the team namespace
+	// starts at once; its result is `check`.
+	CreateDbConnectionWithResponse(ctx context.Context, team TeamId, body CreateDbConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateDbConnectionResponse, error)
 
 	// ListMembersWithResponse performs a GET /teams/{team}/members (the `ListMembers` operationId) request.
 	//
@@ -8911,6 +9856,267 @@ func (r StreamBuildLogsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r StreamBuildLogsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteDbConnectionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteDbConnectionResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DeleteDbConnectionResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteDbConnectionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteDbConnectionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteDbConnectionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteDbConnectionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetDbConnectionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DbConnection
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetDbConnectionResponse) GetJSON200() *DbConnection {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetDbConnectionResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r GetDbConnectionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetDbConnectionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetDbConnectionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetDbConnectionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateDbConnectionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DbConnection
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateDbConnectionResponse) GetJSON200() *DbConnection {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UpdateDbConnectionResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UpdateDbConnectionResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UpdateDbConnectionResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateDbConnectionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateDbConnectionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateDbConnectionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateDbConnectionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type TestDbConnectionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *DbConnection
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r TestDbConnectionResponse) GetJSON202() *DbConnection {
+	return r.JSON202
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r TestDbConnectionResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r TestDbConnectionResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r TestDbConnectionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r TestDbConnectionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r TestDbConnectionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r TestDbConnectionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteDbLinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteDbLinkResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DeleteDbLinkResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteDbLinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteDbLinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteDbLinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteDbLinkResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -10479,6 +11685,113 @@ func (r CreateBuildResponse) ContentType() string {
 	return ""
 }
 
+type ListDbLinksResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Items []DbLink `json:"items"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListDbLinksResponse) GetJSON200() *struct {
+	Items []DbLink `json:"items"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ListDbLinksResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListDbLinksResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListDbLinksResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListDbLinksResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateDbLinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *DbLink
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateDbLinkResponse) GetJSON201() *DbLink {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateDbLinkResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateDbLinkResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateDbLinkResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateDbLinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateDbLinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateDbLinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateDbLinkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListDomainsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -11270,6 +12583,113 @@ func (r UpdateTeamResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r UpdateTeamResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListDbConnectionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Items []DbConnection `json:"items"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListDbConnectionsResponse) GetJSON200() *struct {
+	Items []DbConnection `json:"items"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ListDbConnectionsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListDbConnectionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListDbConnectionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListDbConnectionsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateDbConnectionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *DbConnection
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateDbConnectionResponse) GetJSON201() *DbConnection {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateDbConnectionResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateDbConnectionResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateDbConnectionResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateDbConnectionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateDbConnectionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateDbConnectionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateDbConnectionResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -12208,6 +13628,84 @@ func (c *ClientWithResponses) StreamBuildLogsWithResponse(ctx context.Context, b
 	return ParseStreamBuildLogsResponse(rsp)
 }
 
+// DeleteDbConnectionWithResponse performs a DELETE /db-connections/{dbConnection} (the `DeleteDbConnection` operationId) request.
+//
+// Also removes its links; linked projects lose the variable at their next deploy.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteDbConnectionWithResponse(ctx context.Context, dbConnection DbConnectionId, reqEditors ...RequestEditorFn) (*DeleteDbConnectionResponse, error) {
+	rsp, err := c.DeleteDbConnection(ctx, dbConnection, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteDbConnectionResponse(rsp)
+}
+
+// GetDbConnectionWithResponse performs a GET /db-connections/{dbConnection} (the `GetDbConnection` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetDbConnectionWithResponse(ctx context.Context, dbConnection DbConnectionId, reqEditors ...RequestEditorFn) (*GetDbConnectionResponse, error) {
+	rsp, err := c.GetDbConnection(ctx, dbConnection, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetDbConnectionResponse(rsp)
+}
+
+// UpdateDbConnectionWithBodyWithResponse performs a PATCH /db-connections/{dbConnection} (the `UpdateDbConnection` operationId) request,
+// with any type of body and a specified content type.
+//
+// Changing the URL, token or TLS mode starts a new reachability test. Linked projects get the new value at their next deploy.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateDbConnectionWithBodyWithResponse(ctx context.Context, dbConnection DbConnectionId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateDbConnectionResponse, error) {
+	rsp, err := c.UpdateDbConnectionWithBody(ctx, dbConnection, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateDbConnectionResponse(rsp)
+}
+
+// UpdateDbConnectionWithResponse performs a PATCH /db-connections/{dbConnection} (the `UpdateDbConnection` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Changing the URL, token or TLS mode starts a new reachability test. Linked projects get the new value at their next deploy.
+func (c *ClientWithResponses) UpdateDbConnectionWithResponse(ctx context.Context, dbConnection DbConnectionId, body UpdateDbConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateDbConnectionResponse, error) {
+	rsp, err := c.UpdateDbConnection(ctx, dbConnection, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateDbConnectionResponse(rsp)
+}
+
+// TestDbConnectionWithResponse Test reachability again
+//
+// Starts a reachability test from a short-lived pod in the team namespace (through Ployd's outbound rules); `check.state` is pending until it ends.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /db-connections/{dbConnection}/test (the `TestDbConnection` operationId).
+func (c *ClientWithResponses) TestDbConnectionWithResponse(ctx context.Context, dbConnection DbConnectionId, reqEditors ...RequestEditorFn) (*TestDbConnectionResponse, error) {
+	rsp, err := c.TestDbConnection(ctx, dbConnection, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseTestDbConnectionResponse(rsp)
+}
+
+// DeleteDbLinkWithResponse performs a DELETE /db-links/{dbLink} (the `DeleteDbLink` operationId) request.
+//
+// The variable leaves the scope's environments at their next deploy.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteDbLinkWithResponse(ctx context.Context, dbLink string, reqEditors ...RequestEditorFn) (*DeleteDbLinkResponse, error) {
+	rsp, err := c.DeleteDbLink(ctx, dbLink, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteDbLinkResponse(rsp)
+}
+
 // DeleteDomainWithResponse performs a DELETE /domains/{domain} (the `DeleteDomain` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -12822,6 +14320,55 @@ func (c *ClientWithResponses) CreateBuildWithResponse(ctx context.Context, proje
 	return ParseCreateBuildResponse(rsp)
 }
 
+// ListDbLinksWithResponse performs a GET /projects/{project}/db-links (the `ListDbLinks` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListDbLinksWithResponse(ctx context.Context, project ProjectId, reqEditors ...RequestEditorFn) (*ListDbLinksResponse, error) {
+	rsp, err := c.ListDbLinks(ctx, project, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListDbLinksResponse(rsp)
+}
+
+// CreateDbLinkWithBodyWithResponse performs a POST /projects/{project}/db-links (the `CreateDbLink` operationId) request,
+// with any type of body and a specified content type.
+//
+// Links a connection of the project's team to the project in one
+// scope. From the next deploy of an environment in that scope, its
+// pods get the connection's URL as the runtime variable `envVarName`
+// (a REST-style connection also gets its token, see DbLink). A
+// branch:<name> link wins over a preview link for that branch's
+// previews; an env var with the same key in the same scope wins over
+// a link, so a link that one would hide is refused.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateDbLinkWithBodyWithResponse(ctx context.Context, project ProjectId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateDbLinkResponse, error) {
+	rsp, err := c.CreateDbLinkWithBody(ctx, project, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateDbLinkResponse(rsp)
+}
+
+// CreateDbLinkWithResponse performs a POST /projects/{project}/db-links (the `CreateDbLink` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Links a connection of the project's team to the project in one
+// scope. From the next deploy of an environment in that scope, its
+// pods get the connection's URL as the runtime variable `envVarName`
+// (a REST-style connection also gets its token, see DbLink). A
+// branch:<name> link wins over a preview link for that branch's
+// previews; an env var with the same key in the same scope wins over
+// a link, so a link that one would hide is refused.
+func (c *ClientWithResponses) CreateDbLinkWithResponse(ctx context.Context, project ProjectId, body CreateDbLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateDbLinkResponse, error) {
+	rsp, err := c.CreateDbLink(ctx, project, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateDbLinkResponse(rsp)
+}
+
 // ListDomainsWithResponse performs a GET /projects/{project}/domains (the `ListDomains` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -13116,6 +14663,51 @@ func (c *ClientWithResponses) UpdateTeamWithResponse(ctx context.Context, team T
 		return nil, err
 	}
 	return ParseUpdateTeamResponse(rsp)
+}
+
+// ListDbConnectionsWithResponse performs a GET /teams/{team}/db-connections (the `ListDbConnections` operationId) request.
+//
+// The team's external database connections. Credentials are never returned.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListDbConnectionsWithResponse(ctx context.Context, team TeamId, reqEditors ...RequestEditorFn) (*ListDbConnectionsResponse, error) {
+	rsp, err := c.ListDbConnections(ctx, team, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListDbConnectionsResponse(rsp)
+}
+
+// CreateDbConnectionWithBodyWithResponse performs a POST /teams/{team}/db-connections (the `CreateDbConnection` operationId) request,
+// with any type of body and a specified content type.
+//
+// Registers a database Ployd does not host. The URL (and the token of
+// a REST-style connection) is stored encrypted and never returned. A
+// reachability test from a short-lived pod in the team namespace
+// starts at once; its result is `check`.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateDbConnectionWithBodyWithResponse(ctx context.Context, team TeamId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateDbConnectionResponse, error) {
+	rsp, err := c.CreateDbConnectionWithBody(ctx, team, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateDbConnectionResponse(rsp)
+}
+
+// CreateDbConnectionWithResponse performs a POST /teams/{team}/db-connections (the `CreateDbConnection` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Registers a database Ployd does not host. The URL (and the token of
+// a REST-style connection) is stored encrypted and never returned. A
+// reachability test from a short-lived pod in the team namespace
+// starts at once; its result is `check`.
+func (c *ClientWithResponses) CreateDbConnectionWithResponse(ctx context.Context, team TeamId, body CreateDbConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateDbConnectionResponse, error) {
+	rsp, err := c.CreateDbConnection(ctx, team, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateDbConnectionResponse(rsp)
 }
 
 // ListMembersWithResponse performs a GET /teams/{team}/members (the `ListMembers` operationId) request.
@@ -13690,6 +15282,198 @@ func ParseStreamBuildLogsResponse(rsp *http.Response) (*StreamBuildLogsResponse,
 	}
 
 	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteDbConnectionResponse parses an HTTP response from a DeleteDbConnectionWithResponse call
+func ParseDeleteDbConnectionResponse(rsp *http.Response) (*DeleteDbConnectionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteDbConnectionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetDbConnectionResponse parses an HTTP response from a GetDbConnectionWithResponse call
+func ParseGetDbConnectionResponse(rsp *http.Response) (*GetDbConnectionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetDbConnectionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DbConnection
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateDbConnectionResponse parses an HTTP response from a UpdateDbConnectionWithResponse call
+func ParseUpdateDbConnectionResponse(rsp *http.Response) (*UpdateDbConnectionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateDbConnectionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DbConnection
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseTestDbConnectionResponse parses an HTTP response from a TestDbConnectionWithResponse call
+func ParseTestDbConnectionResponse(rsp *http.Response) (*TestDbConnectionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &TestDbConnectionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest DbConnection
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteDbLinkResponse parses an HTTP response from a DeleteDbLinkWithResponse call
+func ParseDeleteDbLinkResponse(rsp *http.Response) (*DeleteDbLinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteDbLinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest NotFound
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -14749,6 +16533,81 @@ func ParseCreateBuildResponse(rsp *http.Response) (*CreateBuildResponse, error) 
 	return response, nil
 }
 
+// ParseListDbLinksResponse parses an HTTP response from a ListDbLinksWithResponse call
+func ParseListDbLinksResponse(rsp *http.Response) (*ListDbLinksResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListDbLinksResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Items []DbLink `json:"items"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateDbLinkResponse parses an HTTP response from a CreateDbLinkWithResponse call
+func ParseCreateDbLinkResponse(rsp *http.Response) (*CreateDbLinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateDbLinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest DbLink
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListDomainsResponse parses an HTTP response from a ListDomainsWithResponse call
 func ParseListDomainsResponse(rsp *http.Response) (*ListDomainsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -15292,6 +17151,81 @@ func ParseUpdateTeamResponse(rsp *http.Response) (*UpdateTeamResponse, error) {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListDbConnectionsResponse parses an HTTP response from a ListDbConnectionsWithResponse call
+func ParseListDbConnectionsResponse(rsp *http.Response) (*ListDbConnectionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListDbConnectionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Items []DbConnection `json:"items"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateDbConnectionResponse parses an HTTP response from a CreateDbConnectionWithResponse call
+func ParseCreateDbConnectionResponse(rsp *http.Response) (*CreateDbConnectionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateDbConnectionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest DbConnection
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	}
 
@@ -15879,6 +17813,21 @@ type ServerInterface interface {
 	// (GET /builds/{build}/logs)
 	StreamBuildLogs(w http.ResponseWriter, r *http.Request, build BuildId, params StreamBuildLogsParams)
 
+	// (DELETE /db-connections/{dbConnection})
+	DeleteDbConnection(w http.ResponseWriter, r *http.Request, dbConnection DbConnectionId)
+
+	// (GET /db-connections/{dbConnection})
+	GetDbConnection(w http.ResponseWriter, r *http.Request, dbConnection DbConnectionId)
+
+	// (PATCH /db-connections/{dbConnection})
+	UpdateDbConnection(w http.ResponseWriter, r *http.Request, dbConnection DbConnectionId)
+	// TestDbConnection Test reachability again
+	// (POST /db-connections/{dbConnection}/test)
+	TestDbConnection(w http.ResponseWriter, r *http.Request, dbConnection DbConnectionId)
+
+	// (DELETE /db-links/{dbLink})
+	DeleteDbLink(w http.ResponseWriter, r *http.Request, dbLink string)
+
 	// (DELETE /domains/{domain})
 	DeleteDomain(w http.ResponseWriter, r *http.Request, domain string)
 
@@ -15981,6 +17930,12 @@ type ServerInterface interface {
 	// (POST /projects/{project}/builds)
 	CreateBuild(w http.ResponseWriter, r *http.Request, project ProjectId)
 
+	// (GET /projects/{project}/db-links)
+	ListDbLinks(w http.ResponseWriter, r *http.Request, project ProjectId)
+
+	// (POST /projects/{project}/db-links)
+	CreateDbLink(w http.ResponseWriter, r *http.Request, project ProjectId)
+
 	// (GET /projects/{project}/domains)
 	ListDomains(w http.ResponseWriter, r *http.Request, project ProjectId)
 
@@ -16028,6 +17983,12 @@ type ServerInterface interface {
 
 	// (PATCH /teams/{team})
 	UpdateTeam(w http.ResponseWriter, r *http.Request, team TeamId)
+
+	// (GET /teams/{team}/db-connections)
+	ListDbConnections(w http.ResponseWriter, r *http.Request, team TeamId)
+
+	// (POST /teams/{team}/db-connections)
+	CreateDbConnection(w http.ResponseWriter, r *http.Request, team TeamId)
 
 	// (GET /teams/{team}/members)
 	ListMembers(w http.ResponseWriter, r *http.Request, team TeamId, params ListMembersParams)
@@ -16402,6 +18363,136 @@ func (siw *ServerInterfaceWrapper) StreamBuildLogs(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.StreamBuildLogs(w, r, build, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteDbConnection operation middleware
+func (siw *ServerInterfaceWrapper) DeleteDbConnection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "dbConnection" -------------
+	var dbConnection DbConnectionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "dbConnection", r.PathValue("dbConnection"), &dbConnection, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dbConnection", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteDbConnection(w, r, dbConnection)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetDbConnection operation middleware
+func (siw *ServerInterfaceWrapper) GetDbConnection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "dbConnection" -------------
+	var dbConnection DbConnectionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "dbConnection", r.PathValue("dbConnection"), &dbConnection, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dbConnection", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDbConnection(w, r, dbConnection)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateDbConnection operation middleware
+func (siw *ServerInterfaceWrapper) UpdateDbConnection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "dbConnection" -------------
+	var dbConnection DbConnectionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "dbConnection", r.PathValue("dbConnection"), &dbConnection, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dbConnection", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateDbConnection(w, r, dbConnection)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TestDbConnection operation middleware
+func (siw *ServerInterfaceWrapper) TestDbConnection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "dbConnection" -------------
+	var dbConnection DbConnectionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "dbConnection", r.PathValue("dbConnection"), &dbConnection, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dbConnection", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TestDbConnection(w, r, dbConnection)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteDbLink operation middleware
+func (siw *ServerInterfaceWrapper) DeleteDbLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "dbLink" -------------
+	var dbLink string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "dbLink", r.PathValue("dbLink"), &dbLink, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dbLink", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteDbLink(w, r, dbLink)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17568,6 +19659,58 @@ func (siw *ServerInterfaceWrapper) CreateBuild(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// ListDbLinks operation middleware
+func (siw *ServerInterfaceWrapper) ListDbLinks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "project" -------------
+	var project ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project", r.PathValue("project"), &project, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDbLinks(w, r, project)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateDbLink operation middleware
+func (siw *ServerInterfaceWrapper) CreateDbLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "project" -------------
+	var project ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project", r.PathValue("project"), &project, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateDbLink(w, r, project)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListDomains operation middleware
 func (siw *ServerInterfaceWrapper) ListDomains(w http.ResponseWriter, r *http.Request) {
 
@@ -18041,6 +20184,58 @@ func (siw *ServerInterfaceWrapper) UpdateTeam(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateTeam(w, r, team)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDbConnections operation middleware
+func (siw *ServerInterfaceWrapper) ListDbConnections(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "team" -------------
+	var team TeamId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "team", r.PathValue("team"), &team, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "team", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDbConnections(w, r, team)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateDbConnection operation middleware
+func (siw *ServerInterfaceWrapper) CreateDbConnection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "team" -------------
+	var team TeamId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "team", r.PathValue("team"), &team, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "team", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateDbConnection(w, r, team)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -18721,6 +20916,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/domains/{domain}", wrapper.DeleteDomain)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/domains/{domain}", wrapper.GetDomain)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/domains/{domain}/verify", wrapper.VerifyDomain)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/teams/{team}/db-connections", wrapper.ListDbConnections)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/teams/{team}/db-connections", wrapper.CreateDbConnection)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/db-connections/{dbConnection}", wrapper.DeleteDbConnection)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/db-connections/{dbConnection}", wrapper.GetDbConnection)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/db-connections/{dbConnection}", wrapper.UpdateDbConnection)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/db-connections/{dbConnection}/test", wrapper.TestDbConnection)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project}/db-links", wrapper.ListDbLinks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/projects/{project}/db-links", wrapper.CreateDbLink)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/db-links/{dbLink}", wrapper.DeleteDbLink)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project}/jobs", wrapper.ListJobs)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/projects/{project}/jobs", wrapper.CreateJob)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/jobs/{job}", wrapper.DeleteJob)
@@ -18743,236 +20947,263 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"AP//",
+	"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",
+	"SfBXxZbJP778+D8BAAD//w==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

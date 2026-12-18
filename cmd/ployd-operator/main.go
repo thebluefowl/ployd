@@ -28,12 +28,18 @@ import (
 	"github.com/thebluefowl/ployd/internal/build/objstore"
 	"github.com/thebluefowl/ployd/internal/crypto/envelope"
 	"github.com/thebluefowl/ployd/internal/db"
+	"github.com/thebluefowl/ployd/internal/extdb"
 	"github.com/thebluefowl/ployd/internal/operator"
 	"github.com/thebluefowl/ployd/internal/operator/workload"
 	"github.com/thebluefowl/ployd/internal/version"
 )
 
 func main() {
+	// The external database reachability test runs this image in a team
+	// namespace as `ployd-operator dbcheck` (WP-23).
+	if len(os.Args) > 1 && os.Args[1] == "dbcheck" {
+		os.Exit(extdb.Main())
+	}
 	var (
 		metricsAddr = flag.String("metrics-addr", ":8080", "Prometheus metrics address")
 		probeAddr   = flag.String("health-addr", ":8081", "/healthz and /readyz address")
@@ -48,6 +54,7 @@ func main() {
 		netpol      = flag.Bool("network-policies", true, "default-deny NetworkPolicies in team namespaces")
 		ingressNS   = flag.String("ingress-namespaces", "envoy-gateway-system", "comma-separated namespaces that may connect to app pods")
 		blocked     = flag.String("blocked-cidrs", "", "comma-separated ranges app pods never reach (default: private, link-local and loopback ranges)")
+		dbImage     = flag.String("dbcheck-image", os.Getenv("PLOYD_DBCHECK_IMAGE"), "image of the external database reachability test (ployd-operator's own)")
 		keyDir      = flag.String("install-key-dir", envOr("PLOYD_INSTALL_KEY_DIR", "/var/run/ployd/install-key"), "install key directory (decrypts runtime env)")
 	)
 	flag.DurationVar(&wl.RolloutTimeout, "rollout-timeout", 5*time.Minute, "how long new pods may take to become ready before the deploy fails")
@@ -81,8 +88,9 @@ func main() {
 	if s3, ok := objstore.FromEnv(); ok {
 		pre.Logs = s3
 	}
+	dbc := operator.DBCheckConfig{Image: *dbImage, DenyCIDRs: split(*blocked)}
 	if err := run(logger, *metricsAddr, *probeAddr, *leaderElect, *keyDir,
-		operator.Config{Gateway: gw, KeepReleases: *keep, Workloads: wl, PreDeploy: pre}); err != nil {
+		operator.Config{Gateway: gw, KeepReleases: *keep, Workloads: wl, PreDeploy: pre, DBCheck: dbc}); err != nil {
 		logger.Error(err, "ployd-operator stopped")
 		os.Exit(1)
 	}

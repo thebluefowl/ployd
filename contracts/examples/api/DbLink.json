@@ -1,0 +1,10 @@
+{
+  "id": "dbl_01jf3v8k2m4n6p8r0s2t4v6x8b",
+  "projectId": "prj_01jf3v8k2m4n6p8r0s2t4v6x8c",
+  "dbConnectionId": "dbc_01jf3v8k2m4n6p8r0s2t4v6x8z",
+  "dbConnectionName": "main-postgres",
+  "engine": "postgres",
+  "envVarName": "DATABASE_URL",
+  "scope": "production",
+  "createdAt": "2026-12-18T09:01:00Z"
+}

@@ -40,6 +40,9 @@
 //     Job CR, one Job per "run now" (outbox kind "job_run"); each Job is
 //     recorded as a run in job_runs, with its output, job.run.finished and
 //     alert.fired when the job starts failing.
+//   - External databases (WP-23, dbcheck.go): each reachability test
+//     ployd-api asks for runs as a short-lived Job in the team namespace;
+//     linked connections join the runtime env (Store.RuntimeEnv).
 //   - The PloydConfig controller owns the shared Gateway "ployd", its
 //     HTTP-to-HTTPS redirect and the wildcard Certificate "ployd-wildcard".
 package operator
@@ -78,9 +81,22 @@ type Config struct {
 	// CommandJobs configures command jobs (WP-19b); PodLogs nil reads pod
 	// logs from the manager's API server, Logs nil uses PreDeploy.Logs.
 	CommandJobs CommandJobConfig
+	// DBCheck configures external database reachability tests (WP-23).
+	DBCheck DBCheckConfig
 	// OutboxPoll and Resync: see Outbox.
 	OutboxPoll time.Duration
 	Resync     time.Duration
+}
+
+// DBCheckConfig configures the DBChecker.
+type DBCheckConfig struct {
+	// Image runs `dbcheck` (ployd-operator's own image); empty records
+	// every test as not configured.
+	Image string
+	// DenyCIDRs are further ranges the test refuses.
+	DenyCIDRs []string
+	// Timeout bounds one test (default 60 s).
+	Timeout time.Duration
 }
 
 // Setup adds the controllers and the outbox reconciler to mgr.
@@ -127,6 +143,11 @@ func Setup(mgr ctrl.Manager, store *Store, cfg Config) error {
 		return err
 	}
 	if err := setupTeamNamespaces(mgr, store, p); err != nil {
+		return err
+	}
+	if err := mgr.Add(&DBChecker{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Store: store,
+		EnsureNamespace: p.ensureTeam, Image: cfg.DBCheck.Image, DenyCIDRs: cfg.DBCheck.DenyCIDRs,
+		Timeout: cfg.DBCheck.Timeout}); err != nil {
 		return err
 	}
 	return mgr.Add(&Outbox{Store: store, Projector: p, Log: mgr.GetLogger().WithName("outbox"),

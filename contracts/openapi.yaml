@@ -63,6 +63,7 @@ tags:
   - name: environments
   - name: releases
   - name: domains
+  - name: databases
   - name: jobs
   - name: tokens
   - name: events
@@ -1353,6 +1354,181 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Domain" }
 
+  # ----------------------------------------------------- external databases
+  /teams/{team}/db-connections:
+    parameters:
+      - $ref: "#/components/parameters/TeamId"
+    get:
+      tags: [databases]
+      operationId: listDbConnections
+      description: The team's external database connections. Credentials are never returned.
+      x-ployd-phase: 3
+      x-ployd-permission: view
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/DbConnection" }
+    post:
+      tags: [databases]
+      operationId: createDbConnection
+      description: |
+        Registers a database Ployd does not host. The URL (and the token of
+        a REST-style connection) is stored encrypted and never returned. A
+        reachability test from a short-lived pod in the team namespace
+        starts at once; its result is `check`.
+      x-ployd-phase: 3
+      x-ployd-permission: "secrets:production"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DbConnectionCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DbConnection" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /db-connections/{dbConnection}:
+    parameters:
+      - $ref: "#/components/parameters/DbConnectionId"
+    get:
+      tags: [databases]
+      operationId: getDbConnection
+      x-ployd-phase: 3
+      x-ployd-permission: view
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DbConnection" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [databases]
+      operationId: updateDbConnection
+      description: Changing the URL, token or TLS mode starts a new reachability test. Linked projects get the new value at their next deploy.
+      x-ployd-phase: 3
+      x-ployd-permission: "secrets:production"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DbConnectionUpdate" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DbConnection" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [databases]
+      operationId: deleteDbConnection
+      description: Also removes its links; linked projects lose the variable at their next deploy.
+      x-ployd-phase: 3
+      x-ployd-permission: "secrets:production"
+      responses:
+        "204": { description: "Deleted" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /db-connections/{dbConnection}/test:
+    parameters:
+      - $ref: "#/components/parameters/DbConnectionId"
+    post:
+      tags: [databases]
+      operationId: testDbConnection
+      summary: Test reachability again
+      description: Starts a reachability test from a short-lived pod in the team namespace (through Ployd's outbound rules); `check.state` is pending until it ends.
+      x-ployd-phase: 3
+      x-ployd-permission: "secrets:production"
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DbConnection" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /projects/{project}/db-links:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [databases]
+      operationId: listDbLinks
+      x-ployd-phase: 3
+      x-ployd-permission: view
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/DbLink" }
+    post:
+      tags: [databases]
+      operationId: createDbLink
+      description: |
+        Links a connection of the project's team to the project in one
+        scope. From the next deploy of an environment in that scope, its
+        pods get the connection's URL as the runtime variable `envVarName`
+        (a REST-style connection also gets its token, see DbLink). A
+        branch:<name> link wins over a preview link for that branch's
+        previews; an env var with the same key in the same scope wins over
+        a link, so a link that one would hide is refused.
+      x-ployd-phase: 3
+      x-ployd-permission: "secrets:{env}"
+      x-ployd-scope: env-var
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DbLinkCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DbLink" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /db-links/{dbLink}:
+    parameters:
+      - name: dbLink
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      tags: [databases]
+      operationId: deleteDbLink
+      description: The variable leaves the scope's environments at their next deploy.
+      x-ployd-phase: 3
+      x-ployd-permission: "secrets:{env}"
+      x-ployd-scope: env-var
+      responses:
+        "204": { description: "Deleted" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   # ---------------------------------------------------------------- jobs
   /projects/{project}/jobs:
     parameters:
@@ -1628,6 +1804,12 @@ components:
       in: path
       required: true
       description: Project ID.
+      schema: { type: string }
+    DbConnectionId:
+      name: dbConnection
+      in: path
+      required: true
+      description: External database connection ID.
       schema: { type: string }
     BuildId:
       name: build
@@ -2266,6 +2448,95 @@ components:
               description: "Gateway IP addresses for an A record (an apex name cannot be a CNAME); absent when the install names none."
         message: { type: string, description: "What is wrong, when state is error." }
         lastCheckedAt: { type: string, format: date-time }
+
+
+    DbEngine:
+      type: string
+      description: |
+        postgres (postgres:// or postgresql://), mysql (mysql://), mongodb
+        (mongodb:// or mongodb+srv://), redis (redis:// or rediss://),
+        redis_rest (a Redis-compatible REST endpoint: an https URL and a
+        token, such as a serverless Redis), url (any other URL with a host
+        and a port).
+      enum: [postgres, mysql, mongodb, redis, redis_rest, url]
+    DbTlsMode:
+      type: string
+      description: |
+        What the reachability test demands. disable: a TCP connection is
+        enough. require: TLS must be offered (certificate not verified).
+        verify-full: TLS with a certificate valid for the host. For
+        postgres a URL without sslmode gets sslmode=<this mode> when it is
+        injected.
+      enum: [disable, require, verify-full]
+    DbCheck:
+      type: object
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [pending, ok, failed]
+        checkedAt: { type: string, format: date-time }
+        message: { type: string, description: "What the last test found." }
+    DbConnection:
+      type: object
+      description: Never carries the password, the query string or the token.
+      required: [id, teamId, name, engine, tlsMode, host, check, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        teamId: { type: string }
+        name: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?$" }
+        engine: { $ref: "#/components/schemas/DbEngine" }
+        tlsMode: { $ref: "#/components/schemas/DbTlsMode" }
+        host: { type: string, description: "Host (and port) of the URL; several comma-separated for a multi-host URL." }
+        database: { type: string }
+        username: { type: string }
+        redactedUrl: { type: string, description: "scheme://user@host:port/database: no password, no query." }
+        hasToken: { type: boolean }
+        check: { $ref: "#/components/schemas/DbCheck" }
+        linkCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    DbConnectionCreate:
+      type: object
+      required: [name, engine, url]
+      properties:
+        name: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?$" }
+        engine: { $ref: "#/components/schemas/DbEngine" }
+        url: { type: string, maxLength: 4096, description: "The connection URL with its credentials (write-only)." }
+        token: { type: string, maxLength: 4096, description: "redis_rest only, required there (write-only)." }
+        tlsMode: { $ref: "#/components/schemas/DbTlsMode" }
+    DbConnectionUpdate:
+      type: object
+      properties:
+        name: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?$" }
+        url: { type: string, maxLength: 4096 }
+        token: { type: string, maxLength: 4096 }
+        tlsMode: { $ref: "#/components/schemas/DbTlsMode" }
+    DbLink:
+      type: object
+      required: [id, projectId, dbConnectionId, envVarName, scope, createdAt]
+      properties:
+        id: { type: string }
+        projectId: { type: string }
+        dbConnectionId: { type: string }
+        dbConnectionName: { type: string }
+        engine: { $ref: "#/components/schemas/DbEngine" }
+        envVarName: { type: string, pattern: "^[A-Za-z_][A-Za-z0-9_]*$" }
+        tokenEnvVarName:
+          type: string
+          description: "redis_rest only: the variable carrying the token (envVarName with _URL replaced by _TOKEN, else with _TOKEN appended)."
+        scope: { $ref: "#/components/schemas/EnvScope" }
+        createdAt: { type: string, format: date-time }
+    DbLinkCreate:
+      type: object
+      required: [dbConnectionId, scope]
+      properties:
+        dbConnectionId: { type: string }
+        scope: { $ref: "#/components/schemas/EnvScope" }
+        envVarName:
+          type: string
+          pattern: "^[A-Za-z_][A-Za-z0-9_]*$"
+          description: "Defaults by engine: DATABASE_URL (postgres, mysql, url), MONGODB_URI, REDIS_URL, UPSTASH_REDIS_REST_URL (redis_rest)."
 
     JobType:
       type: string

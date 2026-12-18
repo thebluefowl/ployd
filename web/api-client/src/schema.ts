@@ -943,6 +943,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/teams/{team}/db-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /** @description The team's external database connections. Credentials are never returned. */
+        get: operations["listDbConnections"];
+        put?: never;
+        /**
+         * @description Registers a database Ployd does not host. The URL (and the token of
+         *     a REST-style connection) is stored encrypted and never returned. A
+         *     reachability test from a short-lived pod in the team namespace
+         *     starts at once; its result is `check`.
+         */
+        post: operations["createDbConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/db-connections/{dbConnection}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description External database connection ID. */
+                dbConnection: components["parameters"]["DbConnectionId"];
+            };
+            cookie?: never;
+        };
+        get: operations["getDbConnection"];
+        put?: never;
+        post?: never;
+        /** @description Also removes its links; linked projects lose the variable at their next deploy. */
+        delete: operations["deleteDbConnection"];
+        options?: never;
+        head?: never;
+        /** @description Changing the URL, token or TLS mode starts a new reachability test. Linked projects get the new value at their next deploy. */
+        patch: operations["updateDbConnection"];
+        trace?: never;
+    };
+    "/db-connections/{dbConnection}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description External database connection ID. */
+                dbConnection: components["parameters"]["DbConnectionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test reachability again
+         * @description Starts a reachability test from a short-lived pod in the team namespace (through Ployd's outbound rules); `check.state` is pending until it ends.
+         */
+        post: operations["testDbConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project}/db-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project ID. */
+                project: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get: operations["listDbLinks"];
+        put?: never;
+        /**
+         * @description Links a connection of the project's team to the project in one
+         *     scope. From the next deploy of an environment in that scope, its
+         *     pods get the connection's URL as the runtime variable `envVarName`
+         *     (a REST-style connection also gets its token, see DbLink). A
+         *     branch:<name> link wins over a preview link for that branch's
+         *     previews; an env var with the same key in the same scope wins over
+         *     a link, so a link that one would hide is refused.
+         */
+        post: operations["createDbLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/db-links/{dbLink}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dbLink: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description The variable leaves the scope's environments at their next deploy. */
+        delete: operations["deleteDbLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{project}/jobs": {
         parameters: {
             query?: never;
@@ -1604,6 +1721,87 @@ export interface components {
             lastCheckedAt?: string;
         };
         /**
+         * @description postgres (postgres:// or postgresql://), mysql (mysql://), mongodb
+         *     (mongodb:// or mongodb+srv://), redis (redis:// or rediss://),
+         *     redis_rest (a Redis-compatible REST endpoint: an https URL and a
+         *     token, such as a serverless Redis), url (any other URL with a host
+         *     and a port).
+         * @enum {string}
+         */
+        DbEngine: "postgres" | "mysql" | "mongodb" | "redis" | "redis_rest" | "url";
+        /**
+         * @description What the reachability test demands. disable: a TCP connection is
+         *     enough. require: TLS must be offered (certificate not verified).
+         *     verify-full: TLS with a certificate valid for the host. For
+         *     postgres a URL without sslmode gets sslmode=<this mode> when it is
+         *     injected.
+         * @enum {string}
+         */
+        DbTlsMode: "disable" | "require" | "verify-full";
+        DbCheck: {
+            /** @enum {string} */
+            state: "pending" | "ok" | "failed";
+            /** Format: date-time */
+            checkedAt?: string;
+            /** @description What the last test found. */
+            message?: string;
+        };
+        /** @description Never carries the password, the query string or the token. */
+        DbConnection: {
+            id: string;
+            teamId: string;
+            name: string;
+            engine: components["schemas"]["DbEngine"];
+            tlsMode: components["schemas"]["DbTlsMode"];
+            /** @description Host (and port) of the URL; several comma-separated for a multi-host URL. */
+            host: string;
+            database?: string;
+            username?: string;
+            /** @description scheme://user@host:port/database: no password, no query. */
+            redactedUrl?: string;
+            hasToken?: boolean;
+            check: components["schemas"]["DbCheck"];
+            linkCount?: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        DbConnectionCreate: {
+            name: string;
+            engine: components["schemas"]["DbEngine"];
+            /** @description The connection URL with its credentials (write-only). */
+            url: string;
+            /** @description redis_rest only, required there (write-only). */
+            token?: string;
+            tlsMode?: components["schemas"]["DbTlsMode"];
+        };
+        DbConnectionUpdate: {
+            name?: string;
+            url?: string;
+            token?: string;
+            tlsMode?: components["schemas"]["DbTlsMode"];
+        };
+        DbLink: {
+            id: string;
+            projectId: string;
+            dbConnectionId: string;
+            dbConnectionName?: string;
+            engine?: components["schemas"]["DbEngine"];
+            envVarName: string;
+            /** @description redis_rest only: the variable carrying the token (envVarName with _URL replaced by _TOKEN, else with _TOKEN appended). */
+            tokenEnvVarName?: string;
+            scope: components["schemas"]["EnvScope"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        DbLinkCreate: {
+            dbConnectionId: string;
+            scope: components["schemas"]["EnvScope"];
+            /** @description Defaults by engine: DATABASE_URL (postgres, mysql, url), MONGODB_URI, REDIS_URL, UPSTASH_REDIS_REST_URL (redis_rest). */
+            envVarName?: string;
+        };
+        /**
          * @description http: Ployd's scheduler sends a request to `path` on the production
          *     app's in-cluster Service with Authorization: Bearer $CRON_SECRET;
          *     no pod. command: runs `command` on the production release's image
@@ -1793,6 +1991,8 @@ export interface components {
         TeamId: string;
         /** @description Project ID. */
         ProjectId: string;
+        /** @description External database connection ID. */
+        DbConnectionId: string;
         BuildId: string;
         EnvironmentId: string;
         ReleaseId: string;
@@ -3436,6 +3636,240 @@ export interface operations {
                     "application/json": components["schemas"]["Domain"];
                 };
             };
+        };
+    };
+    listDbConnections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DbConnection"][];
+                    };
+                };
+            };
+        };
+    };
+    createDbConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DbConnectionCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DbConnection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getDbConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description External database connection ID. */
+                dbConnection: components["parameters"]["DbConnectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DbConnection"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteDbConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description External database connection ID. */
+                dbConnection: components["parameters"]["DbConnectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateDbConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description External database connection ID. */
+                dbConnection: components["parameters"]["DbConnectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DbConnectionUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DbConnection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    testDbConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description External database connection ID. */
+                dbConnection: components["parameters"]["DbConnectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DbConnection"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listDbLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project ID. */
+                project: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DbLink"][];
+                    };
+                };
+            };
+        };
+    };
+    createDbLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project ID. */
+                project: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DbLinkCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DbLink"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteDbLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dbLink: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listJobs: {
