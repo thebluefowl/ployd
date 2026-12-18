@@ -20,8 +20,8 @@ import (
 
 // TestJobs covers the Phase 1 job operations for HTTP jobs: create, list,
 // get, update, run now (through a real jobs.Runner against an httptest
-// app), run history, delete, and what ployd.toml jobs and command jobs may
-// not do.
+// app), run history, delete, and what ployd.toml jobs may not do. Command
+// jobs: command_jobs_test.go.
 func TestJobs(t *testing.T) {
 	var auth atomic.Value
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -86,11 +86,6 @@ func TestJobs(t *testing.T) {
 			t.Errorf("%s: %d %s", name, code, b)
 		}
 	}
-	if code, b := alice.do("POST", base, apiv1.JobCreate{Name: "migrate", Type: "command", Command: new("npm run x")},
-		nil); code != http.StatusNotImplemented {
-		t.Fatalf("command job: %d %s", code, b)
-	}
-
 	var list struct{ Items []apiv1.Job }
 	if code, b := alice.do("GET", base, nil, &list); code != http.StatusOK || len(list.Items) != 2 {
 		t.Fatalf("list: %d %s", code, b)

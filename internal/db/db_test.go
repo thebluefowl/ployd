@@ -313,6 +313,30 @@ func TestRepositories(t *testing.T) {
 	runs, _, err := s.JobRuns.ListByJob(ctx, job.ID, db.Page{})
 	same(t, "job runs", must(runs, err), []db.JobRun{run})
 
+	// Command job runs (WP-19b): a Kubernetes Job's run is recorded once.
+	cj := must(s.Jobs.Create(ctx, db.Job{ProjectID: p.ID, Name: "backfill", Type: "command", Command: ptr("npm run x"), Enabled: true}))
+	kr, created, err := s.JobRuns.ClaimKubeJob(ctx, "uid-1", db.JobRun{JobID: cj.ID, Trigger: "schedule"})
+	if err != nil || !created || kr.KubeJobUID == nil || *kr.KubeJobUID != "uid-1" || kr.Status != "running" {
+		t.Fatalf("claim: %+v %v %v", kr, created, err)
+	}
+	again, created, err := s.JobRuns.ClaimKubeJob(ctx, "uid-1", db.JobRun{JobID: cj.ID, Trigger: "schedule"})
+	if err != nil || created {
+		t.Fatalf("claim again: %v %v", created, err)
+	}
+	same(t, "claimed run", again, kr)
+	same(t, "running", must(s.JobRuns.Running(ctx, cj.ID)), []db.JobRun{kr})
+	manual := must(s.JobRuns.Create(ctx, db.JobRun{JobID: cj.ID, Trigger: "manual"}))
+	check(t, s.JobRuns.SetKubeJob(ctx, manual.ID, "uid-2", &rel.ID))
+	check(t, s.JobRuns.SetKubeJob(ctx, manual.ID, "uid-3", nil)) // keeps the first
+	manual = must(s.JobRuns.Get(ctx, manual.ID))
+	if *manual.KubeJobUID != "uid-2" || *manual.ReleaseID != rel.ID {
+		t.Fatalf("manual run: %+v", manual)
+	}
+	manual.Status, manual.FinishedAt, manual.ExitCode, manual.LogKey, manual.LogTail = "failed", ptr(time.Now()), ptr(2),
+		ptr("logs/job-"+manual.ID+".txt"), ptr("boom\n")
+	manual = must(s.JobRuns.Finish(ctx, manual))
+	same(t, "finished command run", must(s.JobRuns.Get(ctx, manual.ID)), manual)
+
 	// Workflows and alerts (minimal repositories).
 	wf := must(s.Workflows.Create(ctx, db.Workflow{TeamID: team.ID, Name: "notify", Graph: map[string]any{"nodes": []any{"a"}}}))
 	same(t, "workflow", must(s.Workflows.Get(ctx, wf.ID)), wf)

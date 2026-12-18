@@ -48,9 +48,11 @@ rules:
                 "domains/status"]
     verbs: ["get", "update", "patch"]
   # Owner references with blockOwnerDeletion (a Domain owns its
-  # Certificate and ListenerSet, WP-17).
+  # Certificate and ListenerSet, WP-17; a command Job CR its CronJob and
+  # Jobs, WP-19b).
   - apiGroups: ["ployd.dev"]
-    resources: ["projects/finalizers", "environments/finalizers", "ploydconfigs/finalizers", "domains/finalizers"]
+    resources: ["projects/finalizers", "environments/finalizers", "ploydconfigs/finalizers", "domains/finalizers",
+                "jobs/finalizers"]
     verbs: ["update"]
   # Team namespaces ployd-t-<team-slug> (WP-18: watched, and deleted with
   # their team) and their ResourceQuota and LimitRange.
@@ -76,10 +78,11 @@ rules:
     resources: ["pods"]
     verbs: ["get", "list"]
   # WP-30: the pre-deploy command runs as a Job in the team namespace; its
-  # output is read from the pod's log.
+  # output is read from the pod's log. WP-19b: command jobs are CronJobs and
+  # Jobs there (a Job CR owns them), watched to record each run.
   - apiGroups: ["batch"]
-    resources: ["jobs"]
-    verbs: ["get", "list", "create", "patch", "delete"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: [""]
     resources: ["pods/log"]
     verbs: ["get"]

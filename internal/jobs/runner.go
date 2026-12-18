@@ -38,8 +38,9 @@ const (
 	StatusSkippedOverlap = "skipped_overlap"
 )
 
-// ErrNotHTTP means the job is a command job (WP-19b).
-var ErrNotHTTP = errors.New("only HTTP jobs run in Phase 1")
+// ErrNotHTTP means the job is a command job (WP-19b): ployd-operator runs
+// those.
+var ErrNotHTTP = errors.New("command jobs are run by ployd-operator, not the HTTP job runner")
 
 // Actor is who started a run (an event's actor).
 type Actor struct {
@@ -326,71 +327,10 @@ func (c *capped) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// emit writes job.run.finished and, when the job's health changed, an
-// alert.fired or alert.resolved event. Failures are logged: the run is
+// emit writes the run's events (Emit). Failures are logged: the run is
 // already recorded.
 func (r *Runner) emit(ctx context.Context, st *started, run db.JobRun) {
-	ctx = context.WithoutCancel(ctx)
-	p, err := r.Store.Projects.Get(ctx, st.job.ProjectID)
-	if err != nil {
-		r.log().Error("job event: project", "job", st.job.ID, "err", err)
-		return
-	}
-	data := map[string]any{"jobId": st.job.ID, "runId": run.ID, "status": run.Status, "durationMs": deref(run.DurationMs)}
-	if run.HTTPStatus != nil {
-		data["httpStatus"] = *run.HTTPStatus
-	}
-	if run.ReleaseID != nil {
-		data["releaseId"] = *run.ReleaseID
-	}
-	actor := db.EventActor{Type: st.by.Type, ID: st.by.ID, Name: st.by.Name}
-	var envID *string
-	if st.target.EnvironmentID != "" {
-		envID = &st.target.EnvironmentID
-	}
-	ev := []db.Event{{Type: "job.run.finished", TeamID: p.TeamID, ProjectID: &p.ID, EnvironmentID: envID,
-		Actor: actor, Data: data}}
-	if run.Status != StatusSkippedOverlap {
-		prev, err := r.previousFinished(ctx, st.job.ID, run.ID)
-		if err != nil {
-			r.log().Warn("job event: previous run", "job", st.job.ID, "err", err)
-		}
-		failed := run.Status == StatusFailed || run.Status == StatusTimedOut
-		wasFailing := prev == StatusFailed || prev == StatusTimedOut
-		rule := "job-failed:" + st.job.ID
-		name := "Job " + st.job.Name + " failed"
-		sys := db.EventActor{Type: "system", Name: "ployd-jobs"}
-		switch {
-		case failed && !wasFailing:
-			msg := run.Status
-			if run.Error != nil {
-				msg = *run.Error
-			}
-			ev = append(ev, db.Event{Type: "alert.fired", TeamID: p.TeamID, ProjectID: &p.ID, EnvironmentID: envID,
-				Actor: sys, Data: map[string]any{"alertRuleId": rule, "name": name, "severity": "warning",
-					"message": truncate(msg, 500)}})
-		case !failed && wasFailing:
-			ev = append(ev, db.Event{Type: "alert.resolved", TeamID: p.TeamID, ProjectID: &p.ID, EnvironmentID: envID,
-				Actor: sys, Data: map[string]any{"alertRuleId": rule, "name": name}})
-		}
-	}
-	for _, e := range ev {
-		if _, err := r.Store.Events.Insert(ctx, e); err != nil {
-			r.log().Error("job event", "type", e.Type, "job", st.job.ID, "err", err)
-		}
-	}
-}
-
-// previousFinished is the status of the newest finished, non-skipped run
-// before runID ("" when none).
-func (r *Runner) previousFinished(ctx context.Context, jobID, runID string) (string, error) {
-	var s string
-	err := r.Store.Pool.QueryRow(ctx, `SELECT status FROM job_runs WHERE job_id = $1 AND id < $2
-		AND status NOT IN ('running', 'skipped_overlap') ORDER BY id DESC LIMIT 1`, jobID, runID).Scan(&s)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	return s, err
+	Emit(ctx, r.Store, r.log(), st.job, run, st.target.EnvironmentID, st.by)
 }
 
 func deref[T any](p *T) T {

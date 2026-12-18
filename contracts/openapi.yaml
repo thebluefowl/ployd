@@ -2273,7 +2273,9 @@ components:
         http: Ployd's scheduler sends a request to `path` on the production
         app's in-cluster Service with Authorization: Bearer $CRON_SECRET;
         no pod. command: runs `command` on the production release's image
-        (or inside the app pod for SQLite apps). Command jobs ship in Phase 3.
+        (or inside the app pod for SQLite apps) as a Kubernetes Job, from a
+        CronJob (concurrencyPolicy Forbid) when scheduled; default timeout
+        1 h and one retry.
       enum: [http, command]
     Job:
       type: object
@@ -2339,7 +2341,8 @@ components:
         responseBytes: { type: integer, format: int64, description: "HTTP jobs." }
         responseExcerpt: { type: string, description: "HTTP jobs: the first 4 KiB of the last response body." }
         error: { type: string, description: "Why the run failed or was skipped (timeout, connection refused, the app's status, a run still going)." }
-        attempts: { type: integer, minimum: 0, description: "HTTP jobs: requests sent (1 plus the retries used)." }
+        attempts: { type: integer, minimum: 0, description: "Requests sent (HTTP jobs) or pods run (command jobs): 1 plus the retries used." }
+        log: { type: string, description: "Command jobs: the end of the output (8 KiB), runtime env values masked; the whole output stays in object storage." }
     JobRunList:
       type: object
       required: [items]

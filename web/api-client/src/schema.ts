@@ -1607,7 +1607,9 @@ export interface components {
          * @description http: Ployd's scheduler sends a request to `path` on the production
          *     app's in-cluster Service with Authorization: Bearer $CRON_SECRET;
          *     no pod. command: runs `command` on the production release's image
-         *     (or inside the app pod for SQLite apps). Command jobs ship in Phase 3.
+         *     (or inside the app pod for SQLite apps) as a Kubernetes Job, from a
+         *     CronJob (concurrencyPolicy Forbid) when scheduled; default timeout
+         *     1 h and one retry.
          * @enum {string}
          */
         JobType: "http" | "command";
@@ -1692,8 +1694,10 @@ export interface components {
             responseExcerpt?: string;
             /** @description Why the run failed or was skipped (timeout, connection refused, the app's status, a run still going). */
             error?: string;
-            /** @description HTTP jobs: requests sent (1 plus the retries used). */
+            /** @description Requests sent (HTTP jobs) or pods run (command jobs): 1 plus the retries used. */
             attempts?: number;
+            /** @description Command jobs: the end of the output (8 KiB), runtime env values masked; the whole output stays in object storage. */
+            log?: string;
         };
         JobRunList: {
             items: components["schemas"]["JobRun"][];

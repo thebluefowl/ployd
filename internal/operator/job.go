@@ -46,7 +46,7 @@ func (s *Store) JobIDs(ctx context.Context) ([]string, error) {
 // ApplyJob projects a job (WP-19a) into a Job CR owned by its Project.
 // HTTP jobs own nothing in the cluster: ployd-api's scheduler runs them,
 // and the CR only reflects them. Command jobs (WP-19b) are projected the
-// same way; nothing acts on them yet.
+// same way and run from their CR (commandjob.go).
 func (p *Projector) ApplyJob(ctx context.Context, id string) error {
 	row, err := p.Store.Job(ctx, id)
 	if errors.Is(err, ErrNotFound) {

@@ -107,7 +107,7 @@
     },
     "jobs": {
       "type": "array",
-      "description": "Scheduled tasks and scripts. A job has either path (HTTP job, no pod) or command (command job, Phase 3), not both.",
+      "description": "Scheduled tasks and scripts. A job has either path (HTTP job, no pod) or command (command job: /bin/sh -c on the production release's image, a Kubernetes Job), not both.",
       "items": {
         "type": "object",
         "required": ["name"],
@@ -122,7 +122,7 @@
           "timezone": { "type": "string", "description": "IANA name. Default UTC." },
           "path": { "type": "string", "pattern": "^/", "description": "HTTP job: request sent to the production app with Authorization: Bearer $CRON_SECRET." },
           "method": { "enum": ["GET", "POST"], "default": "GET" },
-          "command": { "type": "string" },
+          "command": { "type": "string", "minLength": 1, "description": "Command job: run with /bin/sh -c on the production release's image, with its runtime env." },
           "timeout": { "$ref": "#/$defs/duration", "description": "Default 1h (command), the route timeout (HTTP)." },
           "retries": { "type": "integer", "minimum": 0, "maximum": 5, "default": 1 }
         }

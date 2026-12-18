@@ -35,6 +35,11 @@
 //     runs it once as a Job on its image before anything of it is rendered
 //     (predeploy.go); a failure fails the deploy and the old release keeps
 //     serving.
+//   - Command jobs (commandjob.go, WP-19b) run on the production release's
+//     image as Kubernetes Jobs: a CronJob (Forbid, time zone) per scheduled
+//     Job CR, one Job per "run now" (outbox kind "job_run"); each Job is
+//     recorded as a run in job_runs, with its output, job.run.finished and
+//     alert.fired when the job starts failing.
 //   - The PloydConfig controller owns the shared Gateway "ployd", its
 //     HTTP-to-HTTPS redirect and the wildcard Certificate "ployd-wildcard".
 package operator
@@ -70,6 +75,9 @@ type Config struct {
 	// PreDeploy configures the pre-deploy command (WP-30); PodLogs nil
 	// reads pod logs from the manager's API server.
 	PreDeploy PreDeployConfig
+	// CommandJobs configures command jobs (WP-19b); PodLogs nil reads pod
+	// logs from the manager's API server, Logs nil uses PreDeploy.Logs.
+	CommandJobs CommandJobConfig
 	// OutboxPoll and Resync: see Outbox.
 	OutboxPoll time.Duration
 	Resync     time.Duration
@@ -78,9 +86,18 @@ type Config struct {
 // Setup adds the controllers and the outbox reconciler to mgr.
 func Setup(mgr ctrl.Manager, store *Store, cfg Config) error {
 	p := &Projector{Client: mgr.GetClient(), Store: store, Network: cfg.Workloads.Network}
+	var cs kubernetes.Interface
+	clientset := func() (kubernetes.Interface, error) {
+		if cs != nil {
+			return cs, nil
+		}
+		var err error
+		cs, err = kubernetes.NewForConfig(mgr.GetConfig())
+		return cs, err
+	}
 	if cfg.Workloads.Hooks.PreDeploy == nil {
 		if cfg.PreDeploy.PodLogs == nil {
-			cs, err := kubernetes.NewForConfig(mgr.GetConfig())
+			cs, err := clientset()
 			if err != nil {
 				return err
 			}
@@ -89,7 +106,24 @@ func Setup(mgr ctrl.Manager, store *Store, cfg Config) error {
 		pd := &PreDeployer{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Store: store, Config: cfg.PreDeploy}
 		cfg.Workloads.Hooks.PreDeploy = pd.Run
 	}
+	cj := cfg.CommandJobs
+	if cj.PodLogs == nil {
+		cs, err := clientset()
+		if err != nil {
+			return err
+		}
+		cj.PodLogs = KubePodLogs{Client: cs, Container: JobContainer}
+	}
+	if cj.Logs == nil {
+		cj.Logs = cfg.PreDeploy.Logs
+	}
+	commandJobs := &CommandJobs{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Store: store, Config: cj,
+		FeaturesOf: cfg.Workloads.FeaturesOf, Projector: p}
+	p.Runs = commandJobs.ApplyRun
 	if err := setupControllers(mgr, store, p, cfg); err != nil {
+		return err
+	}
+	if err := setupCommandJobs(mgr, commandJobs); err != nil {
 		return err
 	}
 	if err := setupTeamNamespaces(mgr, store, p); err != nil {

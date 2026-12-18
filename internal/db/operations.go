@@ -5,6 +5,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -145,6 +146,12 @@ type JobRun struct {
 	ResponseExcerpt *string `db:"response_excerpt"`
 	Error           *string `db:"error"`
 	Attempts        int     `db:"attempts"`
+	// KubeJobUID, LogKey and LogTail are command job fields (migration
+	// 00140): the Kubernetes Job that is the run, where its whole output
+	// is stored and the end of it.
+	KubeJobUID *string `db:"kube_job_uid"`
+	LogKey     *string `db:"log_key"`
+	LogTail    *string `db:"log_tail"`
 }
 
 // JobRunRepo stores job runs.
@@ -159,8 +166,48 @@ func (r *JobRunRepo) Create(ctx context.Context, jr JobRun) (JobRun, error) {
 		jr.StartedAt = time.Now()
 	}
 	return one[JobRun](ctx, r.db, insertSQL("job_runs", []string{"id", "job_id", "release_id", "status", "trigger",
-		"started_by", "started_at"}, colsOf[JobRun]()),
-		idOr(jr.ID, PrefixJobRun), jr.JobID, jr.ReleaseID, jr.Status, jr.Trigger, jr.StartedBy, jr.StartedAt)
+		"started_by", "started_at", "kube_job_uid"}, colsOf[JobRun]()),
+		idOr(jr.ID, PrefixJobRun), jr.JobID, jr.ReleaseID, jr.Status, jr.Trigger, jr.StartedBy, jr.StartedAt, jr.KubeJobUID)
+}
+
+// ClaimKubeJob returns the run of the Kubernetes Job with uid, inserting
+// jr (with that uid) when there is none yet; created says which. A
+// command job's scheduled run is recorded this way, once however often
+// the operator sees its Job.
+func (r *JobRunRepo) ClaimKubeJob(ctx context.Context, uid string, jr JobRun) (run JobRun, created bool, err error) {
+	if jr.Status == "" {
+		jr.Status = "running"
+	}
+	if jr.StartedAt.IsZero() {
+		jr.StartedAt = time.Now()
+	}
+	run, err = one[JobRun](ctx, r.db, `INSERT INTO job_runs (id, job_id, release_id, status, trigger, started_by,
+		started_at, kube_job_uid) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		ON CONFLICT (kube_job_uid) DO NOTHING RETURNING `+colsOf[JobRun](),
+		idOr(jr.ID, PrefixJobRun), jr.JobID, jr.ReleaseID, jr.Status, jr.Trigger, jr.StartedBy, jr.StartedAt, uid)
+	if err == nil {
+		return run, true, nil
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return run, false, err
+	}
+	run, err = one[JobRun](ctx, r.db, `SELECT `+colsOf[JobRun]()+` FROM job_runs WHERE kube_job_uid = $1`, uid)
+	return run, false, err
+}
+
+// SetKubeJob records the Kubernetes Job of a run started by ID (a "run
+// now") and the release it runs (nil keeps the one recorded); a run that
+// already has a Job keeps it.
+func (r *JobRunRepo) SetKubeJob(ctx context.Context, id, uid string, releaseID *string) error {
+	_, err := r.db.Exec(ctx, `UPDATE job_runs SET kube_job_uid = $2, release_id = COALESCE($3, release_id)
+		WHERE id = $1 AND kube_job_uid IS NULL`, id, uid, releaseID)
+	return err
+}
+
+// Running lists a job's runs still running, oldest first.
+func (r *JobRunRepo) Running(ctx context.Context, jobID string) ([]JobRun, error) {
+	return many[JobRun](ctx, r.db, `SELECT `+colsOf[JobRun]()+` FROM job_runs WHERE job_id = $1
+		AND status = 'running' ORDER BY id`, jobID)
 }
 
 // Get returns the run with id.
@@ -171,10 +218,11 @@ func (r *JobRunRepo) Get(ctx context.Context, id string) (JobRun, error) {
 // Finish records how a run ended.
 func (r *JobRunRepo) Finish(ctx context.Context, jr JobRun) (JobRun, error) {
 	return one[JobRun](ctx, r.db, `UPDATE job_runs SET status = $2, finished_at = $3, exit_code = $4, http_status = $5,
-		response_bytes = $6, duration_ms = $7, response_excerpt = $8, error = $9, attempts = $10
+		response_bytes = $6, duration_ms = $7, response_excerpt = $8, error = $9, attempts = $10,
+		log_key = $11, log_tail = $12
 		WHERE id = $1 RETURNING `+colsOf[JobRun](),
 		jr.ID, jr.Status, jr.FinishedAt, jr.ExitCode, jr.HTTPStatus, jr.ResponseBytes, jr.DurationMs,
-		jr.ResponseExcerpt, jr.Error, jr.Attempts)
+		jr.ResponseExcerpt, jr.Error, jr.Attempts, jr.LogKey, jr.LogTail)
 }
 
 // Latest returns a job's newest run, or ErrNotFound.
