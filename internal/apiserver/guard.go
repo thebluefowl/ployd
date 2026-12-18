@@ -38,7 +38,7 @@ const (
 )
 
 // releasePhase is the highest roadmap phase this release serves.
-const releasePhase = 2
+const releasePhase = 3
 
 // notYet lists operations of a served phase that a work package has not
 // implemented yet; they answer 501 until it lands. Each package deletes
