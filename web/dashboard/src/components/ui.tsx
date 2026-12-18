@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useRef } from "react";
 
 import { ApiError } from "../api.ts";
+import { IconFile } from "./icons.tsx";
 
 const STATUS_TONE: Record<string, string> = {
   succeeded: "ok",
@@ -20,10 +21,43 @@ const STATUS_TONE: Record<string, string> = {
   skipped_overlap: "warn",
 };
 
+// The pill's mark, as the design draws it: a dot when it is up, a ring
+// while it waits or runs, a diamond when it failed, a cross when stopped.
+const MARK: Record<string, string> = {
+  ok: "M6 1a5 5 0 1 0 0 10A5 5 0 0 0 6 1z",
+  info: "M6 1.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4z",
+  muted: "M6 1.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4z",
+  warn: "M6 1.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4z",
+  bad: "M6 0.6L11.4 6 6 11.4 0.6 6z",
+  stopped: "M3 3l6 6M9 3l-6 6",
+};
+const STOPPED = new Set(["cancelled", "deleted", "skipped"]);
+
+/** A status in words, sentence case: "awaiting_approval" reads "Awaiting approval". */
+export function statusLabel(status: string): string {
+  const s = status.replace(/_/g, " ");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 export function StatusPill({ status }: { status: string }) {
+  const tone = STATUS_TONE[status] ?? "muted";
+  const mark = STOPPED.has(status) ? "stopped" : tone;
+  const filled = mark === "ok" || mark === "bad";
   return (
-    <span className={`pill pill-${STATUS_TONE[status] ?? "muted"}`} data-status={status}>
-      {status.replace(/_/g, " ")}
+    <span className={`pill pill-${tone}`} data-status={status}>
+      <svg
+        aria-hidden="true"
+        width="8"
+        height="8"
+        viewBox="0 0 12 12"
+        fill={filled ? "currentColor" : "none"}
+        stroke={filled ? "none" : "currentColor"}
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      >
+        <path d={MARK[mark]} />
+      </svg>
+      {statusLabel(status)}
     </span>
   );
 }
@@ -32,6 +66,7 @@ export function StatusPill({ status }: { status: string }) {
 export function RepoBadge() {
   return (
     <span className="badge badge-repo" title="Change it in ployd.toml and push">
+      <IconFile />
       Defined in ployd.toml
     </span>
   );
