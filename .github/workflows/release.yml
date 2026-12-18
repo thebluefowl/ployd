@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# WP-34: a v* tag publishes Ployd. Every image is built reproducibly and
+# pushed to ghcr.io/<owner>/<name>:<tag>, gets an SPDX SBOM (syft) and is
+# signed with cosign keyless (this workflow's GitHub OIDC identity, Fulcio
+# and Rekor), the SBOM attached as a signed attestation; the chart is
+# pushed as an OCI artifact to ghcr.io/<owner>/charts/ployd and signed the
+# same way; every signature is verified before the GitHub release, whose
+# notes come from conventional commits. The steps are
+# hack/release/release.sh, which the CI job release-pipeline rehearses on
+# every pull request against a local registry with a throwaway key.
+# Actions and tools are pinned (tools: hack/release/tools.sh).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Signed images, SBOMs, chart and release notes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write # the GitHub release
+      packages: write # ghcr.io
+      id-token: write # cosign keyless: GitHub OIDC token for Fulcio
+    env:
+      VERSION: ${{ github.ref_name }}
+      SIGN_MODE: keyless
+      # The certificate's subject is this workflow at this tag.
+      CERT_IDENTITY: ${{ github.server_url }}/${{ github.workflow_ref }}
+      CERT_OIDC_ISSUER: https://token.actions.githubusercontent.com
+      OUT: dist/release
+    steps:
+      - uses: actions/checkout@v5.0.0
+        with:
+          # The release notes walk back to the previous tag.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6.0.0
+        with:
+          go-version-file: go.mod
+      - name: Registry (ghcr.io wants a lower-case owner)
+        run: echo "REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+      - name: Release tools (pinned)
+        run: hack/release/tools.sh >> "$GITHUB_PATH"
+      - name: Sign in to ghcr.io
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build and push the images (reproducible)
+        timeout-minutes: 50
+        run: hack/release/release.sh images
+      - name: SBOMs
+        run: hack/release/release.sh sbom
+      - name: Sign the images and attest their SBOMs
+        run: hack/release/release.sh sign
+      - name: Package, push and sign the chart
+        run: hack/release/release.sh chart
+      - name: Verify every signature, attestation and tag
+        run: hack/release/release.sh verify
+      - name: Release notes
+        run: hack/release/release.sh notes
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          flags=(--verify-tag --title "$VERSION" --notes-file "$OUT/notes.md")
+          if [[ $VERSION == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" "${flags[@]}" \
+            "$OUT/images.txt" "$OUT/chart.txt" "$OUT/ployd-${VERSION#v}.tgz" "$OUT"/sbom/*.spdx.json

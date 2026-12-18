@@ -1053,3 +1053,30 @@ jobs:
           name: e2e-phase1-diagnostics
           path: ${{ env.PLOYD_E2E_ARTIFACTS }}
           if-no-files-found: ignore
+
+  # WP-34: the tag workflow's pipeline (hack/release/release.sh) on every
+  # pull request, against a local registry and a throwaway cosign key pair
+  # instead of ghcr.io and keyless signing: every image built reproducibly
+  # with an SBOM attestation, the chart as an OCI artifact, all signed and
+  # verified; a wrong key or an unsigned image must not verify, and
+  # ployd-api and ployd-edge rebuilt from scratch must keep their digests.
+  release-pipeline:
+    name: Release pipeline rehearsal (signed images and chart verify)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      registry:
+        image: registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e
+        ports: ["5000:5000"]
+    env:
+      PLOYD_RELEASE_REGISTRY: localhost:5000/ployd-ci
+    steps:
+      - uses: actions/checkout@v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6.0.0
+        with:
+          go-version-file: go.mod
+      - name: Build, attest, sign, push and verify every image and the chart
+        timeout-minutes: 55
+        run: make release-rehearsal
