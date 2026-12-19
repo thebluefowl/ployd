@@ -10,6 +10,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -61,7 +62,7 @@ func render(subjects []string) string {
 }
 
 func git(args ...string) (string, error) {
-	out, err := exec.Command("git", args...).Output() //nolint:gosec // fixed binary, refs from the release workflow
+	out, err := exec.CommandContext(context.Background(), "git", args...).Output() //nolint:gosec // fixed binary, refs from the release workflow
 	return strings.TrimSpace(string(out)), err
 }
 
