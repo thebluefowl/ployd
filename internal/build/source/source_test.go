@@ -216,3 +216,23 @@ func TestReadSnapshotCapsKeptContent(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestTreeHashWatch(t *testing.T) {
+	hash := func(f map[string]string, watch ...string) string {
+		h, _ := snap(t, f).TreeHash("apps/web", watch...)
+		return h
+	}
+	changed := monorepo()
+	changed["packages/other/x.ts"] = "changed"
+	if hash(monorepo()) != hash(changed) {
+		t.Fatal("an unwatched package changed the hash")
+	}
+	for _, g := range []string{"packages/other", "packages/*", "packages/other/**", "/packages/other/x.ts"} {
+		if hash(monorepo(), g) == hash(changed, g) {
+			t.Errorf("watch %q ignored a change", g)
+		}
+	}
+	if hash(monorepo(), "docs") != hash(changed, "docs") {
+		t.Error("watch docs reacted to packages/other")
+	}
+}

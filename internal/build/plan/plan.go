@@ -74,9 +74,12 @@ type Project struct {
 // build pod and store it on the release.
 type Plan struct {
 	// Root is the app directory inside the repo ("." for the repo root).
-	Root      string `json:"root"`
-	Framework string `json:"framework"`
-	Workload  string `json:"workload"`
+	Root string `json:"root"`
+	// Watch is ployd.toml [build] watch: repo-root globs whose files count
+	// towards the build key like the workspace dependencies do.
+	Watch     []string `json:"watch,omitempty"`
+	Framework string   `json:"framework"`
+	Workload  string   `json:"workload"`
 	// PackageManager is npm, pnpm, yarn, bun or none (no package.json).
 	PackageManager string `json:"packageManager"`
 	// InstallDir is where install runs: the directory holding the lockfile
@@ -129,12 +132,13 @@ func (NotImplementedServerBuilder) BuildImage(context.Context, Plan, string, str
 // builder reads.
 type tomlFile struct {
 	Build struct {
-		Framework string `toml:"framework"`
-		Root      string `toml:"root"`
-		Install   string `toml:"install"`
-		Command   string `toml:"command"`
-		Output    string `toml:"output"`
-		Node      string `toml:"node"`
+		Framework string   `toml:"framework"`
+		Root      string   `toml:"root"`
+		Watch     []string `toml:"watch"`
+		Install   string   `toml:"install"`
+		Command   string   `toml:"command"`
+		Output    string   `toml:"output"`
+		Node      string   `toml:"node"`
 	} `toml:"build"`
 	SPA struct {
 		Fallback any `toml:"fallback"`
@@ -209,7 +213,7 @@ func Resolve(files Files, proj Project) (Plan, error) {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return Plan{}, err
 	}
-	p := Plan{Root: root}
+	p := Plan{Root: root, Watch: cfg.Build.Watch}
 
 	var pkg packageJSON
 	hasPkg := false
