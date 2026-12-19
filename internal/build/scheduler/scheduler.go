@@ -35,6 +35,7 @@ import (
 	"github.com/thebluefowl/ployd/internal/build/plan"
 	"github.com/thebluefowl/ployd/internal/build/pods"
 	"github.com/thebluefowl/ployd/internal/build/source"
+	"github.com/thebluefowl/ployd/internal/build/turbocache"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/jobs"
 	"github.com/thebluefowl/ployd/internal/previews"
@@ -81,6 +82,12 @@ type Config struct {
 	// RegistryAuthSecret is a dockerconfigjson Secret in the builds
 	// namespace with push credentials (an external registry).
 	RegistryAuthSecret string
+	// TurboURL and TurboKey turn on the Turborepo remote cache for builds
+	// (internal/build/turbocache): TurboURL is where build pods reach it,
+	// TurboKey the install key its team tokens derive from. Either empty
+	// leaves it off.
+	TurboURL string
+	TurboKey []byte
 }
 
 func (c Config) withDefaults() Config {
@@ -453,8 +460,20 @@ func (s *Scheduler) prepare(ctx context.Context, j db.BuildJob, buf *logs.Buffer
 	if p.project.RuntimePublicEnv && !j.FromFork {
 		p.plan.Sync["publicEnv"] = public
 	}
-	buf.SetRedactor(logs.NewRedactor(append(values(p.buildEnv), p.token.Value, s.cfg.S3.SecretKey)...))
+	turbo := map[string]string{}
+	if s.cfg.TurboURL != "" && len(s.cfg.TurboKey) > 0 && !j.FromFork {
+		tok := turbocache.Token(s.cfg.TurboKey, p.project.TeamID)
+		turbo = map[string]string{"TURBO_API": s.cfg.TurboURL, "TURBO_TOKEN": tok, "TURBO_TEAM": p.project.TeamID}
+	}
+	buf.SetRedactor(logs.NewRedactor(append(values(p.buildEnv), p.token.Value, s.cfg.S3.SecretKey, turbo["TURBO_TOKEN"])...))
 	p.envHash = envHash(p.buildEnv, public)
+	// After the env hash: the cache settings are not a build input, and a
+	// project's own TURBO_* variables win.
+	for k, v := range turbo {
+		if _, ok := p.buildEnv[k]; !ok {
+			p.buildEnv[k] = v
+		}
+	}
 	if p.planJSON, err = json.Marshal(p.plan); err != nil {
 		return nil, err
 	}
@@ -474,7 +493,7 @@ func (s *Scheduler) prepare(ctx context.Context, j db.BuildJob, buf *logs.Buffer
 		return nil, fail(pods.ReasonError, "Node.js %s is not available in the builder (available: %s)",
 			p.plan.Node, strings.Join(keys(s.cfg.Images), ", "))
 	}
-	tree, dirs := snap.TreeHash(p.plan.Root)
+	tree, dirs := snap.TreeHash(p.plan.Root, p.plan.Watch...)
 	digest := s.cfg.BaseImageDigest
 	if digest == "" {
 		digest = p.image
