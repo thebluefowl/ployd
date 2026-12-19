@@ -23,7 +23,10 @@ install() { # <binary> <package> <version>
   local stamp="$bin/.$1-$3"
   if [[ -x $bin/$1 && -f $stamp ]]; then return; fi
   echo "installing $1 $3" >&2
-  GOBIN="$bin" GOFLAGS=-mod=mod go install "$2@$3" >&2
+  # A tool may need a newer Go than the repo (cosign v3.1.7 needs 1.27), and
+  # CI pins GOTOOLCHAIN=local; let go fetch the toolchain the module names,
+  # which is itself checked against the checksum database.
+  GOTOOLCHAIN=auto GOBIN="$bin" GOFLAGS=-mod=mod go install "$2@$3" >&2
   rm -f "$bin/.$1-"*
   touch "$stamp"
 }
