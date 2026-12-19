@@ -135,6 +135,10 @@ image-builder: ## Build the builder pod image as $(IMAGE_REPO)/$(BUILDER_IMAGE):
 	  --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) \
 	  -t $(IMAGE_REPO)/$(BUILDER_IMAGE):$(IMAGE_TAG) .
 
+.PHONY: changelog
+changelog: ## Print release notes since the previous tag
+	$(GO) run ./hack/changelog
+
 .PHONY: kind-up
 kind-up: ## Create the kind cluster with Envoy Gateway, cert-manager and SeaweedFS
 	hack/kind-up.sh

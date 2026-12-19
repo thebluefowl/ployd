@@ -171,10 +171,21 @@ spec:
               value: {{ .Values.build.serverImages.buildkitImage | quote }}
             - name: PLOYD_RAILPACK_FRONTEND
               value: {{ .Values.build.serverImages.railpackFrontend | quote }}
+            {{- if .Values.build.turboCache.enabled }}
+            - name: PLOYD_TURBO_CACHE_ADDR
+              value: {{ printf ":%v" .Values.build.turboCache.port | quote }}
+            - name: PLOYD_TURBO_CACHE_URL
+              value: {{ printf "http://%s.%s:%v" $name .Release.Namespace .Values.build.turboCache.port | quote }}
+            {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.build.port }}
               protocol: TCP
+            {{- if .Values.build.turboCache.enabled }}
+            - name: turbo
+              containerPort: {{ .Values.build.turboCache.port }}
+              protocol: TCP
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /readyz
@@ -227,6 +238,12 @@ spec:
       port: {{ .Values.build.port }}
       targetPort: http
       protocol: TCP
+    {{- if .Values.build.turboCache.enabled }}
+    - name: turbo
+      port: {{ .Values.build.turboCache.port }}
+      targetPort: turbo
+      protocol: TCP
+    {{- end }}
 {{- if .Values.build.networkPolicy.enabled }}
 ---
 # Build pods: no ingress at all. Egress: DNS, the object store and the
@@ -274,6 +291,19 @@ spec:
       ports:
         - protocol: TCP
           port: 5000
+    {{- end }}
+    {{- if .Values.build.turboCache.enabled }}
+    # the Turborepo remote cache: only its own port, not the log endpoint
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "ployd.selector" $component | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.build.turboCache.port }}
     {{- end }}
     {{- range .Values.build.networkPolicy.allow }}
     # {{ .name }}

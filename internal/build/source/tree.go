@@ -27,7 +27,11 @@ var workspaceFiles = []string{
 //
 // The tarball source has no git tree ids, so this hashes contents: path,
 // file kind (regular, executable, symlink) and SHA-256, sorted by path.
-func (s *Snapshot) TreeHash(root string) (string, []string) {
+//
+// watch are extra repo-root globs (ployd.toml [build] watch) whose files
+// count too. A glob also covers everything below a directory it matches.
+// shortcut: path.Match syntax, so no "**" in the middle; upgrade if asked.
+func (s *Snapshot) TreeHash(root string, watch ...string) (string, []string) {
 	root = cleanDir(root)
 	dirs := s.workspaceDeps(root)
 	h := sha256.New()
@@ -40,7 +44,7 @@ func (s *Snapshot) TreeHash(root string) (string, []string) {
 		}
 	}
 	for _, p := range paths {
-		if !extra[p] && !underAny(p, dirs) {
+		if !extra[p] && !underAny(p, dirs) && !watched(p, watch) {
 			continue
 		}
 		e := s.files[p]
@@ -52,6 +56,19 @@ func (s *Snapshot) TreeHash(root string) (string, []string) {
 		h.Write([]byte{'\n'})
 	}
 	return hex.EncodeToString(h.Sum(nil)), dirs
+}
+
+// watched reports whether p, or a directory above it, matches a glob.
+func watched(p string, globs []string) bool {
+	for _, g := range globs {
+		g = strings.TrimSuffix(strings.TrimPrefix(g, "/"), "/**")
+		for q := p; q != "." && q != "/"; q = path.Dir(q) {
+			if ok, _ := path.Match(g, q); ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func cleanDir(d string) string {
