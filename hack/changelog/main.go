@@ -61,7 +61,7 @@ func render(subjects []string) string {
 }
 
 func git(args ...string) (string, error) {
-	out, err := exec.Command("git", args...).Output()
+	out, err := exec.Command("git", args...).Output() //nolint:gosec // fixed binary, refs from the release workflow
 	return strings.TrimSpace(string(out)), err
 }
 
