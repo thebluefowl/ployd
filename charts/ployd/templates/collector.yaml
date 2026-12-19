@@ -143,7 +143,6 @@ spec:
       containers:
         - name: collector
           image: {{ $c.image }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["--config=/etc/otelcol/config.yaml"]
           env:
             - name: K8S_NODE_NAME
