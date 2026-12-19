@@ -329,6 +329,10 @@ domains:
 # ployd-edge (WP-07): serves every SPA environment from object storage.
 edge:
   enabled: true
+  # Which ployd-edge runs: go (image ployd-edge) or rust (image
+  # ployd-edge-rs). Same env, flags and behaviour; side by side while the
+  # Rust one is retired.
+  implementation: go
   replicas: 2
   # ployd-api's edge control stream; defaults to the chart's api Service on 9090.
   apiGrpc: ""

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Builds one Rust binary (crate = binary name) into a distroless image:
-#   docker build -f build/rust.Dockerfile --build-arg CRATE=ployd-edge -t ployd-edge .
+#   docker build -f build/rust.Dockerfile --build-arg CRATE=ployd-edge -t ployd-edge-rs .
 
 FROM rust:1-bookworm AS build
 ARG CRATE
