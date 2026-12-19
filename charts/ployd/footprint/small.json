@@ -14,6 +14,12 @@
       "memoryMi": 640
     },
     {
+      "name": "ployd-system/daemonset/ployd-collector",
+      "replicas": 3,
+      "cpuMilli": 75,
+      "memoryMi": 192
+    },
+    {
       "name": "ployd-system/deployment/ployd-api",
       "replicas": 1,
       "cpuMilli": 100,
@@ -111,8 +117,8 @@
     }
   ],
   "total": {
-    "cpuMilli": 1440,
-    "memoryMi": 2944
+    "cpuMilli": 1515,
+    "memoryMi": 3136
   },
   "note": "Idle resource requests of the small profile: charts/ployd/values-small.yaml (helm template) plus hack/prereqs/small.env. test/footprint fails when the total grows more than tolerance over this, or passes the floor; the e2e job e2e-install-small checks the live pods the same way. Regenerate with make footprint-baseline."
 }

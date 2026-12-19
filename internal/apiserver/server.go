@@ -29,6 +29,7 @@ import (
 	"github.com/thebluefowl/ployd/internal/domains"
 	"github.com/thebluefowl/ployd/internal/oidc"
 	"github.com/thebluefowl/ployd/internal/previews"
+	"github.com/thebluefowl/ployd/internal/runtimelogs"
 )
 
 // BasePath is where the API is served (openapi.yaml servers).
@@ -50,6 +51,8 @@ type Config struct {
 	Install InstallConfig
 	// Streams serves build logs and events; nil answers 501.
 	Streams Streams
+	// Logs reads an environment's runtime logs (WP-20 a); nil answers 501.
+	Logs runtimelogs.Source
 	// Jobs runs a job now (runJob); nil answers 501. The scheduler itself
 	// runs beside the server (cmd/ployd-api, internal/jobs).
 	Jobs JobRunner

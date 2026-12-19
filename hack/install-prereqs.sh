@@ -66,6 +66,9 @@ case $OBSERVABILITY in
   full) LOKI_RETENTION=336h; PROMETHEUS_RETENTION=30d ;;
   *) echo "install-prereqs: --observability must be off, lite, full or external" >&2; exit 2 ;;
 esac
+# Platform admins can set the logs retention (the PloydConfig
+# spec.retention.logsDays caps what the API shows); default: the level's.
+[[ -n ${LOGS_RETENTION_DAYS:-} ]] && LOKI_RETENTION=$(( LOGS_RETENTION_DAYS * 24 ))h
 export LOKI_RETENTION PROMETHEUS_RETENTION SEAWEEDFS_VERSION LOKI_VERSION PROMETHEUS_VERSION
 
 for tool in kubectl helm; do

@@ -147,7 +147,9 @@ spec:
       protocol: TCP
 ---
 # ployd-api reads the PloydConfig "ployd" (main domain, platform admins)
-# and writes its spec from PATCH /install (never platformAdmins).
+# and writes its spec from PATCH /install (never platformAdmins). It reads
+# the logs of environments' pods (observability off, WP-20): ployd-api
+# only ever selects pods by an environment's Ployd labels.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -159,6 +161,12 @@ rules:
   - apiGroups: ["ployd.dev"]
     resources: ["ploydconfigs"]
     verbs: ["get", "list", "watch", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

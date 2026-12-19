@@ -4,8 +4,10 @@
 # binary on a volume and Prometheus scraping the kubelets (cAdvisor) and
 # annotated pods, both in ployd-observability and reached by ployd-api at
 # the URLs the chart defaults to (observability.lokiURL / prometheusURL).
-# Retention comes from the level (lite 7d/7d, full 14d/30d). The OTel
-# Collector that ships pod logs into Loki is added with the Logs view.
+# Retention comes from the level (lite 7d/7d, full 14d/30d); set
+# LOGS_RETENTION_DAYS when installing to override the logs one. The
+# chart's OTel Collector DaemonSet (templates/collector.yaml) pushes team
+# namespaces' pod logs to Loki's OTLP endpoint.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -43,6 +45,14 @@ data:
             period: 24h
     limits_config:
       retention_period: __LOKI_RETENTION__
+      # Index only the Ployd labels the log queries select on (ployd_team,
+      # ...); everything else, the pod name included, is structured metadata.
+      otlp_config:
+        resource_attributes:
+          ignore_defaults: true
+          attributes_config:
+            - action: index_label
+              attributes: [ployd.team, ployd.project, ployd.environment, ployd.release]
     compactor:
       working_directory: /loki/compactor
       retention_enabled: true
