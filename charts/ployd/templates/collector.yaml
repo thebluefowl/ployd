@@ -1,0 +1,180 @@
+{{- /* SPDX-License-Identifier: AGPL-3.0-only */ -}}
+{{- /* Log collector (WP-20 a): an OTel Collector on every node tails the
+       container logs of the team namespaces (ployd-t-*), adds the pod's
+       Ployd labels as resource attributes and pushes to Loki's OTLP
+       endpoint. Loki indexes only ployd.team, .project, .environment and
+       .release (limits_config.otlp_config, hack/prereqs/observability.yaml;
+       an external Loki needs the same, charts/ployd/README.md); the pod
+       name and stream stay structured metadata. Pods without a
+       ployd.dev/team label are dropped. Build logs go through ployd-build,
+       not here. */ -}}
+{{- define "ployd.collector.config" -}}
+receivers:
+  filelog:
+    include: ["/var/log/pods/ployd-t-*_*/*/*.log"]
+    # No checkpoint volume: after a restart the collector continues from
+    # the end, so the seconds in between are not shipped.
+    start_at: end
+    operators:
+      # CRI log format and the pod, namespace, container and uid from
+      # the file path.
+      - type: container
+processors:
+  memory_limiter:
+    check_interval: 5s
+    limit_percentage: 80
+    spike_limit_percentage: 25
+  k8sattributes:
+    auth_type: serviceAccount
+    filter:
+      node_from_env_var: K8S_NODE_NAME
+    pod_association:
+      - sources:
+          - from: resource_attribute
+            name: k8s.pod.uid
+    extract:
+      metadata: [k8s.node.name]
+      labels:
+        - { tag_name: ployd.team, key: ployd.dev/team, from: pod }
+        - { tag_name: ployd.project, key: ployd.dev/project, from: pod }
+        - { tag_name: ployd.environment, key: ployd.dev/environment, from: pod }
+        - { tag_name: ployd.release, key: ployd.dev/release, from: pod }
+  filter/ployd:
+    error_mode: ignore
+    logs:
+      log_record:
+        - 'resource.attributes["ployd.team"] == nil'
+  batch: {}
+exporters:
+  otlphttp/loki:
+    endpoint: {{ include "ployd.observability.lokiURL" . }}/otlp
+service:
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    logs:
+      receivers: [filelog]
+      processors: [memory_limiter, k8sattributes, filter/ployd, batch]
+      exporters: [otlphttp/loki]
+{{- end -}}
+{{- if include "ployd.observability.collector" . }}
+{{- $name := printf "%s-collector" (include "ployd.fullname" .) }}
+{{- $c := .Values.observability.collector }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: collector
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: collector
+rules:
+  # The k8sattributes processor: pod labels by pod uid.
+  - apiGroups: [""]
+    resources: ["pods", "namespaces"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: collector
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: collector
+data:
+  config.yaml: |
+    {{- include "ployd.collector.config" . | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: collector
+spec:
+  selector:
+    matchLabels:
+      {{- include "ployd.selector" (dict "root" . "component" "collector") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ployd.labels" . | nindent 8 }}
+        app.kubernetes.io/component: collector
+      annotations:
+        checksum/config: {{ include "ployd.collector.config" . | sha256sum }}
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: true
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: collector
+          image: {{ $c.image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["--config=/etc/otelcol/config.yaml"]
+          env:
+            - name: K8S_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otelcol
+              readOnly: true
+            - name: pod-logs
+              mountPath: /var/log/pods
+              readOnly: true
+          securityContext:
+            # Root reads the node's log files; nothing else is allowed.
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml $c.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+        - name: pod-logs
+          hostPath:
+            path: /var/log/pods
+      {{- with $c.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
