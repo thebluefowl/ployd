@@ -93,7 +93,7 @@ func serveStep(ctx context.Context, c Config, name string, red *logs.Redactor, f
 	// a result and a symlink it planted at the name is replaced, not followed.
 	tmp := filepath.Join(c.CtlDir, name+".res.tmp")
 	_ = os.Remove(tmp)
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(filepath.Clean(tmp), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -150,7 +150,7 @@ func AskHelper(ctx context.Context, c Config, w io.Writer, name string) error {
 		return err
 	}
 	for {
-		b, err := os.ReadFile(filepath.Join(c.CtlDir, name+".res"))
+		b, err := os.ReadFile(filepath.Clean(filepath.Join(c.CtlDir, name+".res")))
 		if err == nil {
 			var res stepResult
 			if err := json.Unmarshal(b, &res); err != nil {
