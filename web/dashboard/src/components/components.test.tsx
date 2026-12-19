@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Environment, Project, Release } from "../api.ts";
 import { RollbackDialog } from "../pages/Deployments.tsx";
 import { RadioGroup } from "./RadioGroup.tsx";
-import { RepoBadge } from "./ui.tsx";
+import { Dialog, RepoBadge } from "./ui.tsx";
 
 const wrap = (ui: ReactNode) => render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
 
@@ -79,4 +79,27 @@ describe("RadioGroup", () => {
 it("RepoBadge reads Defined in ployd.toml", () => {
   render(<RepoBadge />);
   expect(screen.getByText("Defined in ployd.toml")).toBeTruthy();
+});
+
+describe("Dialog", () => {
+  it("traps Tab, does not re-focus on a new onClose, and restores focus on close", () => {
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    const ui = (onClose: () => void) => (
+      <Dialog title="T" onClose={onClose}>
+        <input aria-label="a" />
+        <button>last</button>
+      </Dialog>
+    );
+    const { rerender, unmount } = render(ui(() => {}));
+    screen.getByLabelText("a").focus();
+    rerender(ui(() => {}));
+    expect(document.activeElement).toBe(screen.getByLabelText("a"));
+    screen.getByText("last").focus();
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(document.activeElement).toBe(screen.getByLabelText("a"));
+    unmount();
+    expect(document.activeElement).toBe(opener);
+  });
 });

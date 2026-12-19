@@ -4,7 +4,7 @@ import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { LogLine } from "./api.ts";
-import { appendLine, type EventSourceLike, useBuildLog } from "./logStream.ts";
+import { addToState, appendLine, type EventSourceLike, type LogState, MAX_LINES, useBuildLog } from "./logStream.ts";
 
 const line = (seq: number): LogLine => ({ seq, at: "2026-12-08T10:00:00Z", stream: "stdout", text: `line ${seq}` });
 
@@ -66,5 +66,16 @@ describe("useBuildLog", () => {
       src.onerror?.(new Event("error"));
     });
     expect(result.current.error).toMatch(/closed/);
+  });
+});
+
+describe("addToState", () => {
+  it("keeps the last MAX_LINES lines and counts the rest", () => {
+    let s: LogState = { lines: [], hidden: 0 };
+    for (let i = 1; i <= MAX_LINES + 3; i++) s = addToState(s, line(i));
+    expect(s.lines).toHaveLength(MAX_LINES);
+    expect(s.lines[0]!.seq).toBe(4);
+    expect(s.hidden).toBe(3);
+    expect(addToState(s, line(1))).toBe(s);
   });
 });

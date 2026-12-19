@@ -61,7 +61,7 @@ rules:
     verbs: ["get", "list", "watch", "create", "patch", "delete"]
   - apiGroups: [""]
     resources: ["resourcequotas", "limitranges"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["create", "patch"]
@@ -241,7 +241,7 @@ spec:
       volumes:
         - name: install-key
           secret:
-            secretName: ployd-install-key
+            secretName: {{ include "ployd.secret.installKey" . }}
             optional: true
       {{- with .Values.operator.nodeSelector }}
       nodeSelector:
@@ -251,10 +251,8 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.operator.affinity }}
-      affinity:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+      {{- include "ployd.affinity" (dict "root" . "component" "operator" "affinity" .Values.operator.affinity) | nindent 6 }}
+{{- include "ployd.pdb" (dict "root" . "component" "operator" "name" $name "replicas" .Values.operator.replicas) }}
 ---
 apiVersion: v1
 kind: Service

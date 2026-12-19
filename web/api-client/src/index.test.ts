@@ -60,3 +60,17 @@ test("types team roles and memberships", async () => {
   };
   assert.equal(member.roleId, role.id);
 });
+
+test("sends Content-Type: application/json on body-less unsafe requests", async () => {
+  const seen: string[] = [];
+  const client = createClient({
+    baseUrl: "http://ployd.test/api/v1",
+    fetch: async (req: Request) => {
+      seen.push(`${req.method} ${req.headers.get("content-type")}`);
+      return new Response(null, { status: 204 });
+    },
+  });
+  await client.POST("/auth/logout");
+  await client.GET("/me");
+  assert.deepEqual(seen, ["POST application/json", "GET null"]);
+});

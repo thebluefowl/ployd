@@ -60,7 +60,10 @@ type Config struct {
 	Heartbeat time.Duration
 	// Poll is how often a stream re-checks Postgres without a NOTIFY
 	// (queued build waiting to start; missed notifications). Default 5 s.
-	Poll   time.Duration
+	Poll time.Duration
+	// Settle is how long an event stays in the stream's re-read window, so a
+	// row committed after a higher seq is still delivered (default 10 s).
+	Settle time.Duration
 	Logger *slog.Logger
 }
 
@@ -90,6 +93,9 @@ func New(cfg Config) *Handler {
 	}
 	if cfg.Poll <= 0 {
 		cfg.Poll = 5 * time.Second
+	}
+	if cfg.Settle <= 0 {
+		cfg.Settle = 10 * time.Second
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()

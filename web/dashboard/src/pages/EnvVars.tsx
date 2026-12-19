@@ -203,13 +203,15 @@ function AddVar({ project, scope, onSaved }: { project: Project; scope: Scope; o
   );
 }
 
-function EditVar({ project, v, onClose, onSaved }: { project: Project; v: EnvVar; onClose: () => void; onSaved: (v: EnvVar) => void }) {
+export function EditVar({ project, v, onClose, onSaved }: { project: Project; v: EnvVar; onClose: () => void; onSaved: (v: EnvVar) => void }) {
   const [value, setValue] = useState("");
   const [kind, setKind] = useState<EnvKind>(v.kind);
   const save = useMutation({
     mutationFn: () => call<EnvVar>(api.PATCH("/env-vars/{envVar}", { params: { path: { envVar: v.id } }, body: { ...(value ? { value } : {}), kind } })),
     onSuccess: onSaved,
   });
+  // An existing secret must not become browser-visible without a value typed now.
+  const needsValue = kind === "runtime_public" && v.kind !== "runtime_public" && !value;
   return (
     <Dialog title={`Edit ${v.key}`} onClose={onClose}>
       <form
@@ -224,12 +226,17 @@ function EditVar({ project, v, onClose, onSaved }: { project: Project; v: EnvVar
           <input className="mono" value={value} onChange={(e) => setValue(e.target.value)} />
         </label>
         <RadioGroup name="edit-kind" label="Kind" value={kind} onChange={setKind} options={kindOptions(project)} />
+        {needsValue && (
+          <div className="note note-warn" role="alert">
+            Making this variable Public sends its value to browsers. Enter the value to publish it; the current secret is not reused.
+          </div>
+        )}
         <ErrorNote error={save.error} />
         <div className="row gap end">
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn btn-primary" type="submit" disabled={save.isPending}>
+          <button className="btn btn-primary" type="submit" disabled={save.isPending || needsValue}>
             Save
           </button>
         </div>

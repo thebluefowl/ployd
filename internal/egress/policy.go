@@ -10,7 +10,7 @@ import (
 )
 
 // Reason says why an address or URL was refused. The strings are shared
-// with crates/egress and testdata/cases.json: do not rename them.
+// with testdata/cases.json: do not rename them.
 type Reason string
 
 // Reasons, in the order the checks run.

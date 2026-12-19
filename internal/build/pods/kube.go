@@ -45,6 +45,12 @@ const (
 	ContainerName = "build"
 	// AgentPath is the in-pod driver baked into the builder image.
 	AgentPath = "/usr/local/bin/ployd-build-agent"
+	// HelperContainer holds the source token and the object storage keys
+	// of an SPA build; CtlDir is where the build container asks it for
+	// work, HelperDir its private scratch space.
+	HelperContainer = "helper"
+	CtlDir          = "/ctl"
+	HelperDir       = "/helper"
 )
 
 // Cache volume kinds.
@@ -235,6 +241,12 @@ func (k *Kube) Objects(s Spec, node string) (*corev1.Pod, *corev1.Secret, error)
 		{Name: "workspace", MountPath: WorkspaceDir},
 		{Name: "tmp", MountPath: "/tmp"},
 		{Name: "cache", MountPath: CacheDir},
+	}
+	// The source token and the object storage keys. A server build's agent
+	// runs only our own tools (the repo's code runs in BuildKit), so it
+	// holds them; an SPA build runs the repo's install and build commands
+	// in this container, so a helper container holds them instead.
+	secretMounts := []corev1.VolumeMount{
 		{Name: "source", MountPath: SecretsDir + "/source", ReadOnly: true},
 		{Name: "s3", MountPath: SecretsDir + "/s3", ReadOnly: true},
 	}
@@ -281,7 +293,36 @@ func (k *Kube) Objects(s Spec, node string) (*corev1.Pod, *corev1.Secret, error)
 		deadline = ref(int64(s.Timeout / time.Second))
 	}
 	var sidecars []corev1.Container
+	if s.ServerImage == nil {
+		// The helper (a native sidecar) fetches the source and uploads the
+		// output on the build container's request over the ctl volume; the
+		// build container never mounts the token or the keys.
+		vols = append(vols,
+			corev1.Volume{Name: "ctl", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+			corev1.Volume{Name: "helper", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}})
+		mounts = append(mounts, corev1.VolumeMount{Name: "ctl", MountPath: CtlDir})
+		env = append(env, corev1.EnvVar{Name: "PLOYD_CTL_DIR", Value: CtlDir})
+		helperMounts := append([]corev1.VolumeMount{
+			{Name: "workspace", MountPath: WorkspaceDir},
+			{Name: "ctl", MountPath: CtlDir},
+			{Name: "helper", MountPath: HelperDir},
+		}, secretMounts...)
+		sidecars = append(sidecars, corev1.Container{
+			Name: HelperContainer, Image: s.Image, ImagePullPolicy: c.ImagePullPolicy,
+			Command: []string{AgentPath, "helper"}, WorkingDir: WorkspaceDir,
+			Env: append(append([]corev1.EnvVar{}, env...),
+				corev1.EnvVar{Name: "PLOYD_HELPER_DIR", Value: HelperDir}),
+			RestartPolicy: ref(corev1.ContainerRestartPolicyAlways),
+			Resources: corev1.ResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m"), corev1.ResourceMemory: resource.MustParse("256Mi")},
+				Limits:   corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("1Gi")},
+			},
+			VolumeMounts:    helperMounts,
+			SecurityContext: hardenedContext(c.UID),
+		})
+	}
 	if si := s.ServerImage; si != nil {
+		mounts = append(mounts, secretMounts...)
 		if si.Ref == "" {
 			return nil, nil, errors.New("pods: a server build needs an image reference")
 		}
@@ -342,15 +383,7 @@ func (k *Kube) Objects(s Spec, node string) (*corev1.Pod, *corev1.Secret, error)
 				Resources:                res,
 				VolumeMounts:             mounts,
 				TerminationMessagePolicy: corev1.TerminationMessageFallbackToLogsOnError,
-				SecurityContext: &corev1.SecurityContext{
-					RunAsNonRoot:             ref(true),
-					RunAsUser:                ref(c.UID),
-					AllowPrivilegeEscalation: ref(false),
-					ReadOnlyRootFilesystem:   ref(true),
-					Privileged:               ref(false),
-					Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
-					SeccompProfile:           &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
-				},
+				SecurityContext:          hardenedContext(c.UID),
 			}},
 		},
 	}
@@ -397,6 +430,18 @@ func buildKitSidecar(c Config, res corev1.ResourceRequirements) corev1.Container
 			SeccompProfile:  &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeUnconfined},
 			AppArmorProfile: &corev1.AppArmorProfile{Type: corev1.AppArmorProfileTypeUnconfined},
 		},
+	}
+}
+
+func hardenedContext(uid int64) *corev1.SecurityContext {
+	return &corev1.SecurityContext{
+		RunAsNonRoot:             ref(true),
+		RunAsUser:                ref(uid),
+		AllowPrivilegeEscalation: ref(false),
+		ReadOnlyRootFilesystem:   ref(true),
+		Privileged:               ref(false),
+		Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
+		SeccompProfile:           &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 	}
 }
 
@@ -477,7 +522,13 @@ func (k *Kube) Start(ctx context.Context, s Spec) (string, error) {
 	name := PodName(s.BuildID, s.Attempt)
 	var existing corev1.Pod
 	if err := k.Client.Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: name}, &existing); err == nil {
-		return name, nil
+		// A crash between creating the pod and its Secret leaves a pod
+		// that waits for the Secret forever: create it again.
+		_, sec, err := k.Objects(s, "")
+		if err != nil {
+			return "", err
+		}
+		return name, k.createSecret(ctx, sec, &existing)
 	} else if !apierrors.IsNotFound(err) {
 		return "", err
 	}
@@ -507,13 +558,22 @@ func (k *Kube) Start(ctx context.Context, s Spec) (string, error) {
 	}
 	// Owned by the pod, so deleting the pod deletes the secrets too. The pod
 	// waits in ContainerCreating until the Secret exists.
+	if err := k.createSecret(ctx, sec, pod); err != nil {
+		_ = k.Client.Delete(ctx, pod)
+		return "", err
+	}
+	return name, nil
+}
+
+// createSecret creates an attempt's Secret, owned by its pod; one that
+// exists already is fine.
+func (k *Kube) createSecret(ctx context.Context, sec *corev1.Secret, pod *corev1.Pod) error {
 	sec.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: pod.Name, UID: pod.UID,
 		Controller: ref(true), BlockOwnerDeletion: ref(false)}}
 	if err := k.Client.Create(ctx, sec); err != nil && !apierrors.IsAlreadyExists(err) {
-		_ = k.Client.Delete(ctx, pod)
-		return "", fmt.Errorf("pods: create secret %s: %w", name, err)
+		return fmt.Errorf("pods: create secret %s: %w", sec.Name, err)
 	}
-	return name, nil
+	return nil
 }
 
 func (k *Kube) ensureClaim(ctx context.Context, s Spec, c Config) error {
@@ -595,7 +655,7 @@ func StateOf(pod *corev1.Pod) State {
 	}
 	switch pod.Status.Phase {
 	case corev1.PodPending:
-		st.Phase = Pending
+		st.Phase, st.Message = Pending, pendingMessage(pod)
 	case corev1.PodRunning:
 		st.Phase = Running
 	case corev1.PodSucceeded:
@@ -619,6 +679,24 @@ func StateOf(pod *corev1.Pod) State {
 		st.Phase, st.Reason, st.Message = Lost, ReasonLost, "the build pod's node stopped reporting"
 	}
 	return st
+}
+
+// pendingMessage says why a pod is not running: the scheduler's verdict
+// (Unschedulable, with "Insufficient memory" and the like), else what a
+// container is waiting for (ImagePullBackOff, ContainerCreating).
+func pendingMessage(pod *corev1.Pod) string {
+	for _, c := range pod.Status.Conditions {
+		if c.Type == corev1.PodScheduled && c.Status == corev1.ConditionFalse {
+			return strings.TrimSpace(c.Reason + ": " + c.Message)
+		}
+	}
+	all := append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...)
+	for _, cs := range all {
+		if w := cs.State.Waiting; w != nil && w.Reason != "" {
+			return strings.TrimSpace(cs.Name + " " + w.Reason + ": " + w.Message)
+		}
+	}
+	return ""
 }
 
 func lastLine(s string) string {

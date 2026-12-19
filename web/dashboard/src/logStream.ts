@@ -20,8 +20,13 @@ export type OpenStream = (url: string) => EventSourceLike;
 
 const defaultOpen: OpenStream = (url) => new EventSource(url, { withCredentials: true }) as unknown as EventSourceLike;
 
+/** Lines kept (and rendered); older ones are dropped and counted in `hidden`. */
+export const MAX_LINES = 5000;
+
 export interface LogState {
   lines: LogLine[];
+  /** How many older lines were dropped to stay within MAX_LINES. */
+  hidden: number;
   /** Final build status, once the `end` event arrived. */
   ended?: string;
   error?: string;
@@ -35,14 +40,23 @@ export function appendLine(lines: LogLine[], line: LogLine): LogLine[] {
   return [...lines, line].sort((a, b) => a.seq - b.seq);
 }
 
+/** appendLine on a state, keeping only the last MAX_LINES lines. */
+export function addToState(s: LogState, line: LogLine): LogState {
+  if (s.hidden > 0 && line.seq < s.lines[0]!.seq) return s; // replayed line already trimmed
+  const lines = appendLine(s.lines, line);
+  if (lines === s.lines) return s;
+  const over = Math.max(0, lines.length - MAX_LINES);
+  return { ...s, lines: over ? lines.slice(over) : lines, hidden: s.hidden + over };
+}
+
 export function useBuildLog(buildId: string, open: OpenStream = defaultOpen): LogState {
-  const [state, setState] = useState<LogState>({ lines: [] });
+  const [state, setState] = useState<LogState>({ lines: [], hidden: 0 });
   useEffect(() => {
-    setState({ lines: [] });
+    setState({ lines: [], hidden: 0 });
     const es = open(buildLogsUrl(buildId));
     es.addEventListener("log", (ev) => {
       const line = JSON.parse(ev.data) as LogLine;
-      setState((s) => ({ ...s, lines: appendLine(s.lines, line) }));
+      setState((s) => addToState(s, line));
     });
     es.addEventListener("end", (ev) => {
       const { status } = JSON.parse(ev.data) as { status: string };

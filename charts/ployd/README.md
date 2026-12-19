@@ -1,6 +1,6 @@
 # Installing Ployd
 
-One `helm install` puts Ployd on any conformant Kubernetes cluster (1.30 or
+One `helm install` puts Ployd on any conformant Kubernetes cluster (1.31 or
 later). The chart runs Ployd's own control plane (ployd-api with the
 dashboard, ployd-operator, ployd-build, ployd-edge); the operators and stores
 it builds on are **prerequisites**, installed once per cluster by
@@ -119,11 +119,14 @@ Put these in `my-install.yaml` (or pass them with `--set`):
 | `github.privateKey`, `github.webhookSecret` | The App's private key (PEM) and webhook secret, or `github.existingSecret` with keys `app-private-key`, `webhook-secret`, `client-secret`. |
 | `github.clientId`, `github.clientSecret` | The App's OAuth credentials (sign-in with GitHub). |
 | `api.publicURL` | Where people reach the dashboard, e.g. `https://ployd.example.com`. |
-| `storage.endpoint`, `.bucket`, credentials | Required in standard: your S3-compatible bucket (`storage.accessKeyId` / `secretAccessKey` or `storage.existingSecret`). |
+| `storage.endpoint`, `.bucket`, credentials | Required in standard: your S3-compatible bucket (`storage.accessKeyId` / `secretAccessKey` or `storage.existingSecret`). Static keys only: IAM roles for service accounts (IRSA) are not supported. |
 
-The chart refuses values that cannot work (for example a profile without
-`storage.endpoint`, `postgres.mode: external` without a DSN, or the
-standard profile on the dev Postgres) with a message naming the value.
+The chart refuses values that cannot work (for example a missing
+`storage.endpoint`, `postgres.mode: external` without a DSN, the standard
+profile on the dev Postgres, or, with a profile, `dev.bootstrapToken`,
+`fakeGithub.enabled` and `api.insecureCookies`) with a message naming the
+value. Missing storage keys, a missing GitHub App and the bundled registry on
+the standard profile are NOTES warnings.
 
 ### Postgres
 
@@ -154,6 +157,34 @@ Pass the same level to `install-prereqs.sh --observability`.
 The Secret `ployd-install-key` encrypts every environment variable. It is
 kept when the release is uninstalled; export it once and store it outside
 the cluster (see the backup and restore runbook, docs/RESTORE.md).
+
+The chart generates the key, the edge token and the GitHub webhook secret
+(when not given) and keeps them across `helm upgrade` by reading the live
+Secret with `lookup`. `lookup` returns nothing under `helm template`, so
+**GitOps tools that render with `helm template` (Argo CD, Flux with
+post-rendering, `helm template | kubectl apply`) would generate new values on
+every sync, and a new install key makes every stored env var unreadable.**
+With such a tool set `secrets.installKey` (and `secrets.edgeToken`,
+`github.webhookSecret`), or create the key Secret yourself and name it in
+`secrets.installKeyExistingSecret` (keys: one file per id with the key in
+base64, and `current` naming the id to seal with; `hack/export-install-key.sh`
+writes this layout). Changing `secrets.installKeyId` keeps the keys of earlier
+ids in the Secret (through `lookup`); with an existing Secret you manage that
+yourself.
+
+### Upgrading
+
+Helm installs the CRDs in `charts/ployd/crds` on the first install and never
+updates them afterwards. Before every `helm upgrade` to a new chart version,
+apply them:
+
+```sh
+kubectl apply --server-side -f charts/ployd/crds
+helm upgrade --install ployd charts/ployd -n ployd-system -f ... 
+```
+
+A chart whose templates or operator expect a CRD field the cluster does not
+have fails, or silently drops the field.
 
 ## Trying it on kind
 

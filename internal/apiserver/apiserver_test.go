@@ -733,3 +733,37 @@ func TestEveryLaterPhaseOperationIs501(t *testing.T) {
 		t.Fatalf("%d operations answered 501, notYet lists %d", n, len(apiserver.NotYet))
 	}
 }
+
+func TestGithubListsAndInstallAreNarrowedToCaller(t *testing.T) {
+	e := newEnv(t)
+	e.allowOrgs("acme")
+	repo := e.gh.AddRepo("acme", "web")
+	e.gh.SetPrivate(repo, true)
+	inst := e.gh.AddInstallation("acme", repo)
+	e.gh.SetPermission(repo, "alice", fakegh.PermRead)
+	alice, bob := e.signedIn("alice"), e.signedIn("bob") // bob cannot read the repo
+
+	var ins struct {
+		Items []apiv1.GithubInstallation `json:"items"`
+	}
+	bob.do("GET", "/github/installations", nil, &ins)
+	if len(ins.Items) != 0 {
+		t.Fatalf("bob sees installations: %+v", ins.Items)
+	}
+	var repos struct {
+		Items []apiv1.GithubRepository `json:"items"`
+	}
+	bob.do("GET", "/github/installations/"+itoa(int(inst.ID))+"/repositories", nil, &repos)
+	if len(repos.Items) != 0 {
+		t.Fatalf("bob sees repositories: %+v", repos.Items)
+	}
+	alice.do("GET", "/github/installations/"+itoa(int(inst.ID))+"/repositories", nil, &repos)
+	if len(repos.Items) != 1 {
+		t.Fatalf("alice sees %+v", repos.Items)
+	}
+	var st apiv1.InstallSettings
+	bob.do("GET", "/install", nil, &st)
+	if st.PlatformAdmins == nil || len(*st.PlatformAdmins) != 0 || st.SignIn.GithubOrganizations != nil {
+		t.Fatalf("non-admin sees admin fields: %+v", st)
+	}
+}

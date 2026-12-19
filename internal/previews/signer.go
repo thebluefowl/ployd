@@ -18,7 +18,7 @@ import (
 )
 
 // Signer signs preview access tokens in the format ployd-edge checks
-// (crates/ployd-edge/src/access.rs):
+// (internal/edgeproxy/access.go):
 //
 //	token   = "v1." key_id "." base64url(payload) "." base64url(signature)
 //	payload = {"h": "<hostname>", "exp": <unix seconds>, "t": "<team id>"}

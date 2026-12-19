@@ -80,6 +80,15 @@ func Ensure(ctx context.Context, rp *db.Repos, p db.Project, domain string, ref 
 		if ref.PR != nil {
 			host = PRHostname(p.Slug, *ref.PR, domain)
 		}
+		// "<slug>-pr-3" is also project "<slug>"'s branch preview of branch
+		// "b-pr-3" when another project is "<slug>-b": if another project
+		// holds the name, take one made unique by this project's ID, so one
+		// team cannot block another's previews.
+		if _, herr := rp.Environments.GetByHostname(ctx, host); herr == nil {
+			host = uniqueHostname(host, p.ID)
+		} else if !errors.Is(herr, db.ErrNotFound) {
+			return e, false, herr
+		}
 		branch := ref.Branch
 		sha := ref.SHA
 		if e, err = rp.Environments.Create(ctx, db.Environment{ProjectID: p.ID, Kind: "preview", RefBranch: &branch,

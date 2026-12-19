@@ -104,8 +104,9 @@ app.kubernetes.io/component: {{ .component }}
 {{- define "ployd.secret.github" -}}
 {{- default "ployd-github" .Values.github.existingSecret -}}
 {{- end -}}
-{{- define "ployd.secret.edgeToken" -}}ployd-edge-token{{- end -}}
-{{- define "ployd.secret.installKey" -}}ployd-install-key{{- end -}}
+{{- define "ployd.secret.edgeToken" -}}{{ .Values.edge.tokenSecret.name | default "ployd-edge-token" }}{{- end -}}
+{{- define "ployd.secret.edgeTokenKey" -}}{{ .Values.edge.tokenSecret.key | default "token" }}{{- end -}}
+{{- define "ployd.secret.installKey" -}}{{ .Values.secrets.installKeyExistingSecret | default "ployd-install-key" }}{{- end -}}
 {{- define "ployd.secret.devBootstrap" -}}ployd-dev-bootstrap{{- end -}}
 
 {{/* ployd.secretValue: the decoded value of key in an existing Secret, or
@@ -219,7 +220,7 @@ app.kubernetes.io/component: {{ .component }}
   valueFrom:
     secretKeyRef:
       name: {{ include "ployd.secret.edgeToken" . }}
-      key: token
+      key: {{ include "ployd.secret.edgeTokenKey" . }}
 {{- end -}}
 
 {{/* ployd.commonEnv: what ployd-api and ployd-build both read: the
@@ -279,5 +280,45 @@ app.kubernetes.io/component: {{ .component }}
   value: {{ $o.displayName | quote }}
 - name: PLOYD_OIDC_TEAM_MAPPING
   value: {{ $o.teamMapping | toJson | quote }}
+{{- end }}
+{{- end -}}
+
+{{/* ployd.affinity: the component's affinity value, else a preferred
+     spread over nodes (as ployd-edge). dict "root" $ "component" "api"
+     "affinity" .Values.api.affinity */}}
+{{- define "ployd.affinity" -}}
+affinity:
+{{- with .affinity }}
+  {{- toYaml . | nindent 2 }}
+{{- else }}
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels:
+              {{- include "ployd.selector" (dict "root" .root "component" .component) | nindent 14 }}
+{{- end }}
+{{- end -}}
+
+{{/* ployd.pdb: a PodDisruptionBudget (one pod may go) when replicas > 1.
+     dict "root" $ "component" "api" "name" "<name>" "replicas" 2 */}}
+{{- define "ployd.pdb" -}}
+{{- if gt (int .replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .name }}
+  namespace: {{ .root.Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" .root | nindent 4 }}
+    app.kubernetes.io/component: {{ .component }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "ployd.selector" (dict "root" .root "component" .component) | nindent 6 }}
 {{- end }}
 {{- end -}}

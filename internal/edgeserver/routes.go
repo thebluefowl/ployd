@@ -66,7 +66,7 @@ WHERE e.state <> 'deleted' AND r.workload = 'spa'`
 //
 // Plus each one's verified custom domains.
 const serverRoutesSQL = `
-SELECT e.id, e.kind, e.hostname, p.id, p.team_id, p.protect_previews, t.namespace, r.id,
+SELECT e.id, e.kind, e.hostname, p.id, p.team_id, p.protect_previews, p.protect_production, t.namespace, r.id,
        COALESCE(r.static_manifest_key, ''), COALESCE(r.route_timeout_seconds, 0),
        COALESCE(r.resolved_config -> 'staticPaths', '[]'::jsonb), e.state, e.asleep,
        COALESCE((SELECT array_agg(d.hostname ORDER BY d.hostname) FROM domains d
@@ -76,7 +76,7 @@ JOIN projects p ON p.id = e.project_id
 JOIN teams t ON t.id = p.team_id
 JOIN releases r ON r.id = e.current_release_id
 WHERE e.state <> 'deleted' AND r.workload = 'node-server'
-  AND (r.static_manifest_key IS NOT NULL OR e.kind = 'preview')`
+  AND (r.static_manifest_key IS NOT NULL OR e.kind = 'preview' OR p.protect_production)`
 
 // ServerState is what the edge does with a server-app preview's request
 // (edge.proto ServerState): forward it (RUNNING), hold it and send Wake
@@ -162,10 +162,11 @@ func LoadRoutes(ctx context.Context, q db.DBTX) (map[string]*edgev1.Route, error
 }
 
 // loadServerRoutes adds the node-server environments the edge has a part
-// in. A production one is not protected by the edge: its pages come from
-// the pods straight through the Gateway, and the edge serves only its
-// build assets. A preview's every request passes the edge, so it is
-// protected there exactly like an SPA preview.
+// in. An unprotected production one is not behind the edge: its pages come
+// from the pods straight through the Gateway, and the edge serves only its
+// build assets. A preview's every request passes the edge, and so does a
+// protected production's (the operator routes it there), so both are
+// protected there exactly like an SPA environment.
 func loadServerRoutes(ctx context.Context, q db.DBTX, out map[string]*edgev1.Route) error {
 	rows, err := q.Query(ctx, serverRoutesSQL)
 	if err != nil {
@@ -175,12 +176,12 @@ func loadServerRoutes(ctx context.Context, q db.DBTX, out map[string]*edgev1.Rou
 	for rows.Next() {
 		var (
 			envID, kind, host, projectID, teamID, namespace, releaseID, key, state string
-			protectPreview, asleep                                                 bool
+			protectPreview, protectProd, asleep                                    bool
 			timeout                                                                int32
 			pathsJSON                                                              []byte
 			domains                                                                []string
 		)
-		if err := rows.Scan(&envID, &kind, &host, &projectID, &teamID, &protectPreview, &namespace, &releaseID,
+		if err := rows.Scan(&envID, &kind, &host, &projectID, &teamID, &protectPreview, &protectProd, &namespace, &releaseID,
 			&key, &timeout, &pathsJSON, &state, &asleep, &domains); err != nil {
 			return fmt.Errorf("edgeserver: scan server route: %w", err)
 		}
@@ -212,6 +213,9 @@ func loadServerRoutes(ctx context.Context, q db.DBTX, out map[string]*edgev1.Rou
 		switch kind {
 		case "production":
 			r.Kind = edgev1.EnvironmentKind_ENVIRONMENT_KIND_PRODUCTION
+			if protectProd {
+				r.Protection = &edgev1.Protection{Enabled: true, TeamId: teamID}
+			}
 		case "preview":
 			r.Kind = edgev1.EnvironmentKind_ENVIRONMENT_KIND_PREVIEW
 			if protectPreview {

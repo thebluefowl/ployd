@@ -19,18 +19,14 @@
 {{- $name := printf "%s-preflight" (include "ployd.fullname" .) }}
 {{- $hookRBAC := dict "helm.sh/hook" "pre-install,pre-upgrade" "helm.sh/hook-weight" "-20" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded,hook-failed" }}
 {{- /* Postgres: dev and cnpg are created by this install (skipped);
-       external is checked. postgres.mode (WP-10) wins; without it an
-       url or existingSecret and no dev database mean external. */ -}}
+       external is checked. The mode and Secret are the components' own. */ -}}
 {{- $pg := .Values.postgres }}
-{{- $pgMode := dig "mode" "" $pg }}
-{{- if not $pgMode }}
-{{- if and (not (dig "dev" "enabled" false $pg)) (or (dig "url" "" $pg) (dig "existingSecret" "" $pg)) }}{{ $pgMode = "external" }}{{ else }}{{ $pgMode = "dev" }}{{ end }}
-{{- end }}
+{{- $pgMode := include "ployd.postgres.mode" . }}
 {{- $acme := .Values.gateway.acme }}
 {{- $useACME := and .Values.gateway.enabled $acme.enabled }}
 {{- /* Values the hook needs before the chart's own Secrets exist. */ -}}
 {{- $env := dict }}
-{{- if and (eq $pgMode "external") (not (dig "external" "existingSecret" "" $pg)) (not (dig "existingSecret" "" $pg)) (dig "url" "" $pg) }}{{ $_ := set $env "database-url" (dig "url" "" $pg) }}{{ end }}
+{{- if and (eq $pgMode "external") (include "ployd.postgres.chartSecret" .) }}{{ $_ := set $env "database-url" $pg.url }}{{ end }}
 {{- if and (not .Values.storage.existingSecret) .Values.storage.accessKeyId }}
 {{- $_ := set $env "access-key-id" .Values.storage.accessKeyId }}
 {{- $_ := set $env "secret-access-key" .Values.storage.secretAccessKey }}
@@ -305,12 +301,10 @@ spec:
             {{- if eq $pgMode "external" }}
             - name: PLOYD_DATABASE_URL
               valueFrom:
-                {{- if dig "external" "existingSecret" "" $pg }}
-                secretKeyRef: {name: {{ dig "external" "existingSecret" "" $pg }}, key: uri}
-                {{- else if dig "existingSecret" "" $pg }}
-                secretKeyRef: {name: {{ dig "existingSecret" "" $pg }}, key: url}
+                {{- if include "ployd.postgres.chartSecret" . }}
+                secretKeyRef: {name: {{ $name }}-env, key: database-url}
                 {{- else }}
-                secretKeyRef: {name: {{ $name }}-env, key: database-url, optional: true}
+                secretKeyRef: {name: {{ include "ployd.secret.database" . }}, key: {{ include "ployd.secret.databaseKey" . }}}
                 {{- end }}
             {{- end }}
             {{- if hasKey $env "cloudflare-api-token" }}

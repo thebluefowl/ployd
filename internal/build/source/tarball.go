@@ -29,6 +29,8 @@ import (
 const (
 	MaxFiles      = 200_000
 	MaxTotalBytes = 4 << 30
+	// MaxKeptTotal is the most content a Snapshot keeps in memory, in all.
+	MaxKeptTotal = 32 << 20
 	// MaxKeptFile is the largest file a Snapshot keeps the content of.
 	MaxKeptFile = 1 << 20
 )
@@ -150,6 +152,7 @@ type Snapshot struct {
 // ReadSnapshot reads a gzip tarball into a Snapshot.
 func ReadSnapshot(r io.Reader) (*Snapshot, error) {
 	s := &Snapshot{files: map[string]entry{}, kept: map[string][]byte{}}
+	var keptTotal int64
 	err := walk(r, func(name string, h *tar.Header, body io.Reader) error {
 		if h.Typeflag == tar.TypeSymlink {
 			sum := sha256.Sum256([]byte(h.Linkname))
@@ -159,6 +162,9 @@ func ReadSnapshot(r io.Reader) (*Snapshot, error) {
 		hh := sha256.New()
 		var keep []byte
 		if kept(name, h.Size) {
+			if keptTotal += h.Size; keptTotal > MaxKeptTotal {
+				return ErrTooLarge
+			}
 			b, err := io.ReadAll(io.TeeReader(body, hh))
 			if err != nil {
 				return err

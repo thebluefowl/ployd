@@ -2,8 +2,9 @@
 {{- /* WP-10. Refuses values that cannot make a working install, with a
      message naming the value to set. Renders nothing. */ -}}
 {{- $pm := include "ployd.postgres.mode" . }}
-{{- /* Bare chart values (no profile) stay lintable without a database. */ -}}
-{{- if and .Values.profile (eq $pm "external") (not .Values.postgres.url) (not .Values.postgres.existingSecret) (not .Values.postgres.external.existingSecret) }}
+{{- /* The bare chart (no profile, no postgres.mode) stays lintable without a
+       database; an explicit external mode always needs a DSN. */ -}}
+{{- if and (or .Values.profile (eq (.Values.postgres.mode | default "") "external")) (eq $pm "external") (not .Values.postgres.url) (not .Values.postgres.existingSecret) (not .Values.postgres.external.existingSecret) }}
 {{- fail "postgres.mode external needs postgres.external.existingSecret (a Secret with the DSN under key uri) or postgres.url" }}
 {{- end }}
 {{- $o := .Values.observability }}
@@ -16,8 +17,28 @@
 {{- if not (has (.Values.profile | default "") (list "" "small" "standard")) }}
 {{- fail (printf "profile must be small or standard, not %q" .Values.profile) }}
 {{- end }}
-{{- if and .Values.profile (not .Values.storage.endpoint) }}
+{{- $st := .Values.storage }}
+{{- $stSet := or $st.endpoint $st.accessKeyId $st.existingSecret }}
+{{- if and (or .Values.profile $stSet) (not $st.endpoint) }}
 {{- fail "storage.endpoint is required: the S3 endpoint of the object store (the bundled SeaweedFS is http://seaweedfs.seaweedfs.svc:8333)" }}
+{{- end }}
+{{- /* With a profile this is a NOTES warning instead (the profiles' own tests
+       render standard with an endpoint and no keys). */ -}}
+{{- if and (not .Values.profile) $st.endpoint (not $st.existingSecret) (not (and $st.accessKeyId $st.secretAccessKey)) }}
+{{- fail "storage needs static credentials: set storage.accessKeyId and storage.secretAccessKey, or storage.existingSecret (a Secret with keys access-key-id and secret-access-key); IAM roles (IRSA) are not supported" }}
+{{- end }}
+{{- /* Profiles are for real installs: development settings are refused
+       unless dev.allowInProfiles is set (the kind harness of the profiles). */ -}}
+{{- if and .Values.profile (not .Values.dev.allowInProfiles) }}
+{{- if .Values.dev.bootstrapToken }}
+{{- fail "dev.bootstrapToken creates a platform-admin API token: it is for development only, never set it with a profile" }}
+{{- end }}
+{{- if .Values.fakeGithub.enabled }}
+{{- fail "fakeGithub.enabled is for kind and e2e only, never set it with a profile" }}
+{{- end }}
+{{- if .Values.api.insecureCookies }}
+{{- fail "api.insecureCookies drops the Secure cookie attribute: plain-HTTP development only, never set it with a profile" }}
+{{- end }}
 {{- end }}
 {{- if and (eq (.Values.profile | default "") "standard") (eq $pm "dev") }}
 {{- fail "the standard profile cannot use postgres.mode dev (its data is lost with the pod): use cnpg or external" }}

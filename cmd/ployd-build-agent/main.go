@@ -28,6 +28,15 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	cfg, err := agent.FromEnv()
+	if err == nil && len(os.Args) > 1 && os.Args[1] == "helper" {
+		// The pod's helper container: holds the source token and the
+		// object storage keys for the build container (agent.RunHelper).
+		if err = agent.RunHelper(ctx, cfg); err != nil {
+			fmt.Fprintf(os.Stderr, "helper: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err == nil {
 		err = agent.Run(ctx, cfg)
 	}
