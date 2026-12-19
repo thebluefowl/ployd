@@ -70,6 +70,20 @@ make kind-down
 
 Source files carry an SPDX header: `AGPL-3.0-only`, except the npm packages under `packages/`, which are MIT so apps can depend on them.
 
+## Releases
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`: it builds the images for amd64 and arm64, publishes them to `ghcr.io/thebluefowl/<image>` and the chart to `oci://ghcr.io/thebluefowl/charts/ployd`, signs them with cosign (keyless, GitHub OIDC), attaches an SPDX SBOM attestation to each image, verifies all of it, and creates the GitHub Release with notes from `go run ./hack/changelog`.
+
+Verify an image and the chart (chart versions have no `v`):
+
+```sh
+id='^https://github\.com/thebluefowl/ployd/\.github/workflows/release\.yml@refs/tags/v'
+iss=https://token.actions.githubusercontent.com
+cosign verify --certificate-identity-regexp "$id" --certificate-oidc-issuer "$iss" ghcr.io/thebluefowl/ployd-api:v1.0.0
+cosign verify-attestation --type spdxjson --certificate-identity-regexp "$id" --certificate-oidc-issuer "$iss" ghcr.io/thebluefowl/ployd-api:v1.0.0
+cosign verify --certificate-identity-regexp "$id" --certificate-oidc-issuer "$iss" ghcr.io/thebluefowl/charts/ployd:1.0.0
+```
+
 ## License
 
 Ployd is licensed under the [GNU Affero General Public License v3.0](LICENSE). The npm packages in `packages/` are [MIT](packages/LICENSE).
