@@ -17,9 +17,7 @@ IMAGE_TAG  ?= e2e
 VERSION   ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT    ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 # Go commands that ship as images. Later packages add theirs.
-GO_IMAGES ?= ployd-api ployd-operator ployd-build fake-github ployd-preflight
-# Rust crates that ship as images (build/rust.Dockerfile).
-RUST_IMAGES ?= ployd-edge
+GO_IMAGES ?= ployd-api ployd-operator ployd-build fake-github ployd-preflight ployd-edge
 # The build pod image (Node.js + ployd-sync + ployd-build-agent).
 BUILDER_IMAGE ?= ployd-builder
 
@@ -121,7 +119,7 @@ generate: ## Regenerate code from contracts/ and api/ (Go, TS; Rust builds its o
 	$(PNPM) --filter @ployd/api-client run generate
 
 .PHONY: images
-images: images-go images-rust image-builder ## Build every image as $(IMAGE_REPO)/<name>:$(IMAGE_TAG)
+images: images-go image-builder ## Build every image as $(IMAGE_REPO)/<name>:$(IMAGE_TAG)
 
 .PHONY: images-go
 images-go: ## Build the Go images (build/go.Dockerfile)
@@ -129,13 +127,6 @@ images-go: ## Build the Go images (build/go.Dockerfile)
 	  hack/retry.sh docker build -f build/go.Dockerfile --build-arg CMD=$$cmd \
 	    --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) \
 	    -t $(IMAGE_REPO)/$$cmd:$(IMAGE_TAG) . || exit 1; \
-	done
-
-.PHONY: images-rust
-images-rust: ## Build the Rust images (build/rust.Dockerfile)
-	@for crate in $(RUST_IMAGES); do \
-	  hack/retry.sh docker build -f build/rust.Dockerfile --build-arg CRATE=$$crate \
-	    -t $(IMAGE_REPO)/$$crate:$(IMAGE_TAG) . || exit 1; \
 	done
 
 .PHONY: image-builder
@@ -154,7 +145,7 @@ kind-down: ## Delete the kind cluster
 
 .PHONY: kind-load
 kind-load: images ## Build the images and load them into kind
-	@for cmd in $(GO_IMAGES) $(RUST_IMAGES) $(BUILDER_IMAGE); do \
+	@for cmd in $(GO_IMAGES) $(BUILDER_IMAGE); do \
 	  $(KIND) load docker-image --name $(KIND_CLUSTER) $(IMAGE_REPO)/$$cmd:$(IMAGE_TAG) ; \
 	done
 
@@ -193,6 +184,10 @@ fixtures-build: ## Install and build every benchmark fixture (npm ci && npm run 
 .PHONY: bench
 bench: ## Run the build-speed benchmark against the installed chart (results in test/bench/out)
 	$(GO) test -tags bench -count=1 -timeout 230m -v ./test/bench/
+
+.PHONY: bench-edge
+bench-edge: ## Go edge latency benchmark (p99 < 5 ms at 5,000 req/s, server on 1 core); knobs BENCH_RPS/SECS/CONNS
+	CGO_ENABLED=0 $(GO) run ./cmd/ployd-edge-bench
 
 .PHONY: e2e-phase1
 e2e-phase1: kind-load ## The Phase 1 gate (docs/PHASE1.md): next-app-shape end to end on the kind cluster (make kind-up first)

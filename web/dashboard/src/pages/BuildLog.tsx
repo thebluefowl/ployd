@@ -91,6 +91,7 @@ export function BuildLog() {
       </section>
       <section className="log" aria-label="Build log" data-testid="build-log">
         {log.lines.length === 0 && !log.ended && <div className="log-line muted">Waiting for output…</div>}
+        {log.hidden > 0 && <div className="log-line muted">{log.hidden} earlier lines hidden.</div>}
         {log.lines.map((l) => (
           <div key={l.seq} className={`log-line log-${l.stream}`}>
             <span className="log-step">{l.step ?? ""}</span>

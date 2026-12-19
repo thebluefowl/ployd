@@ -40,7 +40,7 @@ export function Team() {
   return (
     <div className="stack">
       <h1>Team</h1>
-      <Members teamId={teamId} members={members.data!.items} roles={roles.data!.items} canManage={can("members:manage")} canAssign={can("roles:manage")} mine={me.platformAdmin ? undefined : mine} />
+      <Members teamId={teamId} members={members.data!.items} roles={roles.data!.items} canManage={can("members:manage")} canAssign={can("members:manage")} mine={me.platformAdmin ? undefined : mine} />
       <Roles teamId={teamId} roles={roles.data!.items} catalogue={perms.data!.items} canManage={can("roles:manage")} mine={me.platformAdmin ? undefined : mine} />
       {can("roles:manage") && <Reveals teamId={teamId} />}
     </div>

@@ -108,6 +108,21 @@ func runEnded(t *testing.T, id string) db.JobRun {
 	return run
 }
 
+// waitEvents waits for n events of typ on the project and returns them: a
+// run is saved finished before its events are written, so they can trail
+// runEnded.
+func waitEvents(t *testing.T, projectID, typ string, n int) []db.Event {
+	t.Helper()
+	var evs []db.Event
+	eventually(t, fmt.Sprintf("%d %s events", n, typ), func() error {
+		if evs = jobEvents(t, projectID, typ); len(evs) != n {
+			return fmt.Errorf("have %d", len(evs))
+		}
+		return nil
+	})
+	return evs
+}
+
 func jobEvents(t *testing.T, projectID, typ string) []db.Event {
 	t.Helper()
 	var evs []db.Event
@@ -252,12 +267,12 @@ func TestCommandJobRuns(t *testing.T) {
 	if out, ok := preStore.get(operator.JobLogKey(run1.ID)); !ok || !strings.Contains(string(out), "connection refused") {
 		t.Fatalf("stored output %q", out)
 	}
-	fired := jobEvents(t, s.prj.ID, "alert.fired")
-	if len(fired) != 1 || fired[0].Data["alertRuleId"] != "job-failed:"+job.ID {
+	fired := waitEvents(t, s.prj.ID, "alert.fired", 1)
+	if fired[0].Data["alertRuleId"] != "job-failed:"+job.ID {
 		t.Fatalf("alert.fired %+v", fired)
 	}
-	finished := jobEvents(t, s.prj.ID, "job.run.finished")
-	if len(finished) != 2 || finished[1].Data["status"] != "failed" || finished[1].Data["exitCode"] != float64(1) {
+	finished := waitEvents(t, s.prj.ID, "job.run.finished", 2)
+	if finished[1].Data["status"] != "failed" || finished[1].Data["exitCode"] != float64(1) {
 		t.Fatalf("job.run.finished %+v", finished)
 	}
 
@@ -287,9 +302,7 @@ func TestCommandJobRuns(t *testing.T) {
 		run3.Attempts != 1 || *run3.ExitCode != 0 {
 		t.Fatalf("run-now %+v", run3)
 	}
-	if resolved := jobEvents(t, s.prj.ID, "alert.resolved"); len(resolved) != 1 {
-		t.Fatalf("alert.resolved %d", len(resolved))
-	}
+	waitEvents(t, s.prj.ID, "alert.resolved", 1)
 
 	// Paused: the CronJob is suspended.
 	job.Enabled = false
@@ -354,9 +367,7 @@ func TestCommandJobWithoutServerApp(t *testing.T) {
 	if run.Status != jobs.StatusFailed || run.Error == nil || !strings.Contains(*run.Error, "nothing is deployed") {
 		t.Fatalf("run %+v", run)
 	}
-	if fired := jobEvents(t, s.prj.ID, "alert.fired"); len(fired) != 1 {
-		t.Fatalf("alert.fired %d", len(fired))
-	}
+	waitEvents(t, s.prj.ID, "alert.fired", 1)
 	eventually(t, "Job CR not ready", func() error {
 		var cr v1alpha1.Job
 		if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: s.ns(), Name: operator.CRName(job.ID)}, &cr); err != nil {

@@ -191,7 +191,7 @@ func newFx(t *testing.T) *fx {
 		runner: &fakeRunner{objects: objects}, src: &fakeSource{trees: map[string][]byte{}}}
 	f.sched = scheduler.New(store, f.runner, f.src, f.src, objects, scheduler.Config{
 		Owner: "127.0.0.1:0", Images: map[string]string{"24": "ployd.local/ployd-builder:e2e"},
-		BaseImageDigest: "sha256:base", BuilderVersion: "test", PollInterval: 5 * time.Millisecond, MaxConcurrent: 4,
+		BaseImageDigest: "sha256:base", BuilderVersion: "test", PollInterval: 5 * time.Millisecond, MaxConcurrent: 4, StartTimeout: 100 * time.Millisecond,
 		S3: pods.S3{SecretKey: "s3-secret-key"},
 	})
 	return f
@@ -969,5 +969,59 @@ func TestNextBuildRecordsStaticManifest(t *testing.T) {
 	sr, err := f2.store.Releases.Get(ctx, *f2.job(sb.ID).ReleaseID)
 	if err != nil || sr.Framework == nil || *sr.Framework != "vite" || sr.StaticManifestKey != nil || sr.RouteTimeoutSeconds != nil {
 		t.Fatalf("spa release %+v %v", sr, err)
+	}
+}
+
+// A pod that never gets scheduled fails the build with the scheduler's
+// reason instead of leaving it running.
+func TestUnschedulablePodFailsTheBuild(t *testing.T) {
+	f := newFx(t)
+	f.runner.outcome = func(pods.Spec) pods.State {
+		return pods.State{Phase: pods.Pending, Message: "Unschedulable: 0/1 nodes are available: 1 Insufficient memory."}
+	}
+	b := f.queue("main", nil, 1, viteTree(t, "1"), false)
+	f.tick()
+	j := f.job(b.ID)
+	if j.Status != "failed" || j.FailureReason == nil || !strings.Contains(*j.FailureReason, "Insufficient memory") {
+		t.Fatalf("build %+v", j)
+	}
+	if types := f.checkEvents(); types[len(types)-1] != "build.failed:timed_out" {
+		t.Fatalf("events %v", types)
+	}
+}
+
+// The limit holds across replicas: a second scheduler claims nothing while
+// the first runs MaxConcurrent builds.
+func TestMaxConcurrentIsGlobal(t *testing.T) {
+	f := newFx(t)
+	f.runner.block = make(chan struct{})
+	defer close(f.runner.block)
+	for i := 1; i <= 5; i++ {
+		f.queue(fmt.Sprintf("b%d", i), nil, i, viteTree(t, fmt.Sprint(i)), false)
+	}
+	if n, err := f.sched.Tick(context.Background()); err != nil || n != 4 {
+		t.Fatalf("started %d, %v", n, err)
+	}
+	other := scheduler.New(f.store, f.runner, f.src, f.src, f.objects, scheduler.Config{
+		Owner: "127.0.0.2:0", Images: map[string]string{"24": "img"}, MaxConcurrent: 4})
+	if n, err := other.Tick(context.Background()); err != nil || n != 0 {
+		t.Fatalf("second replica started %d, %v", n, err)
+	}
+}
+
+// A build that prints without a newline does not grow the scheduler's
+// memory past the line cap.
+func TestHugeLogLineIsCut(t *testing.T) {
+	f := newFx(t)
+	f.runner.logLine = strings.Repeat("x", 3<<20)
+	b := f.queue("main", nil, 1, viteTree(t, "1"), false)
+	f.tick()
+	rd, err := f.sched.ReadLog(context.Background(), b.ID)
+	if err != nil {
+		t.Skip("no object storage:", err)
+	}
+	got, _ := io.ReadAll(rd)
+	if len(got) > 2<<20 || !strings.Contains(string(got), "line cut") {
+		t.Fatalf("log is %d bytes", len(got))
 	}
 }

@@ -34,3 +34,9 @@ const (
 // LabelDomain is the domain ID on a Domain CR and the objects it owns
 // (WP-17).
 const LabelDomain = "ployd.dev/domain"
+
+// LabelHTTPRoutes marks a namespace whose HTTPRoutes may attach to the
+// Gateway's hostname-less HTTP listener (custom domains' ACME challenge and
+// redirect): the team namespaces and the control-plane namespace, which
+// holds the redirect route and carries no team label.
+const LabelHTTPRoutes = "ployd.dev/http-routes"

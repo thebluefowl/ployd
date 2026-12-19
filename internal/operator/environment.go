@@ -124,6 +124,16 @@ func (r *EnvironmentReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, err
 	}
 
+	// The cache can lag the apply above: never render a release the row no
+	// longer points at (it would put the previous release's Deployment back).
+	want := ""
+	if row.CurrentReleaseID != nil {
+		want = CRName(*row.CurrentReleaseID)
+	}
+	if releaseRefName(&env) != want {
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	}
+
 	before := env.Status.DeepCopy()
 	var rel *v1alpha1.Release
 	if env.Spec.ReleaseRef != nil {
@@ -174,6 +184,13 @@ func (r *EnvironmentReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		}
 	}
 	return res, nil
+}
+
+func releaseRefName(env *v1alpha1.Environment) string {
+	if env.Spec.ReleaseRef == nil {
+		return ""
+	}
+	return env.Spec.ReleaseRef.Name
 }
 
 func phaseOr(state string, def v1alpha1.EnvironmentPhase) v1alpha1.EnvironmentPhase {
@@ -249,6 +266,13 @@ func (r *EnvironmentReconciler) serve(ctx context.Context, env *v1alpha1.Environ
 	}
 	team, project := env.Labels[v1alpha1.LabelTeam], env.Labels[v1alpha1.LabelProject]
 	switch {
+	case rd.Ready && asleep && env.Status.CurrentRelease != rel.Name:
+		// Zero pods are "ready", but this release never ran: record no
+		// success (deploy.succeeded comes when the preview wakes and serves).
+		env.Status.Phase = v1alpha1.PhaseSleeping
+		meta.SetStatusCondition(&env.Status.Conditions, cond(metav1.ConditionTrue, "Asleep",
+			"asleep; "+rel.Name+" has not started yet", env.Generation))
+		return ctrl.Result{}, r.Store.SetState(ctx, row.ID, "sleeping")
 	case rd.Ready:
 		env.Status.CurrentRelease = rel.Name
 		env.Status.ManifestKey = ""
@@ -411,12 +435,18 @@ func (r *EnvironmentReconciler) input(ctx context.Context, env *v1alpha1.Environ
 // The pods' values change only with a deploy: while the Deployment already
 // runs this release with an env hash whose Secret is intact, that Secret is
 // left as it is, so saving a variable takes effect on the next deploy (or
-// rollback, which keeps today's values: UC1).
+// rollback, which keeps today's values: UC1). Adding or removing a variable
+// is the exception (a generated CRON_SECRET must reach running pods): the
+// Secret is rewritten and the pods roll.
 func (r *EnvironmentReconciler) envSecret(ctx context.Context, env *v1alpha1.Environment, rel *v1alpha1.Release,
 	prj ProjectRow, row EnvironmentRow) (string, string, error) {
 	name := env.Name + EnvSecretSuffix
+	values, err := r.Store.RuntimeEnv(ctx, prj, row)
+	if err != nil {
+		return "", "", err
+	}
 	var dep appsv1.Deployment
-	err := r.Client.Get(ctx, types.NamespacedName{Namespace: env.Namespace, Name: env.Name}, &dep)
+	err = r.Client.Get(ctx, types.NamespacedName{Namespace: env.Namespace, Name: env.Name}, &dep)
 	if err != nil && !apierrors.IsNotFound(err) {
 		return "", "", err
 	}
@@ -424,17 +454,13 @@ func (r *EnvironmentReconciler) envSecret(ctx context.Context, env *v1alpha1.Env
 		if h := dep.Spec.Template.Annotations[workload.AnnotationEnvHash]; h != "" {
 			var sec corev1.Secret
 			err := r.Reader.Get(ctx, types.NamespacedName{Namespace: env.Namespace, Name: name}, &sec)
-			if err == nil && sec.Annotations[workload.AnnotationEnvHash] == h {
+			if err == nil && sec.Annotations[workload.AnnotationEnvHash] == h && sameKeys(sec.Data, values) {
 				return name, h, nil
 			}
 			if err != nil && !apierrors.IsNotFound(err) {
 				return "", "", err
 			}
 		}
-	}
-	values, err := r.Store.RuntimeEnv(ctx, prj, row)
-	if err != nil {
-		return "", "", err
 	}
 	h := envHash(values)
 	data := make(map[string][]byte, len(values))
@@ -453,6 +479,19 @@ func (r *EnvironmentReconciler) envSecret(ctx context.Context, env *v1alpha1.Env
 		return "", "", err
 	}
 	return name, h, nil
+}
+
+// sameKeys reports whether the Secret holds exactly the variables in values.
+func sameKeys(data map[string][]byte, values map[string]string) bool {
+	if len(data) != len(values) {
+		return false
+	}
+	for k := range values {
+		if _, ok := data[k]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // envHash is a stable hash of env values.

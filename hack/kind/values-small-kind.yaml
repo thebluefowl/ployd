@@ -27,6 +27,8 @@ github:
   webhookSecret: ployd-dev-webhook-secret
 
 dev:
+  # The chart refuses dev settings under a profile unless this is set.
+  allowInProfiles: true
   bootstrapToken: ployd-dev-bootstrap-token-e2e
 
 # Not part of the profile's footprint (the test leaves it out).

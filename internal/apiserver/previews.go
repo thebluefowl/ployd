@@ -138,6 +138,7 @@ func (s *Server) DeleteEnvironment(w http.ResponseWriter, r *http.Request, _ api
 // the preview cap (the same decision as the edge's Wake).
 func (s *Server) WakeEnvironment(w http.ResponseWriter, r *http.Request, _ apiv1.EnvironmentId) {
 	ctx := r.Context()
+	c, _ := CallerFrom(ctx)
 	t := targetFrom(r)
 	if t.Env.Kind != "preview" {
 		s.fail(w, r, errConflict("conflict", "only previews sleep"))
@@ -152,6 +153,9 @@ func (s *Server) WakeEnvironment(w http.ResponseWriter, r *http.Request, _ apiv1
 		s.fail(w, r, errConflict("conflict", res.Message))
 		return
 	}
+	// A wake can put another preview to sleep (sleep_lru): record who asked.
+	s.audit(ctx, s.store.Repos, c, t.Project.TeamID, "environment.wake", "environment", t.Env.ID,
+		map[string]any{"hostname": t.Env.Hostname, "outcome": string(res.Outcome), "evicted": res.Evicted})
 	e, err := s.store.Environments.Get(ctx, t.Env.ID)
 	if err != nil {
 		s.fail(w, r, err)

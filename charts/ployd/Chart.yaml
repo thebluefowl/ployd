@@ -6,7 +6,7 @@ type: application
 # plane package adds its own workload here.
 version: 0.0.0-dev
 appVersion: "dev"
-kubeVersion: ">=1.30.0-0"
+kubeVersion: ">=1.31.0-0"
 home: https://github.com/thebluefowl/ployd
 sources:
   - https://github.com/thebluefowl/ployd

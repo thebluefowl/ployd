@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 The Ployd Authors
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import type { Build, Environment, Project } from "../api.ts";
+import { api, type Build, type Environment, type Project } from "../api.ts";
 import { PermissionsProvider, type Permissions } from "../permissions.tsx";
 import { ApproveButton, PreviewTable } from "./Previews.tsx";
 
@@ -53,5 +53,13 @@ describe("ApproveButton", () => {
     wrap(<ApproveButton build={build} />, ["view"]);
     wrap(<ApproveButton build={{ ...build, status: "queued" }} />, ["view", "deploy:preview"]);
     expect(screen.queryByRole("button", { name: "Approve fork build" })).toBeNull();
+  });
+  it("shows the error when the approval fails", async () => {
+    // Node's Request refuses the client's relative URL, so fake the call, not fetch.
+    const post = vi.spyOn(api, "POST").mockResolvedValue({ error: { error: { code: "conflict", message: "already approved" } }, response: new Response(null, { status: 409 }) } as never);
+    wrap(<ApproveButton build={build} />, ["view", "deploy:preview"]);
+    fireEvent.click(screen.getByRole("button", { name: "Approve fork build" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("already approved"));
+    post.mockRestore();
   });
 });

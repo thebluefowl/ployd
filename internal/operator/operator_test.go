@@ -6,6 +6,7 @@ package operator
 import (
 	"slices"
 	"testing"
+	"time"
 
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
 	"github.com/thebluefowl/ployd/internal/db"
@@ -50,6 +51,12 @@ func TestDomains(t *testing.T) {
 	}
 	if !slices.Equal(names, []string{"http", "https", "http-preview", "https-preview", ListenerDomainsHTTP}) {
 		t.Fatalf("listeners = %v", names)
+	}
+	// The redirect route (control-plane namespace) must be admitted by the
+	// hostname-less HTTP listener.
+	sel := ls[len(ls)-1].(map[string]any)["allowedRoutes"].(map[string]any)["namespaces"].(map[string]any)["selector"].(map[string]any)
+	if sel["matchExpressions"].([]any)[0].(map[string]any)["key"] != v1alpha1.LabelHTTPRoutes {
+		t.Fatalf("http-domains selector = %v", sel)
 	}
 }
 
@@ -118,5 +125,22 @@ func TestRuntimeEnv(t *testing.T) {
 	// A fork's preview gets no project values at all (WP-12).
 	if got := RuntimeEnv(vars, EnvironmentRow{Kind: "preview", RefBranch: &feat, FromFork: true}); len(got) != 0 {
 		t.Fatal("fork preview", got)
+	}
+}
+
+func TestOutboxBackoff(t *testing.T) {
+	if outboxBackoff(1) != 10*time.Second || outboxBackoff(3) != 40*time.Second || outboxBackoff(50) != 5*time.Minute {
+		t.Fatal(outboxBackoff(1), outboxBackoff(3), outboxBackoff(50))
+	}
+}
+
+func TestSameKeys(t *testing.T) {
+	data := map[string][]byte{"A": nil, "B": nil}
+	if !sameKeys(data, map[string]string{"A": "1", "B": "2"}) {
+		t.Fatal("same keys differ")
+	}
+	if sameKeys(data, map[string]string{"A": "1", "B": "2", "CRON_SECRET": "x"}) || sameKeys(data, map[string]string{"A": "1"}) ||
+		sameKeys(data, map[string]string{"A": "1", "C": "2"}) {
+		t.Fatal("different keys match")
 	}
 }

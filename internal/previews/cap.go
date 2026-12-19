@@ -40,6 +40,12 @@ type WakeResult struct {
 const serverPreviewSQL = `FROM environments e JOIN releases r ON r.id = e.current_release_id
 	WHERE e.kind = 'preview' AND e.state <> 'deleted' AND NOT e.asleep AND r.workload = 'node-server'`
 
+// sleepable is the states in which an awake preview may be evicted or put to
+// sleep when idle. A failed preview still runs the previous release's pods
+// and is counted by the cap, so it must be sleepable too or it holds its slot
+// until it is deleted.
+const sleepable = `e.state IN ('running', 'failed')`
+
 func lock(ctx context.Context, q db.DBTX) error {
 	_, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, capLock)
 	return err
@@ -191,7 +197,7 @@ var system = db.EventActor{Type: "system", Name: "ployd-api"}
 // for MinIdle.
 func evictLRU(ctx context.Context, q db.DBTX, except string) (string, error) {
 	var id string
-	err := q.QueryRow(ctx, `SELECT e.id `+serverPreviewSQL+` AND e.id <> $1 AND e.state = 'running'
+	err := q.QueryRow(ctx, `SELECT e.id `+serverPreviewSQL+` AND e.id <> $1 AND `+sleepable+`
 		AND e.open_connections = 0 AND coalesce(e.last_request_at, '-infinity') < now() - make_interval(secs => $2)
 		ORDER BY coalesce(e.last_request_at, e.deployed_at, e.created_at), e.id LIMIT 1 FOR UPDATE OF e`,
 		except, MinIdle.Seconds()).Scan(&id)
@@ -335,7 +341,7 @@ func Sweep(ctx context.Context, store *db.Store, set Settings, now time.Time) (S
 		}
 		rows, err := tx.Query(ctx, `SELECT e.id, extract(epoch FROM $1 - greatest(coalesce(e.last_request_at, '-infinity'),
 			coalesce(e.woken_at, '-infinity'), coalesce(e.deployed_at, '-infinity'), e.created_at))::bigint `+serverPreviewSQL+`
-			AND e.state = 'running' AND e.open_connections = 0
+			AND `+sleepable+` AND e.open_connections = 0
 			AND greatest(coalesce(e.last_request_at, '-infinity'), coalesce(e.woken_at, '-infinity'),
 			    coalesce(e.deployed_at, '-infinity'), e.created_at) < $1 - make_interval(mins => $2)`,
 			now, set.IdleMinutes)

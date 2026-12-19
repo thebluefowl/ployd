@@ -101,6 +101,11 @@ func (h *Handler) StreamEvents(w http.ResponseWriter, r *http.Request, params ap
 	defer beat.Stop()
 	poll := time.NewTicker(h.cfg.Poll)
 	defer poll.Stop()
+	// seq is assigned at INSERT but rows become visible at COMMIT, so a row
+	// with a lower seq can appear after a higher one was read. after only
+	// advances past events older than the settle window; younger ones are
+	// re-read on each pass and sent once (seen).
+	seen := map[int64]struct{}{}
 	for {
 		for {
 			evs, err := h.eventsAfter(ctx, after, teams, project)
@@ -111,20 +116,29 @@ func (h *Handler) StreamEvents(w http.ResponseWriter, r *http.Request, params ap
 				}
 				return
 			}
+			cutoff := time.Now().Add(-h.cfg.Settle)
+			advanced, stable := false, true
 			for _, e := range evs {
-				after = e.Seq
-				pid := ""
-				if e.ProjectID != nil {
-					pid = *e.ProjectID
+				if _, dup := seen[e.Seq]; !dup {
+					pid := ""
+					if e.ProjectID != nil {
+						pid = *e.ProjectID
+					}
+					if canView(grants, e.TeamID, pid) && typeMatches(typ, e.Type) {
+						if err := st.event(e.ID, e.Type, toJSON(e)); err != nil {
+							return
+						}
+					}
+					seen[e.Seq] = struct{}{}
 				}
-				if !canView(grants, e.TeamID, pid) || !typeMatches(typ, e.Type) {
-					continue
-				}
-				if err := st.event(e.ID, e.Type, toJSON(e)); err != nil {
-					return
+				if stable && e.OccurredAt.Before(cutoff) {
+					after, advanced = e.Seq, true
+					delete(seen, e.Seq)
+				} else {
+					stable = false
 				}
 			}
-			if len(evs) < eventBatch {
+			if len(evs) < eventBatch || !advanced {
 				break
 			}
 		}
@@ -152,6 +166,14 @@ func (h *Handler) startSeq(ctx context.Context, last *string) (int64, error) {
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return 0, err
+		}
+		// Unknown (pruned) id: ids are time-ordered ULIDs, so resume from
+		// the first event with a larger id instead of skipping to the end.
+		if strings.HasPrefix(id, db.PrefixEvent+"_") {
+			err := h.cfg.Store.Pool.QueryRow(ctx, `SELECT min(seq) - 1 FROM events WHERE id > $1`, id).Scan(&seq)
+			if err == nil && seq > 0 {
+				return seq, nil
+			}
 		}
 	}
 	var seq int64

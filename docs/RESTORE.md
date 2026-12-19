@@ -116,7 +116,9 @@ shred -u ployd-install-key.yaml
 ```
 
 The file is a Secret manifest carrying Helm's ownership metadata, so a later
-install adopts it. Its header names the current key id.
+install adopts it. Its header names the current key id. With a GitOps tool
+that renders with `helm template` (no `lookup`), set `secrets.installKey` or
+`secrets.installKeyExistingSecret`, or each sync generates a new key.
 
 ### Images
 
@@ -144,6 +146,9 @@ Order matters: object store, Postgres, install key, then `helm install`.
    replica or versions). Nothing is written to it yet.
 2. **Cluster prerequisites.** Gateway API + Envoy Gateway, cert-manager and
    your issuer, CloudNativePG and the barman-cloud plugin, as at install.
+   Apply the CRDs of the chart version you install:
+   `kubectl apply --server-side -f charts/ployd/crds` (Helm only installs
+   them on a first install and never updates them on upgrade).
 3. **Install key.** Before the chart:
 
    ```sh

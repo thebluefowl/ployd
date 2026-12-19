@@ -222,8 +222,11 @@ export function ApproveButton({ build }: { build: Build }) {
   });
   if (build.status !== "awaiting_approval" || !can("deploy:preview")) return null;
   return (
-    <button className="btn btn-small" title="This pull request comes from a fork. It builds without the project's secrets once approved." onClick={() => approve.mutate()} disabled={approve.isPending}>
-      Approve fork build
-    </button>
+    <>
+      <button className="btn btn-small" title="This pull request comes from a fork. It builds without the project's secrets once approved." onClick={() => approve.mutate()} disabled={approve.isPending}>
+        Approve fork build
+      </button>
+      <ErrorNote error={approve.error} />
+    </>
   );
 }

@@ -58,8 +58,8 @@ spec:
             - name: PLOYD_EDGE_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.edge.tokenSecret.name }}
-                  key: {{ .Values.edge.tokenSecret.key }}
+                  name: {{ include "ployd.secret.edgeToken" . }}
+                  key: {{ include "ployd.secret.edgeTokenKey" . }}
             - name: PLOYD_EDGE_REPLICA_ID
               valueFrom:
                 fieldRef:
@@ -165,20 +165,7 @@ spec:
       port: 9091
       targetPort: metrics
       protocol: TCP
----
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: ployd-edge
-  namespace: {{ .Release.Namespace }}
-  labels:
-    {{- include "ployd.labels" . | nindent 4 }}
-    app.kubernetes.io/component: edge
-spec:
-  minAvailable: 1
-  selector:
-    matchLabels:
-      {{- include "ployd.selector" $component | nindent 6 }}
+{{- include "ployd.pdb" (dict "root" . "component" "edge" "name" "ployd-edge" "replicas" .Values.edge.replicas) }}
 {{- if .Values.edge.gc.enabled }}
 ---
 # Blob GC: mark-and-sweep with a 24 h grace period. Single writer: one

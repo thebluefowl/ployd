@@ -212,7 +212,7 @@ func mapErr(err error) error {
 			return fmt.Errorf("%w: %s", ErrConflict, pg.ConstraintName)
 		case "23503":
 			return fmt.Errorf("%w: %s", ErrReferenced, pg.ConstraintName)
-		case "23514", "23502", "22P02":
+		case "23514", "23502", "22P02", "22003":
 			return fmt.Errorf("%w: %s", ErrInvalid, firstNonEmpty(pg.ConstraintName, pg.ColumnName, pg.Message))
 		}
 	}

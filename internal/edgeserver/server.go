@@ -67,7 +67,8 @@ type Server struct {
 	revision uint64
 	loaded   bool
 	subs     map[*subscriber]struct{}
-	dirty    bool // routes/current.json not yet written for the current map
+	open     map[*subscriber]map[string]uint32 // per replica: environment → open connections
+	dirty    bool                              // routes/current.json not yet written for the current map
 
 	kick    chan struct{}
 	writeMu sync.Mutex
@@ -108,6 +109,7 @@ func New(cfg Config) *Server {
 		log:    cfg.Logger.With("component", "edgeserver"),
 		routes: map[string]*edgev1.Route{},
 		subs:   map[*subscriber]struct{}{},
+		open:   map[*subscriber]map[string]uint32{},
 		kick:   make(chan struct{}, 1),
 	}
 }
@@ -328,7 +330,21 @@ func (s *Server) Session(stream edgev1.EdgeControlService_SessionServer) error {
 	defer func() {
 		s.mu.Lock()
 		delete(s.subs, sub)
+		mine := s.open[sub]
+		delete(s.open, sub)
+		var ts []previews.Traffic
+		for env := range mine {
+			ts = append(ts, previews.Traffic{EnvironmentID: env, OpenConnections: s.openSumLocked(env)})
+		}
 		s.mu.Unlock()
+		// The replica's connections are gone: write what the others still hold.
+		if len(ts) > 0 {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := previews.RecordTraffic(ctx, s.cfg.Store.Pool, time.Now(), ts); err != nil {
+				s.log.Warn("traffic of a gone replica not recorded", "err", err)
+			}
+		}
 	}()
 	log := s.log.With("replica", hello.GetReplicaId(), "version", hello.GetVersion())
 	log.Info("edge replica connected", "have_revision", hello.GetHaveRevision(), "revision", snap.GetRevision())
@@ -354,24 +370,27 @@ func (s *Server) Session(stream edgev1.EdgeControlService_SessionServer) error {
 				s.mu.Unlock()
 			case *edgev1.SessionRequest_Wake:
 				// Server-app previews: wake under the preview cap
-				// (internal/previews); the operator scales it up.
-				res, err := WakeWith(stream.Context(), s.cfg.Store, v.Wake.GetEnvironmentId(),
-					s.cfg.PreviewSettings(stream.Context()))
-				if err != nil {
-					log.Warn("wake failed", "environment", v.Wake.GetEnvironmentId(), "err", err)
-					res = &edgev1.WakeResult{EnvironmentId: v.Wake.GetEnvironmentId(),
-						Outcome: edgev1.WakeOutcome_WAKE_OUTCOME_FAILED, Message: "wake failed"}
-				}
-				res.RequestId = v.Wake.GetRequestId()
-				select {
-				case out <- &edgev1.SessionResponse{Msg: &edgev1.SessionResponse_WakeResult{WakeResult: res}}:
-				case <-stream.Context().Done():
-					return
-				}
+				// (internal/previews); the operator scales it up. Off
+				// the receive loop, so a slow wake does not hold up
+				// Ack and Traffic.
+				go func(w *edgev1.Wake) {
+					res, err := WakeWith(stream.Context(), s.cfg.Store, w.GetEnvironmentId(),
+						s.cfg.PreviewSettings(stream.Context()))
+					if err != nil {
+						log.Warn("wake failed", "environment", w.GetEnvironmentId(), "err", err)
+						res = &edgev1.WakeResult{EnvironmentId: w.GetEnvironmentId(),
+							Outcome: edgev1.WakeOutcome_WAKE_OUTCOME_FAILED, Message: "wake failed"}
+					}
+					res.RequestId = w.GetRequestId()
+					select {
+					case out <- &edgev1.SessionResponse{Msg: &edgev1.SessionResponse_WakeResult{WakeResult: res}}:
+					case <-stream.Context().Done():
+					}
+				}(v.Wake)
 			case *edgev1.SessionRequest_Traffic:
 				// Traffic drives the preview idle timer and keeps previews
 				// with open connections awake (internal/previews.Sweep).
-				if err := s.recordTraffic(stream.Context(), v.Traffic); err != nil {
+				if err := s.recordTraffic(stream.Context(), sub, v.Traffic); err != nil {
 					log.Warn("traffic report not recorded", "err", err)
 				}
 			case *edgev1.SessionRequest_Hello:
@@ -403,16 +422,38 @@ func (s *Server) Session(stream edgev1.EdgeControlService_SessionServer) error {
 	}
 }
 
-func (s *Server) recordTraffic(ctx context.Context, t *edgev1.Traffic) error {
+// recordTraffic stores one replica's report. The environment's open
+// connections are the sum over all replicas' latest reports, so one
+// replica's zero does not hide another's streams.
+func (s *Server) recordTraffic(ctx context.Context, sub *subscriber, t *edgev1.Traffic) error {
+	mine := make(map[string]uint32, len(t.GetEnvironments()))
+	for _, e := range t.GetEnvironments() {
+		if e.GetEnvironmentId() != "" {
+			mine[e.GetEnvironmentId()] = e.GetOpenConnections()
+		}
+	}
+	s.mu.Lock()
+	s.open[sub] = mine
 	ts := make([]previews.Traffic, 0, len(t.GetEnvironments()))
 	for _, e := range t.GetEnvironments() {
 		if e.GetEnvironmentId() == "" {
 			continue
 		}
 		ts = append(ts, previews.Traffic{EnvironmentID: e.GetEnvironmentId(), Requests: e.GetRequests(),
-			OpenConnections: e.GetOpenConnections()})
+			OpenConnections: s.openSumLocked(e.GetEnvironmentId())})
 	}
+	s.mu.Unlock()
 	return previews.RecordTraffic(ctx, s.cfg.Store.Pool, time.Now(), ts)
+}
+
+// openSumLocked is the open connections of env over every replica. Caller
+// holds s.mu.
+func (s *Server) openSumLocked(env string) uint32 {
+	var n uint32
+	for _, m := range s.open {
+		n += m[env]
+	}
+	return n
 }
 
 func cloneKeys(ks []*edgev1.AccessKey) []*edgev1.AccessKey {

@@ -70,6 +70,13 @@ func (b *Buffer) SetRedactor(r *Redactor) {
 	b.redact = r
 }
 
+// Redact masks the buffer's secret values in s.
+func (b *Buffer) Redact(s string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.redact.RedactString(s)
+}
+
 // Close marks the log complete; followers return once they have read it.
 func (b *Buffer) Close() {
 	b.mu.Lock()
@@ -201,6 +208,9 @@ func (r *Redactor) Redact(p []byte) []byte {
 	}
 	return out
 }
+
+// RedactString is Redact for a string.
+func (r *Redactor) RedactString(s string) string { return string(r.Redact([]byte(s))) }
 
 // Writer redacts every Write before passing it to W. A secret split across
 // two writes is caught by redacting whole lines: Writer buffers until a

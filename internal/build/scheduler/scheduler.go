@@ -61,8 +61,13 @@ type Config struct {
 	// DefaultMemoryMiB is used when a project has no build memory setting.
 	DefaultMemoryMiB int
 	Timeout          time.Duration
-	MaxConcurrent    int
-	PollInterval     time.Duration
+	// StartTimeout is how long a build pod may stay Pending (not scheduled,
+	// image or volume not ready), and how long its state may be unreadable,
+	// before the build fails; default 10 minutes.
+	StartTimeout time.Duration
+	// MaxConcurrent is the most builds running at once across all replicas.
+	MaxConcurrent int
+	PollInterval  time.Duration
 	// StaleAfter is how long a running build may go without a heartbeat
 	// before another replica adopts it.
 	StaleAfter time.Duration
@@ -90,6 +95,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.Timeout == 0 {
 		c.Timeout = 30 * time.Minute
+	}
+	if c.StartTimeout == 0 {
+		c.StartTimeout = 10 * time.Minute
 	}
 	if c.MaxConcurrent == 0 {
 		c.MaxConcurrent = 4
@@ -252,6 +260,18 @@ func (s *Scheduler) supersede(ctx context.Context) error {
 func (s *Scheduler) claim(ctx context.Context) (db.BuildJob, error) {
 	var job db.BuildJob
 	err := s.Store.WithTx(ctx, func(r *db.Repos) error {
+		// One claimer at a time across replicas, so the running count
+		// below is the count when this build starts.
+		if _, err := r.DB().Exec(ctx, `SELECT pg_advisory_xact_lock(7001)`); err != nil {
+			return err
+		}
+		var running int
+		if err := r.DB().QueryRow(ctx, `SELECT count(*) FROM builds WHERE status = 'running'`).Scan(&running); err != nil {
+			return err
+		}
+		if running >= s.cfg.MaxConcurrent {
+			return db.ErrNotFound
+		}
 		var err error
 		job, err = r.Builds.ClaimNext(ctx, s.cfg.Owner, db.NewID(db.PrefixRelease))
 		if err != nil {
@@ -364,6 +384,7 @@ func (s *Scheduler) execute(ctx context.Context, j db.BuildJob, adopted bool) {
 		if f == nil {
 			f = &failure{reason: pods.ReasonError, message: err.Error()}
 		}
+		f.message = buf.Redact(f.message)
 		say("Build failed: %s", f.message)
 		s.finishFailed(bg, j, f, started)
 	}
@@ -631,6 +652,8 @@ func (s *Scheduler) watch(ctx context.Context, j db.BuildJob, pod string, buf *l
 	t := time.NewTicker(s.cfg.PollInterval)
 	defer t.Stop()
 	node := ""
+	notRunning := time.Now() // since when the pod is Pending or unreadable
+	lastMsg := ""
 	for {
 		select {
 		case <-ctx.Done():
@@ -646,7 +669,26 @@ func (s *Scheduler) watch(ctx context.Context, j db.BuildJob, pod string, buf *l
 		st, err := s.Runner.State(ctx, pod)
 		if err != nil {
 			s.Log.Warn("build pod state", "build", j.ID, "pod", pod, "err", err)
+			if time.Since(notRunning) > s.cfg.StartTimeout {
+				return pods.State{Phase: pods.Failed, Reason: pods.ReasonError,
+					Message: fmt.Sprintf("the build pod's state was unreadable for %s: %v", s.cfg.StartTimeout, err)}, nil
+			}
 			continue
+		}
+		if st.Phase == pods.Pending {
+			if st.Message != "" && st.Message != lastMsg {
+				lastMsg = st.Message
+				_, _ = fmt.Fprintf(buf, "==> Waiting for the build pod to start: %s\n", st.Message)
+			}
+			if time.Since(notRunning) > s.cfg.StartTimeout {
+				msg := fmt.Sprintf("the build pod did not start within %s", s.cfg.StartTimeout)
+				if st.Message != "" {
+					msg += ": " + st.Message
+				}
+				return pods.State{Phase: pods.Failed, Reason: pods.ReasonTimedOut, Node: st.Node, Message: msg}, nil
+			}
+		} else {
+			notRunning = time.Now()
 		}
 		if st.Node != "" && st.Node != node {
 			node = st.Node
@@ -688,25 +730,45 @@ func (s *Scheduler) followLogs(ctx context.Context, pod string, buf *logs.Buffer
 			continue
 		}
 		r := bufio.NewReaderSize(rc, 64<<10)
-		var skip = seen
+		skip := seen
+		var line []byte // the current line, cut at maxLogLine
+		var raw int64   // bytes the current line took in the stream
+		cut := false
 		for {
-			line, err := r.ReadBytes('\n')
-			if len(line) > 0 {
-				n := int64(len(line))
-				if skip > 0 {
-					if skip >= n {
-						skip -= n
-						line = nil
-					} else {
-						line = line[skip:]
-						skip = 0
-					}
-				}
-				if len(line) > 0 {
-					_, _ = buf.Write(line)
-					seen += int64(len(line))
+			chunk, err := r.ReadSlice('\n')
+			raw += int64(len(chunk))
+			if !cut {
+				if room := maxLogLine - len(line); len(chunk) > room {
+					line = append(line, chunk[:room]...)
+					cut = true
+				} else {
+					line = append(line, chunk...)
 				}
 			}
+			if errors.Is(err, bufio.ErrBufferFull) {
+				continue
+			}
+			if raw > 0 {
+				data, adv := line, raw
+				if cut {
+					data = append(data, "\n[ployd] line cut at 1 MiB\n"...)
+				}
+				if skip > 0 {
+					if skip >= raw {
+						data, adv, skip = nil, 0, skip-raw
+					} else {
+						if !cut {
+							data = data[skip:]
+						}
+						adv, skip = raw-skip, 0
+					}
+				}
+				if len(data) > 0 {
+					_, _ = buf.Write(data)
+				}
+				seen += adv
+			}
+			line, raw, cut = line[:0], 0, false
 			if err != nil {
 				break
 			}
@@ -723,6 +785,10 @@ func (s *Scheduler) followLogs(ctx context.Context, pod string, buf *logs.Buffer
 		}
 	}
 }
+
+// maxLogLine caps one line of a build's log in the scheduler's memory: a
+// build that prints without a newline would otherwise fill it.
+const maxLogLine = 1 << 20
 
 // ManifestKey is where ployd-sync writes a release's manifest.
 func ManifestKey(releaseID string) string { return "manifests/" + releaseID + ".json" }

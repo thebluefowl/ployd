@@ -446,3 +446,32 @@ func TestNodeServerPreviewRoutesThroughEdge(t *testing.T) {
 		t.Fatalf("preview without an edge %v", refs)
 	}
 }
+
+// A protected production server app goes through ployd-edge, which is the
+// only place protection is enforced; an unprotected one stays direct.
+func TestNodeServerProtectedProductionRoutesThroughEdge(t *testing.T) {
+	d := workload.NodeServer{EdgeNamespace: "ployd-system", EdgeService: "ployd-edge", EdgePort: 80}
+	in := nodeInput()
+	in.Environment.Spec.Kind = v1alpha1.EnvironmentProduction
+	backend := func() string {
+		objs, err := d.Render(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range objs {
+			if u, ok := o.(*unstructured.Unstructured); ok && u.GroupVersionKind() == workload.HTTPRouteGVK {
+				rules, _, _ := unstructured.NestedSlice(u.Object, "spec", "rules")
+				return rules[len(rules)-1].(map[string]any)["backendRefs"].([]any)[0].(map[string]any)["name"].(string)
+			}
+		}
+		t.Fatal("no route")
+		return ""
+	}
+	if got := backend(); got == "ployd-edge" {
+		t.Fatalf("unprotected production routed to %s", got)
+	}
+	in.Environment.Spec.Protected = true
+	if got := backend(); got != "ployd-edge" {
+		t.Fatalf("protected production routed to %s", got)
+	}
+}

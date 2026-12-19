@@ -112,10 +112,30 @@ func TestPodSpec(t *testing.T) {
 	for _, m := range ctr.VolumeMounts {
 		mounted[m.MountPath] = m.ReadOnly
 	}
-	for _, p := range []string{"/var/run/ployd/source", "/var/run/ployd/s3", "/var/run/ployd/env"} {
-		if ro, ok := mounted[p]; !ok || !ro {
-			t.Errorf("%s not mounted read-only", p)
+	if ro, ok := mounted["/var/run/ployd/env"]; !ok || !ro {
+		t.Error("env not mounted read-only")
+	}
+	// The repo's commands run in this container: no token, no S3 keys.
+	for _, p := range []string{"/var/run/ployd/source", "/var/run/ployd/s3"} {
+		if _, ok := mounted[p]; ok {
+			t.Errorf("%s is mounted in the build container", p)
 		}
+	}
+	if len(ps.InitContainers) != 1 || ps.InitContainers[0].Name != pods.HelperContainer ||
+		ps.InitContainers[0].RestartPolicy == nil {
+		t.Fatalf("init containers %+v", ps.InitContainers)
+	}
+	hm := map[string]bool{}
+	for _, m := range ps.InitContainers[0].VolumeMounts {
+		hm[m.MountPath] = m.ReadOnly
+	}
+	for _, p := range []string{"/var/run/ployd/source", "/var/run/ployd/s3"} {
+		if ro, ok := hm[p]; !ok || !ro {
+			t.Errorf("helper does not mount %s read-only", p)
+		}
+	}
+	if _, ok := hm["/var/run/ployd/env"]; ok {
+		t.Error("the helper mounts the build env")
 	}
 	for _, v := range ps.Volumes {
 		if v.HostPath != nil {
@@ -343,8 +363,8 @@ func TestServerBuildPod(t *testing.T) {
 	}
 
 	spa, _, err := k.Objects(spec(), "")
-	if err != nil || len(spa.Spec.InitContainers) != 0 {
-		t.Fatalf("SPA pod has init containers: %+v %v", spa.Spec.InitContainers, err)
+	if err != nil || len(spa.Spec.InitContainers) != 1 || spa.Spec.InitContainers[0].Name != pods.HelperContainer {
+		t.Fatalf("SPA pod init containers: %+v %v", spa.Spec.InitContainers, err)
 	}
 	s.ServerImage = &pods.ServerImage{}
 	if _, _, err := k.Objects(s, ""); err == nil {
@@ -358,5 +378,15 @@ func TestStateOfReadsResult(t *testing.T) {
 			Message: `{"imageDigest":"sha256:ab"}` + "\n"}}}}}}
 	if st := pods.StateOf(pod); st.Phase != pods.Succeeded || st.Result != `{"imageDigest":"sha256:ab"}` {
 		t.Fatalf("%+v", st)
+	}
+}
+
+func TestPendingStateSaysWhy(t *testing.T) {
+	pod := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodPending, Conditions: []corev1.PodCondition{{
+		Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: "Unschedulable",
+		Message: "0/1 nodes are available: 1 Insufficient memory."}}}}
+	st := pods.StateOf(pod)
+	if st.Phase != pods.Pending || !strings.Contains(st.Message, "Unschedulable") || !strings.Contains(st.Message, "Insufficient memory") {
+		t.Fatalf("state %+v", st)
 	}
 }

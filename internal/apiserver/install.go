@@ -187,7 +187,15 @@ func (s *Server) installSettings(r *http.Request) (apiv1.InstallSettings, error)
 	out := apiv1.InstallSettings{
 		MaxPreviews:        info.MaxPreviews,
 		PreviewIdleMinutes: info.PreviewIdleMinutes,
-		SignIn:             signInToAPI(st.SignIn),
+	}
+	// Who may sign in and who administers the install is for platform
+	// admins; the spec requires both fields, so others get them empty.
+	admin := false
+	if c, ok := CallerFrom(r.Context()); ok {
+		admin = c.PlatformAdmin
+	}
+	if admin {
+		out.SignIn = signInToAPI(st.SignIn)
 	}
 	if info.MainDomain != "" {
 		out.MainDomain = new(info.MainDomain)
@@ -198,7 +206,11 @@ func (s *Server) installSettings(r *http.Request) (apiv1.InstallSettings, error)
 	if info.PreviewWhenFull != "" {
 		out.PreviewWhenFull = new(apiv1.InstallSettingsPreviewWhenFull(info.PreviewWhenFull))
 	}
-	out.PlatformAdmins = new(nonNil(slices.Clone(info.PlatformAdmins)))
+	if admin {
+		out.PlatformAdmins = new(nonNil(slices.Clone(info.PlatformAdmins)))
+	} else {
+		out.PlatformAdmins = new([]string{})
+	}
 	out.TeamQuota = new(quotaToAPI(teamquota.Effective(info.TeamQuota, v1alpha1.TeamQuotaSpec{})))
 	out.Retention = new(retentionToAPI(teamquota.EffectiveRetention(info.Retention)))
 	app := &struct {

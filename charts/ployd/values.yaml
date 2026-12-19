@@ -122,7 +122,7 @@ build:
   replicas: 1
   # Build log endpoint: GET /builds/{id}/logs?follow=1.
   port: 8080
-  # Builds this replica runs at once.
+  # Builds running at once, across all replicas.
   maxConcurrent: 4
   timeout: 30m
   # Builder image per Node.js major line ("24": "repo/ployd-builder:tag").
@@ -241,9 +241,10 @@ registry:
     # A kubernetes.io/dockerconfigjson Secret in the builds namespace that
     # build pods push with (mounted for buildctl only).
     pushSecret: ""
-    # A kubernetes.io/dockerconfigjson Secret name app pods pull with; the
-    # operator's node-server driver (WP-13 part b) references it in team
-    # namespaces.
+    # A kubernetes.io/dockerconfigjson Secret name app pods would pull with.
+    # NOT YET WIRED: nothing reads this value, so app pods pull without it
+    # (nodes' own credentials work, e.g. ECR through the node role). Wiring
+    # it needs ployd-operator to set imagePullSecrets in team namespaces.
     pullSecret: ""
 
 # The install-wide PloydConfig CR "ployd" (cluster-scoped), the single
@@ -569,12 +570,21 @@ secrets:
   # Install key for envelope encryption (Secret ployd-install-key, kept on
   # uninstall): base64 of 32 bytes; empty generates one.
   installKey: ""
+  # An id other than the current one keeps the earlier keys in the Secret
+  # (needs lookup: see README, "The install key").
   installKeyId: k1
+  # A Secret you manage (same layout: one key per id plus "current"); the
+  # chart then makes none and mounts this one.
+  installKeyExistingSecret: ""
 
 dev:
   # When set, ployd-api creates a platform-admin user, a default team and
   # an API token with this value at start. Never set it in production.
   bootstrapToken: ""
+  # With a profile (small, standard) the chart refuses dev.bootstrapToken,
+  # fakeGithub.enabled and api.insecureCookies. true: allow them (the kind
+  # harness of a profile, hack/kind/values-small-kind.yaml). Never in production.
+  allowInProfiles: false
 
 # Logs and metrics (charts/ployd/README.md, "Observability"):
 #   off      no history: the dashboard streams live logs from the Kubernetes

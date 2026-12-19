@@ -1,5 +1,5 @@
 {
- "comment": "Shared by internal/egress (Go) and crates/egress (Rust). kind: host = Resolve(host); url = CheckURL; rebind = dial host:80 with a resolver answering dns_seq in turn, dial = the address the connection must go to; redirect = CheckURL(urls[0]) then the redirect check for urls[i] as redirect number i. dns maps a name to its answer (unlisted names fail to resolve). reason is the shared Reason string.",
+ "comment": "Run by internal/egress and internal/edgeproxy. kind: host = Resolve(host); url = CheckURL; rebind = dial host:80 with a resolver answering dns_seq in turn, dial = the address the connection must go to; redirect = CheckURL(urls[0]) then the redirect check for urls[i] as redirect number i. dns maps a name to its answer (unlisted names fail to resolve). reason is the shared Reason string.",
  "cases": [
   {
    "name": "public name",

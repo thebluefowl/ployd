@@ -37,9 +37,9 @@ export function allows(perms: Permissions, permission: Permission): boolean {
  * project, and only view at team level.
  */
 export function permissionsFor(me: Me | undefined, teamId: string | undefined, projectId?: string): Permissions {
-  if (!me) return undefined;
+  if (!me || me.platformAdmin) return undefined;
   const m = me.memberships.find((x) => x.team.id === teamId);
-  if (!m) return me.platformAdmin ? undefined : [];
+  if (!m) return [];
   if (m.projectIds.length === 0) return m.permissions;
   if (projectId) return m.projectIds.includes(projectId) ? m.permissions : [];
   return m.permissions.filter((p) => p === "view");
