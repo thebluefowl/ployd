@@ -30,7 +30,7 @@ Generated code (do not edit; `make generate` rewrites it, CI fails if it is stal
 `prj_01jf3v8k2m4n6p8r0s2t4v6x8z`. Prefixes: `usr` user, `team` team, `prj` project, `env` environment, `bld` build,
 `rel` release, `var` env var, `dom` domain, `job` job, `run` job run, `tok` API token, `hook` deploy hook, `evt` event,
 `shr` share link, `rol` role, `dbc` external database connection, `wf` workflow, `wfr` workflow run, `alr` alert
-rule (the last five added by WP-02). Clients must not parse them. Slugs (team, project) are separate, human-readable and unique where
+rule (the last five added by WP-02), `dbl` link of an external database to a project (added by WP-23). Clients must not parse them. Slugs (team, project) are separate, human-readable and unique where
 noted.
 
 **Kubernetes names.** A CR is named after the ID with `_` replaced by `-` (`rel-01jf...`), except `Project` CRs, which

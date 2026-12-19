@@ -7,6 +7,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { AdminMock } from "./admin.ts";
+import { MockDatabases } from "./databases.ts";
 import { MockDomains } from "./domains.ts";
 import { MockError, MockStore, OWNER_PERMISSIONS } from "./store.ts";
 
@@ -248,6 +249,35 @@ export function createMockHandler(store: MockStore) {
   });
   route("POST", "/domains/{domain}/verify", ({ params }) => domains.verify(params.domain));
 
+  // external databases (WP-23)
+  const dbs = new MockDatabases(store);
+  route("GET", "/teams/{team}/db-connections", ({ params }) => dbs.list(params.team));
+  route("POST", "/teams/{team}/db-connections", (ctx) => {
+    const c = dbs.create(ctx.params.team, body(ctx));
+    ctx.res.statusCode = 201;
+    return c;
+  });
+  route("GET", "/db-connections/{dbConnection}", ({ params }) => dbs.get(params.dbConnection));
+  route("PATCH", "/db-connections/{dbConnection}", (ctx) => dbs.update(ctx.params.dbConnection, body(ctx)));
+  route("DELETE", "/db-connections/{dbConnection}", ({ params, res }) => {
+    dbs.delete(params.dbConnection);
+    json(res, 204);
+  });
+  route("POST", "/db-connections/{dbConnection}/test", (ctx) => {
+    ctx.res.statusCode = 202;
+    return dbs.test(ctx.params.dbConnection);
+  });
+  route("GET", "/projects/{project}/db-links", ({ params }) => dbs.listLinks(params.project));
+  route("POST", "/projects/{project}/db-links", (ctx) => {
+    const l = dbs.link(ctx.params.project, body(ctx));
+    ctx.res.statusCode = 201;
+    return l;
+  });
+  route("DELETE", "/db-links/{dbLink}", ({ params, res }) => {
+    dbs.unlink(params.dbLink);
+    json(res, 204);
+  });
+
   async function handle(req: IncomingMessage, res: ServerResponse, next?: () => void): Promise<void> {
     const url = new URL(req.url ?? "/", "http://mock");
     try {
@@ -255,6 +285,7 @@ export function createMockHandler(store: MockStore) {
         store.reset();
         admin.reset();
         domains.clear();
+        dbs.clear();
         return json(res, 204);
       }
       if (url.pathname === "/__mock/permissions" && req.method === "PUT") {

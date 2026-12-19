@@ -391,15 +391,41 @@ func TestSecretColumnsAreEncrypted(t *testing.T) {
 	}
 
 	const dbURL = "postgres://app:Hunter2Password@db.internal/app"
-	conn := must(s.DBConnections.Create(ctx, db.DBConnection{TeamID: team.ID, Name: "main", Engine: "postgres", URL: dbURL}))
-	same(t, "db connection", must(s.DBConnections.Get(ctx, conn.ID)), conn)
+	conn := must(s.DBConnections.Create(ctx, db.DBConnection{TeamID: team.ID, Name: "main", Engine: "postgres", URL: dbURL}, false))
+	same(t, "db connection", must(s.DBConnections.GetWithSecrets(ctx, conn.ID)), conn)
 	check(t, s.DBConnections.RecordCheck(ctx, conn.ID, true, nil, time.Now()))
 	if l := must(s.DBConnections.ListByTeam(ctx, team.ID)); len(l) != 1 || l[0].URL != "" || l[0].LastCheckOK == nil {
 		t.Fatalf("list %+v", l)
 	}
-	link := must(s.DBConnections.Link(ctx, db.ProjectDBLink{ProjectID: p.ID, DBConnectionID: conn.ID, EnvVarName: "DATABASE_URL", Scopes: []string{"production"}}))
+	rest := must(s.DBConnections.Create(ctx, db.DBConnection{TeamID: team.ID, Name: "cache", Engine: "redis_rest",
+		URL: "https://cache.example.com", Token: "TOPSECRET_token"}, true))
+	if !rest.HasToken || rest.CheckRequestedAt == nil {
+		t.Fatalf("rest %+v", rest)
+	}
+	pend := must(s.DBConnections.PendingChecks(ctx, 10))
+	if len(pend) != 1 || pend[0].Token != "TOPSECRET_token" || pend[0].Namespace != team.Namespace {
+		t.Fatalf("pending %+v", pend)
+	}
+	// A result for an older request does not clear a newer one.
+	if wrote := must(s.DBConnections.FinishCheck(ctx, rest.ID, rest.CheckRequestedAt.Add(-time.Second), true, "", time.Now())); wrote {
+		t.Fatal("stale result written")
+	}
+	if wrote := must(s.DBConnections.FinishCheck(ctx, rest.ID, *rest.CheckRequestedAt, true, "ok", time.Now())); !wrote {
+		t.Fatal("result not written")
+	}
+	if n := len(must(s.DBConnections.PendingChecks(ctx, 10))); n != 0 {
+		t.Fatalf("%d still pending", n)
+	}
+	link := must(s.DBConnections.CreateLink(ctx, db.ProjectDBLink{ProjectID: p.ID, DBConnectionID: conn.ID, EnvVarName: "DATABASE_URL", Scope: "production"}))
 	same(t, "db links", must(s.DBConnections.LinksByProject(ctx, p.ID)), []db.ProjectDBLink{link})
-	check(t, s.DBConnections.Unlink(ctx, p.ID, conn.ID, "DATABASE_URL"))
+	if _, err := s.DBConnections.CreateLink(ctx, db.ProjectDBLink{ProjectID: p.ID, DBConnectionID: rest.ID, EnvVarName: "DATABASE_URL", Scope: "production"}); !errors.Is(err, db.ErrConflict) {
+		t.Fatalf("second DATABASE_URL in production: %v", err)
+	}
+	if v := must(s.DBConnections.LinkedValues(ctx, p.ID)); len(v) != 1 || v[0].URL != dbURL {
+		t.Fatalf("linked %+v", v)
+	}
+	check(t, s.DBConnections.DeleteLink(ctx, link.ID))
+	must(s.DBConnections.CreateLink(ctx, db.ProjectDBLink{ProjectID: p.ID, DBConnectionID: rest.ID, EnvVarName: "KV_URL", Scope: "preview"}))
 
 	set := db.DefaultInstallSettings()
 	set.OIDCClientSecret = "oidc_TOPSECRET_client"

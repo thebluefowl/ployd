@@ -8,6 +8,7 @@ import { api, ApiError, call, type Me } from "./api.ts";
 import { ErrorNote, Loading } from "./components/ui.tsx";
 import { AdminRoutes } from "./pages/admin/Admin.tsx";
 import { BuildLog } from "./pages/BuildLog.tsx";
+import { ProjectDatabases, TeamDatabases } from "./pages/Databases.tsx";
 import { Deployments } from "./pages/Deployments.tsx";
 import { Domains } from "./pages/Domains.tsx";
 import { EnvVars } from "./pages/EnvVars.tsx";
@@ -30,12 +31,14 @@ export function App() {
         <Route path="new" element={<NewProject />} />
         <Route path="team" element={<Team />} />
         <Route path="tokens" element={<Tokens />} />
+        <Route path="databases" element={<TeamDatabases />} />
         <Route path="projects/:projectId" element={<ProjectLayout />}>
           <Route index element={<Deployments />} />
           <Route path="builds/:buildId" element={<BuildLog />} />
           <Route path="env" element={<EnvVars />} />
           <Route path="jobs" element={<Jobs />} />
           <Route path="domains" element={<Domains />} />
+          <Route path="databases" element={<ProjectDatabases />} />
           <Route path="settings" element={<Settings />} />
         </Route>
         <Route path="admin/*" element={<AdminRoutes />} />
@@ -109,6 +112,7 @@ function Shell() {
           )}
           <Link to="/team">Team</Link>
           <Link to="/tokens">Tokens</Link>
+          <Link to="/databases">Databases</Link>
           <span className="spacer" />
           {data.platformAdmin && (
             <Link to="/admin" className="btn btn-ghost">

@@ -33,6 +33,8 @@ type fixture struct {
 	user    db.User // a user outside the team
 	inst    int64   // a GitHub App installation
 	domain  db.Domain
+	dbConn  db.DBConnection
+	dbLink  db.ProjectDBLink
 }
 
 var fixtureN int
@@ -78,6 +80,12 @@ func (e *env) fixture() fixture {
 	f.inst = e.gh.AddInstallation("acme", e.gh.AddRepo("acme", "app-"+n)).ID
 	f.domain, err = e.store.Domains.Create(e.ctx, db.Domain{ProjectID: f.project.ID, EnvironmentID: f.env.ID,
 		Hostname: "www.app-" + n + ".example.com", OwnershipValue: "token-" + n})
+	must(err)
+	f.dbConn, err = e.store.DBConnections.Create(e.ctx, db.DBConnection{TeamID: f.team.ID, Name: "main", Engine: "postgres",
+		URL: "postgres://app:pw@db.example.com/app"}, false)
+	must(err)
+	f.dbLink, err = e.store.DBConnections.CreateLink(e.ctx, db.ProjectDBLink{ProjectID: f.project.ID,
+		DBConnectionID: f.dbConn.ID, EnvVarName: "DATABASE_URL", Scope: "production"})
 	must(err)
 	return f
 }
@@ -157,7 +165,8 @@ func TestEveryOperationEnforcesTheRoleTable(t *testing.T) {
 			for k, v := range map[string]string{"{team}": f.team.ID, "{project}": f.project.ID,
 				"{environment}": f.env.ID, "{build}": f.build.ID, "{release}": f.release.ID,
 				"{envVar}": f.envVar.ID, "{job}": f.job.ID, "{run}": f.run.ID, "{role}": f.spare.ID,
-				"{user}": f.user.ID, "{installation}": itoa(int(f.inst)), "{domain}": f.domain.ID} {
+				"{user}": f.user.ID, "{installation}": itoa(int(f.inst)), "{domain}": f.domain.ID,
+				"{dbConnection}": f.dbConn.ID, "{dbLink}": f.dbLink.ID} {
 				p = strings.ReplaceAll(p, k, v)
 			}
 			if strings.Contains(p, "{") {
@@ -170,7 +179,7 @@ func TestEveryOperationEnforcesTheRoleTable(t *testing.T) {
 			// Every fixture is production: the main branch and a
 			// production-scoped variable.
 			body := map[string]any{"scope": "production", "branch": "main", "commitSha": fakegh.RandomSHA(),
-				"reason": "the role-table walk reads it"}
+				"reason": "the role-table walk reads it", "dbConnectionId": f.dbConn.ID}
 			if method == http.MethodGet || method == http.MethodDelete {
 				body = nil
 			}

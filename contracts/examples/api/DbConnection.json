@@ -1,0 +1,16 @@
+{
+  "id": "dbc_01jf3v8k2m4n6p8r0s2t4v6x8z",
+  "teamId": "team_01jf3v8k2m4n6p8r0s2t4v6x8a",
+  "name": "main-postgres",
+  "engine": "postgres",
+  "tlsMode": "require",
+  "host": "db.example.com:5432",
+  "database": "app",
+  "username": "app",
+  "redactedUrl": "postgres://app@db.example.com:5432/app",
+  "hasToken": false,
+  "check": { "state": "ok", "checkedAt": "2026-12-18T09:00:00Z", "message": "db.example.com:5432 reachable, TLS offered" },
+  "linkCount": 2,
+  "createdAt": "2026-12-18T08:59:00Z",
+  "updatedAt": "2026-12-18T08:59:00Z"
+}
