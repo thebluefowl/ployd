@@ -13,6 +13,7 @@ import { useTeam } from "../App.tsx";
 import { api, call, type Member, type PloydEvent, type Role, type Schemas } from "../api.ts";
 import { ErrorNote, Loading } from "../components/ui.tsx";
 import { ago } from "../format.ts";
+import { NotificationChannels } from "./Alerts.tsx";
 import { type Permission, useCan } from "../permissions.tsx";
 
 type PermissionInfo = Schemas["Permission"];
@@ -42,6 +43,7 @@ export function Team() {
       <h1>Team</h1>
       <Members teamId={teamId} members={members.data!.items} roles={roles.data!.items} canManage={can("members:manage")} canAssign={can("members:manage")} mine={me.platformAdmin ? undefined : mine} />
       <Roles teamId={teamId} roles={roles.data!.items} catalogue={perms.data!.items} canManage={can("roles:manage")} mine={me.platformAdmin ? undefined : mine} />
+      <NotificationChannels teamId={teamId} />
       {can("roles:manage") && <Reveals teamId={teamId} />}
     </div>
   );

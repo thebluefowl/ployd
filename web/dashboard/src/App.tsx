@@ -10,10 +10,12 @@ import { AdminRoutes } from "./pages/admin/Admin.tsx";
 import { BuildLog } from "./pages/BuildLog.tsx";
 import { ProjectDatabases, TeamDatabases } from "./pages/Databases.tsx";
 import { Deployments } from "./pages/Deployments.tsx";
+import { Alerts } from "./pages/Alerts.tsx";
 import { Domains } from "./pages/Domains.tsx";
 import { EnvVars } from "./pages/EnvVars.tsx";
 import { Jobs } from "./pages/Jobs.tsx";
 import { Login } from "./pages/Login.tsx";
+import { Logs, Metrics } from "./pages/Observability.tsx";
 import { NewProject } from "./pages/NewProject.tsx";
 import { ProjectLayout } from "./pages/ProjectLayout.tsx";
 import { Projects } from "./pages/Projects.tsx";
@@ -39,6 +41,9 @@ export function App() {
           <Route path="jobs" element={<Jobs />} />
           <Route path="domains" element={<Domains />} />
           <Route path="databases" element={<ProjectDatabases />} />
+          <Route path="logs" element={<Logs />} />
+          <Route path="metrics" element={<Metrics />} />
+          <Route path="alerts" element={<Alerts />} />
           <Route path="settings" element={<Settings />} />
         </Route>
         <Route path="admin/*" element={<AdminRoutes />} />
