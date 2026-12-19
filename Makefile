@@ -17,9 +17,10 @@ IMAGE_TAG  ?= e2e
 VERSION   ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT    ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 # Go commands that ship as images. Later packages add theirs.
-GO_IMAGES ?= ployd-api ployd-operator ployd-build fake-github ployd-preflight
-# Rust crates that ship as images (build/rust.Dockerfile).
-RUST_IMAGES ?= ployd-edge
+GO_IMAGES ?= ployd-api ployd-operator ployd-build fake-github ployd-preflight ployd-edge
+# Rust crates that ship as images (build/rust.Dockerfile); the image is
+# <crate>-rs so it sits next to the Go one of the same name.
+RUST_IMAGES ?= ployd-edge-rs
 # The build pod image (Node.js + ployd-sync + ployd-build-agent).
 BUILDER_IMAGE ?= ployd-builder
 
@@ -133,9 +134,9 @@ images-go: ## Build the Go images (build/go.Dockerfile)
 
 .PHONY: images-rust
 images-rust: ## Build the Rust images (build/rust.Dockerfile)
-	@for crate in $(RUST_IMAGES); do \
-	  hack/retry.sh docker build -f build/rust.Dockerfile --build-arg CRATE=$$crate \
-	    -t $(IMAGE_REPO)/$$crate:$(IMAGE_TAG) . || exit 1; \
+	@for img in $(RUST_IMAGES); do \
+	  hack/retry.sh docker build -f build/rust.Dockerfile --build-arg CRATE=$${img%-rs} \
+	    -t $(IMAGE_REPO)/$$img:$(IMAGE_TAG) . || exit 1; \
 	done
 
 .PHONY: image-builder
@@ -193,6 +194,10 @@ fixtures-build: ## Install and build every benchmark fixture (npm ci && npm run 
 .PHONY: bench
 bench: ## Run the build-speed benchmark against the installed chart (results in test/bench/out)
 	$(GO) test -tags bench -count=1 -timeout 230m -v ./test/bench/
+
+.PHONY: bench-edge
+bench-edge: ## Go edge latency benchmark (p99 < 5 ms at 5,000 req/s, server on 1 core); knobs BENCH_RPS/SECS/CONNS
+	CGO_ENABLED=0 $(GO) run ./cmd/ployd-edge-bench
 
 .PHONY: e2e-phase1
 e2e-phase1: kind-load ## The Phase 1 gate (docs/PHASE1.md): next-app-shape end to end on the kind cluster (make kind-up first)

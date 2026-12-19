@@ -89,6 +89,15 @@ func (s *S3) do(ctx context.Context, method, key string, body []byte, contentTyp
 	if err != nil {
 		return nil, err
 	}
+	var h http.Header
+	if contentType != "" {
+		h = http.Header{"Content-Type": {contentType}}
+	}
+	return s.send(ctx, method, u, body, h)
+}
+
+// send signs and sends one request with extra headers.
+func (s *S3) send(ctx context.Context, method string, u *url.URL, body []byte, extra http.Header) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -97,8 +106,8 @@ func (s *S3) do(ctx context.Context, method, key string, body []byte, contentTyp
 		req.Body = http.NoBody
 	}
 	req.ContentLength = int64(len(body))
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
+	for k, v := range extra {
+		req.Header[k] = v
 	}
 	s.sign(req, body)
 	return s.client().Do(req)

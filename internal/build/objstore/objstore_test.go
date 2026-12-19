@@ -75,3 +75,47 @@ func TestS3SignsPathStyle(t *testing.T) {
 		t.Fatalf("auth %q", auth)
 	}
 }
+
+func TestS3ListDeleteAndCreateOnly(t *testing.T) {
+	var queries []string
+	var lastPut http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/b":
+			queries = append(queries, r.URL.RawQuery)
+			if r.URL.Query().Get("continuation-token") == "" {
+				_, _ = w.Write([]byte(`<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>a+b=</NextContinuationToken>
+				<Contents><Key>blobs/x</Key><LastModified>2026-12-08T10:00:00.000Z</LastModified></Contents></ListBucketResult>`))
+				return
+			}
+			_, _ = w.Write([]byte(`<ListBucketResult><IsTruncated>false</IsTruncated>
+				<Contents><Key>blobs/y</Key><LastModified>2026-12-09T10:00:00.000Z</LastModified></Contents></ListBucketResult>`))
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPut:
+			lastPut = r.Header
+			if r.URL.Path == "/b/gc/lock" {
+				w.WriteHeader(http.StatusPreconditionFailed)
+			}
+		}
+	}))
+	defer srv.Close()
+	s := &objstore.S3{Endpoint: srv.URL, Bucket: "b", AccessKey: "AKID", SecretKey: "secret"}
+	ctx := context.Background()
+	objs, err := s.List(ctx, "blobs/")
+	if err != nil || len(objs) != 2 || objs[1].Key != "blobs/y" || objs[0].Modified.Year() != 2026 {
+		t.Fatalf("list: %v %v", objs, err)
+	}
+	if queries[0] != "list-type=2&prefix=blobs%2F" || !strings.HasSuffix(queries[1], "continuation-token=a%2Bb%3D&list-type=2&prefix=blobs%2F") {
+		t.Fatalf("queries %q", queries)
+	}
+	if err := s.Delete(ctx, "blobs/x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutIfAbsent(ctx, "gc/other", []byte("{}"), "application/json"); err != nil || lastPut.Get("If-None-Match") != "*" {
+		t.Fatalf("create-only put: %v %v", err, lastPut)
+	}
+	if err := s.PutIfAbsent(ctx, "gc/lock", []byte("{}"), ""); !errors.Is(err, objstore.ErrExists) {
+		t.Fatalf("existing lock: %v", err)
+	}
+}
