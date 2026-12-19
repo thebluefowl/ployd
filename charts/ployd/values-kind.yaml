@@ -28,6 +28,9 @@ gateway:
 workloads:
   minReplicas: 1
   rolloutTimeout: 2m
+  sqlite:
+    # SeaweedFS and the API server sit on kind's service, pod and node ranges.
+    egressCIDRs: [10.96.0.0/16, 10.244.0.0/16, 172.18.0.0/16]
 
 postgres:
   mode: dev

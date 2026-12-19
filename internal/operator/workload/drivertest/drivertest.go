@@ -155,12 +155,19 @@ func Run(t *testing.T, c Case) {
 func replicas(objs []client.Object) int32 {
 	var n int32
 	for _, o := range objs {
-		if d, ok := o.(*appsv1.Deployment); ok {
-			if d.Spec.Replicas == nil {
-				n++
-			} else {
-				n += *d.Spec.Replicas
-			}
+		var r *int32
+		switch d := o.(type) {
+		case *appsv1.Deployment:
+			r = d.Spec.Replicas
+		case *appsv1.StatefulSet:
+			r = d.Spec.Replicas
+		default:
+			continue
+		}
+		if r == nil {
+			n++
+		} else {
+			n += *r
 		}
 	}
 	return n

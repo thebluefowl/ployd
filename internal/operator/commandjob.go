@@ -57,7 +57,9 @@ import (
 //
 // How a command job runs is a choice point (JobRunner, picked per job by
 // CommandJobConfig.RunnerFor): PodJobRunner here; WP-21 adds one that
-// execs into the live app pod for SQLite apps (Features.SQLite).
+// execs into the live app pod for SQLite apps (Features.SQLite): the same
+// Job, CronJob and run recording, with a container that only runs the
+// command there (jobTemplate).
 
 // Command job names and defaults.
 const (
@@ -89,6 +91,10 @@ func JobLogKey(runID string) string { return "logs/job-" + runID + ".txt" }
 
 // CommandJobConfig configures command jobs.
 type CommandJobConfig struct {
+	// SQLiteExecImage is ployd-operator's own image: a SQLite app's job
+	// runs it as `sqlite-guard exec`, which runs the command in the live
+	// app pod (the one pod that may write the database).
+	SQLiteExecImage string
 	// PodLogs reads a run's output; nil reads the pods' logs from the
 	// manager's API server.
 	PodLogs PodLogs
@@ -120,6 +126,9 @@ type JobInput struct {
 	EnvSecret string
 	MemoryMiB int32
 	Features  workload.Features
+	// ExecImage is set for a SQLite app: the image of the container that
+	// runs the command in the app pod.
+	ExecImage string
 }
 
 // JobRunner runs command jobs. Schedule keeps a job's schedule in the
@@ -176,6 +185,9 @@ func (c *CommandJobs) input(ctx context.Context, cr *v1alpha1.Job) (JobInput, er
 		return JobInput{}, err
 	}
 	in := JobInput{Job: cr, Name: row.Name, TeamID: prj.TeamID, ProjectID: prj.ID, MemoryMiB: prj.RuntimeMemoryMiB}
+	if deref(prj.Database) == "sqlite" {
+		in.Features.SQLite, in.ExecImage = true, c.Config.SQLiteExecImage
+	}
 	env, err := get[EnvironmentRow](ctx, c.Store.DB.Pool, envSelect+` WHERE e.project_id = $1 AND e.kind = 'production'`, prj.ID)
 	if errors.Is(err, ErrNotFound) {
 		return in, &errNoProduction{"NoProduction", "the project has no production environment"}
@@ -200,7 +212,9 @@ func (c *CommandJobs) input(ctx context.Context, cr *v1alpha1.Job) (JobInput, er
 	if err == nil {
 		in.ReleaseCR = &rel
 		if c.FeaturesOf != nil {
+			sqlite := in.Features.SQLite
 			in.Features = c.FeaturesOf(&rel)
+			in.Features.SQLite = in.Features.SQLite || sqlite
 		}
 	} else if !apierrors.IsNotFound(err) {
 		return in, err
@@ -456,10 +470,30 @@ func jobTemplate(in JobInput) batchv1.JobTemplateSpec {
 		TerminationMessagePolicy: corev1.TerminationMessageFallbackToLogsOnError,
 	}
 	ann := map[string]string{}
+	inPod := in.Features.SQLite && in.ExecImage != ""
+	if inPod {
+		// Run the command in the live app pod, not in a pod of its own.
+		c.Image, c.Env, c.EnvFrom = in.ExecImage, nil, nil
+		c.Command = append([]string{"/app", "sqlite-guard", "exec", "--pod", CRName(in.EnvironmentID) + "-0",
+			"--container", workload.ContainerName, "--"}, cr.Spec.Command.Command...)
+	}
 	if in.EnvSecret != "" {
-		c.EnvFrom = []corev1.EnvFromSource{{SecretRef: &corev1.SecretEnvSource{
-			LocalObjectReference: corev1.LocalObjectReference{Name: in.EnvSecret}}}}
+		if !inPod {
+			c.EnvFrom = []corev1.EnvFromSource{{SecretRef: &corev1.SecretEnvSource{
+				LocalObjectReference: corev1.LocalObjectReference{Name: in.EnvSecret}}}}
+		}
 		ann[AnnotationEnvSecret] = in.EnvSecret
+	}
+	pod := corev1.PodSpec{
+		RestartPolicy:                 corev1.RestartPolicyNever,
+		Containers:                    []corev1.Container{c},
+		SecurityContext:               workload.RestrictedPod(),
+		AutomountServiceAccountToken:  ptr(inPod),
+		EnableServiceLinks:            ptr(false),
+		TerminationGracePeriodSeconds: ptr(int64(30)),
+	}
+	if inPod {
+		pod.ServiceAccountName = CRName(in.EnvironmentID) + workload.SQLiteSuffix
 	}
 	return batchv1.JobTemplateSpec{
 		ObjectMeta: metav1.ObjectMeta{Labels: l, Annotations: ann},
@@ -469,14 +503,7 @@ func jobTemplate(in JobInput) batchv1.JobTemplateSpec {
 			TTLSecondsAfterFinished: ptr(int32(jobTTL)),
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: podLabels},
-				Spec: corev1.PodSpec{
-					RestartPolicy:                 corev1.RestartPolicyNever,
-					Containers:                    []corev1.Container{c},
-					SecurityContext:               workload.RestrictedPod(),
-					AutomountServiceAccountToken:  ptr(false),
-					EnableServiceLinks:            ptr(false),
-					TerminationGracePeriodSeconds: ptr(int64(30)),
-				},
+				Spec:       pod,
 			},
 		},
 	}

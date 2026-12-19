@@ -773,6 +773,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/environments/{environment}/database/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                environment: components["parameters"]["EnvironmentId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore the SQLite database to a point in time
+         * @description Replaces the environment's SQLite database with its state at `timestamp`
+         *     (from the continuous replica). The app restarts and writes after
+         *     `timestamp` are lost. Answers 202; the environment is back when its
+         *     state is running. `timestamp` must not be in the future.
+         */
+        post: operations["restoreDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/environments/{environment}/share-links": {
         parameters: {
             query?: never;
@@ -1502,6 +1527,16 @@ export interface components {
             runtimeMemoryMiB: number;
             /** @default 4096 */
             buildMemoryMiB: number;
+            /**
+             * @description `none` (or absent) or `sqlite`: a SQLite database deployed with the app (WP-21). Server apps only. The app finds it at
+             *     DATABASE_URL (`file:/data/app.db`); it is replicated continuously to object storage and restored when
+             *     a pod starts. The app runs exactly one pod (no autoscaling) and each deploy replaces it before the
+             *     new pod starts.
+             * @enum {string}
+             */
+            database?: "none" | "sqlite";
+            /** @description New previews start with a copy of the production database instead of an empty one. Off by default. */
+            databaseSeedPreviews?: boolean;
             /** Format: uri */
             productionUrl: string;
             /** @description Settings set by ployd.toml at the production commit, as ployd.toml paths (e.g. "build.command"); read-only here. */
@@ -1534,6 +1569,16 @@ export interface components {
             };
             runtimeMemoryMiB?: number;
             buildMemoryMiB?: number;
+            /**
+             * @description `sqlite`: a SQLite database deployed with the app (WP-21). Server apps only. The app finds it at
+             *     DATABASE_URL (`file:/data/app.db`); it is replicated continuously to object storage and restored when
+             *     a pod starts. The app runs exactly one pod (no autoscaling) and each deploy replaces it before the
+             *     new pod starts.
+             * @enum {string}
+             */
+            database?: "none" | "sqlite";
+            /** @description New previews start with a copy of the production database instead of an empty one. Off by default. */
+            databaseSeedPreviews?: boolean;
         };
         ProjectList: {
             items: components["schemas"]["Project"][];
@@ -1655,6 +1700,13 @@ export interface components {
             readonly countsTowardCap?: boolean;
             /** Format: date-time */
             lastRequestAt?: string;
+            /** @description The environment's SQLite database, when the project has one and it has been measured. */
+            readonly database?: {
+                /** Format: int64 */
+                sizeBytes?: number;
+                /** @description Set above 250 MB: restores and cold starts slow down as the file grows. */
+                warning?: string;
+            };
             /** Format: date-time */
             createdAt?: string;
         };
@@ -3341,6 +3393,36 @@ export interface operations {
                     "application/json": components["schemas"]["Environment"];
                 };
             };
+        };
+    };
+    restoreDatabase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                environment: components["parameters"]["EnvironmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    timestamp: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Environment"];
+                };
+            };
+            409: components["responses"]["Conflict"];
         };
     };
     createShareLink: {

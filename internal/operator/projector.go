@@ -147,6 +147,20 @@ func (p *Projector) applyEnvironment(ctx context.Context, prj ProjectRow, env En
 	}
 	// Only previews sleep; production never does.
 	spec.Asleep = env.Asleep && env.Kind == string(v1alpha1.EnvironmentPreview)
+	if deref(prj.Database) == "sqlite" {
+		spec.Database = "sqlite"
+		if env.DBRestoreTo != nil && !env.DBRestoreApplied {
+			t := metav1.NewTime(env.DBRestoreTo.UTC())
+			spec.DatabaseRestoreTo = &t
+		}
+		if env.Kind == string(v1alpha1.EnvironmentPreview) && prj.DatabaseSeedPreviews {
+			id, err := p.Store.ProductionEnvironmentID(ctx, prj.ID)
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				return nil, err
+			}
+			spec.DatabaseSeedFrom = id
+		}
+	}
 	if env.CurrentReleaseID != nil {
 		spec.ReleaseRef = &v1alpha1.ObjectRef{Name: CRName(*env.CurrentReleaseID)}
 	}

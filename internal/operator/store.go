@@ -46,6 +46,9 @@ type ProjectRow struct {
 	ProtectProduction  bool    `db:"protect_production"`
 	RuntimeMemoryMiB   int32   `db:"runtime_memory_mib"`
 	Framework          *string `db:"framework"`
+	// Database is "sqlite" (WP-21), else nil.
+	Database             *string `db:"database"`
+	DatabaseSeedPreviews bool    `db:"database_seed_previews"`
 	// MaxReplicas is the team's ceiling for one environment's pods
 	// (teams.quota.maxReplicas; nil means the install default).
 	MaxReplicas *int32 `db:"max_replicas"`
@@ -53,7 +56,7 @@ type ProjectRow struct {
 
 const projectSelect = `SELECT p.id, p.team_id, t.slug AS team_slug, t.namespace, p.slug, p.name, p.repo_owner,
 	p.repo_name, p.repo_installation_id, p.production_branch, p.root_directory, p.preview_mode, p.preview_branch,
-	p.auto_deploy_paused, p.protect_previews, p.protect_production, p.runtime_memory_mib, p.framework,
+	p.auto_deploy_paused, p.protect_previews, p.protect_production, p.runtime_memory_mib, p.framework, p.database, p.database_seed_previews,
 	CASE WHEN jsonb_typeof(t.quota->'maxReplicas') = 'number' THEN (t.quota->>'maxReplicas')::int END AS max_replicas
 	FROM projects p JOIN teams t ON t.id = p.team_id`
 
@@ -75,10 +78,13 @@ type EnvironmentRow struct {
 	// FromFork: a preview of a pull request from a fork (migration
 	// 00100); its pods never get the project's env.
 	FromFork bool `db:"from_fork"`
+	// SQLite restore request and last measured size (migration 00210).
+	DBRestoreTo      *time.Time `db:"db_restore_to"`
+	DBRestoreApplied bool       `db:"db_restore_applied"`
 }
 
 const envSelect = `SELECT e.id, e.project_id, e.kind, e.ref_branch, e.ref_pr, e.hostname, e.state,
-	e.current_release_id, e.deployed_release_id, e.asleep, e.woken_at, e.failed_release_id, e.from_fork,
+	e.current_release_id, e.deployed_release_id, e.asleep, e.woken_at, e.failed_release_id, e.from_fork, e.db_restore_to, e.db_restore_applied,
 	COALESCE((SELECT array_agg(d.hostname ORDER BY d.hostname) FROM domains d
 	          WHERE d.environment_id = e.id AND d.verification_state = 'verified' AND d.tls_state = 'issued'), '{}') AS domains
 	FROM environments e`
@@ -214,6 +220,27 @@ func (s *Store) MarkDeployed(ctx context.Context, d Deploy) (bool, error) {
 func (s *Store) SetState(ctx context.Context, envID, state string) error {
 	_, err := s.DB.Pool.Exec(ctx, `UPDATE environments SET state = $2, updated_at = now()
 		WHERE id = $1 AND state <> $2 AND state <> 'deleted'`, envID, state)
+	return err
+}
+
+// ProductionEnvironmentID is the ID of a project's production environment.
+func (s *Store) ProductionEnvironmentID(ctx context.Context, projectID string) (string, error) {
+	e, err := get[EnvironmentRow](ctx, s.DB.Pool, envSelect+` WHERE e.project_id = $1 AND e.kind = 'production'`, projectID)
+	return e.ID, err
+}
+
+// DBRestoreApplied records that the environment's database was restored to
+// the requested time (the operator rendered the restore and the pod is up).
+func (s *Store) DBRestoreApplied(ctx context.Context, envID string) error {
+	_, err := s.DB.Pool.Exec(ctx, `UPDATE environments SET db_restore_applied = true, updated_at = now()
+		WHERE id = $1 AND db_restore_to IS NOT NULL`, envID)
+	return err
+}
+
+// SetDBSize records the measured size of the environment's SQLite file.
+func (s *Store) SetDBSize(ctx context.Context, envID string, bytes int64) error {
+	_, err := s.DB.Pool.Exec(ctx, `UPDATE environments SET db_size_bytes = $2
+		WHERE id = $1 AND db_size_bytes IS DISTINCT FROM $2`, envID, bytes)
 	return err
 }
 

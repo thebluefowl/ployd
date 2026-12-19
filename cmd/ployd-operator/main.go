@@ -31,6 +31,7 @@ import (
 	"github.com/thebluefowl/ployd/internal/extdb"
 	"github.com/thebluefowl/ployd/internal/operator"
 	"github.com/thebluefowl/ployd/internal/operator/workload"
+	"github.com/thebluefowl/ployd/internal/sqliteguard"
 	"github.com/thebluefowl/ployd/internal/version"
 )
 
@@ -39,6 +40,11 @@ func main() {
 	// namespace as `ployd-operator dbcheck` (WP-23).
 	if len(os.Args) > 1 && os.Args[1] == "dbcheck" {
 		os.Exit(extdb.Main())
+	}
+	// A SQLite app's pods run this binary as the guard, and its command jobs
+	// as the exec client (WP-21).
+	if len(os.Args) > 2 && os.Args[1] == "sqlite-guard" {
+		os.Exit(sqliteguard.Main(os.Args[2:]))
 	}
 	var (
 		metricsAddr = flag.String("metrics-addr", ":8080", "Prometheus metrics address")
@@ -57,6 +63,13 @@ func main() {
 		dbImage     = flag.String("dbcheck-image", os.Getenv("PLOYD_DBCHECK_IMAGE"), "image of the external database reachability test (ployd-operator's own)")
 		keyDir      = flag.String("install-key-dir", envOr("PLOYD_INSTALL_KEY_DIR", "/var/run/ployd/install-key"), "install key directory (decrypts runtime env)")
 	)
+	flag.StringVar(&wl.NodeServer.SQLite.LitestreamImage, "litestream-image", os.Getenv("PLOYD_LITESTREAM_IMAGE"),
+		"Litestream image of SQLite apps (pinned by version); empty: SQLite apps are refused")
+	flag.StringVar(&wl.NodeServer.SQLite.GuardImage, "sqlite-guard-image", os.Getenv("PLOYD_DBCHECK_IMAGE"),
+		"image of the SQLite guard and exec client (ployd-operator's own)")
+	flag.StringVar(&wl.NodeServer.SQLite.ClusterRole, "sqlite-cluster-role", "ployd-sqlite",
+		"ClusterRole bound to a SQLite app's ServiceAccount (Leases, pods/exec)")
+	sqliteEgress := flag.String("sqlite-egress-cidrs", "", "comma-separated ranges a SQLite app's pod may reach besides the internet (the object store, the API server)")
 	flag.DurationVar(&wl.RolloutTimeout, "rollout-timeout", 5*time.Minute, "how long new pods may take to become ready before the deploy fails")
 	pre := operator.PreDeployConfig{}
 	flag.DurationVar(&pre.DefaultTimeout, "pre-deploy-timeout", operator.DefaultPreDeployTimeout,
@@ -87,10 +100,14 @@ func main() {
 	// without PLOYD_S3_ENDPOINT only its end is kept, in the event.
 	if s3, ok := objstore.FromEnv(); ok {
 		pre.Logs = s3
+		sq := &wl.NodeServer.SQLite
+		sq.Endpoint, sq.Bucket, sq.Region, sq.AccessKey, sq.SecretKey = s3.Endpoint, s3.Bucket, s3.Region, s3.AccessKey, s3.SecretKey
 	}
+	wl.NodeServer.SQLite.EgressCIDRs = split(*sqliteEgress)
 	dbc := operator.DBCheckConfig{Image: *dbImage, DenyCIDRs: split(*blocked)}
 	if err := run(logger, *metricsAddr, *probeAddr, *leaderElect, *keyDir,
-		operator.Config{Gateway: gw, KeepReleases: *keep, Workloads: wl, PreDeploy: pre, DBCheck: dbc}); err != nil {
+		operator.Config{Gateway: gw, KeepReleases: *keep, Workloads: wl, PreDeploy: pre, DBCheck: dbc,
+			CommandJobs: operator.CommandJobConfig{SQLiteExecImage: wl.NodeServer.SQLite.GuardImage}}); err != nil {
 		logger.Error(err, "ployd-operator stopped")
 		os.Exit(1)
 	}

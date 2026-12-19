@@ -446,6 +446,19 @@ func (s *Server) UpdateProject(w http.ResponseWriter, r *http.Request, _ apiv1.P
 		}
 		p.BuildMemoryMiB = *in.BuildMemoryMiB
 	}
+	dbChanged := false
+	if in.Database != nil {
+		var d *string
+		if *in.Database == apiv1.ProjectUpdateDatabaseSqlite {
+			d = new("sqlite")
+		}
+		dbChanged = dbChanged || (d == nil) != (p.Database == nil)
+		p.Database = d
+	}
+	if in.DatabaseSeedPreviews != nil {
+		dbChanged = dbChanged || *in.DatabaseSeedPreviews != p.DatabaseSeedPreviews
+		p.DatabaseSeedPreviews = *in.DatabaseSeedPreviews
+	}
 	err := s.store.WithTx(ctx, func(rp *db.Repos) error {
 		var err error
 		if p, err = rp.Projects.Update(ctx, p); err != nil {
@@ -460,7 +473,7 @@ func (s *Server) UpdateProject(w http.ResponseWriter, r *http.Request, _ apiv1.P
 				return err
 			}
 		}
-		if in.Protection != nil {
+		if in.Protection != nil || dbChanged {
 			// The edge reads each preview's protection from its project;
 			// projecting the previews again refreshes their CRs too.
 			envs, err := rp.Environments.ListByProject(ctx, p.ID)
@@ -475,7 +488,7 @@ func (s *Server) UpdateProject(w http.ResponseWriter, r *http.Request, _ apiv1.P
 				}
 			}
 		}
-		if in.ProductionBranch != nil || in.Protection != nil {
+		if in.ProductionBranch != nil || in.Protection != nil || dbChanged {
 			// The production environment follows the branch and carries
 			// the protection.
 			env, err := rp.Environments.GetProduction(ctx, p.ID)

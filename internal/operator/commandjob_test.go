@@ -114,3 +114,28 @@ func TestActiveJobsFilter(t *testing.T) {
 		t.Fatalf("%v %v", got, err)
 	}
 }
+
+// A SQLite app's command runs in the live app pod (the one writer), through
+// a Job like any other: its container only execs there, with the
+// environment's ServiceAccount and no env of its own.
+func TestCommandJobExecsIntoSQLitePod(t *testing.T) {
+	in := commandInput("", "", false)
+	in.Features.SQLite, in.ExecImage = true, "ployd/ployd-operator:test"
+	pod := jobTemplate(in).Spec.Template.Spec
+	c := pod.Containers[0]
+	want := []string{"/app", "sqlite-guard", "exec", "--pod", "env-e-0", "--container", "app", "--", "sh", "-c", "npm run backfill"}
+	if c.Image != in.ExecImage || len(c.Command) != len(want) || len(c.EnvFrom) != 0 || len(c.Env) != 0 {
+		t.Fatalf("container: %+v", c)
+	}
+	for i := range want {
+		if c.Command[i] != want[i] {
+			t.Fatalf("command %v", c.Command)
+		}
+	}
+	if pod.ServiceAccountName != "env-e-sqlite" || !*pod.AutomountServiceAccountToken {
+		t.Fatalf("service account: %q", pod.ServiceAccountName)
+	}
+	if jobTemplate(in).Annotations[AnnotationEnvSecret] != "env-e-env" {
+		t.Fatal("the run's output is still masked with the runtime env")
+	}
+}
