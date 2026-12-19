@@ -63,6 +63,20 @@ type EnvironmentSpec struct {
 	// (previews default to true: UC5, decided 2026-12-08).
 	// +optional
 	Protected bool `json:"protected,omitempty"`
+	// Database is the environment's database kind ("sqlite", WP-21): the
+	// app runs one pod (a StatefulSet) with its SQLite file replicated to
+	// object storage.
+	// +kubebuilder:validation:Enum=sqlite
+	// +optional
+	Database string `json:"database,omitempty"`
+	// DatabaseSeedFrom, on a preview, is the production environment whose
+	// database a new preview starts from (empty: an empty database).
+	// +optional
+	DatabaseSeedFrom string `json:"databaseSeedFrom,omitempty"`
+	// DatabaseRestoreTo asks for the database to be restored to this time;
+	// the operator clears it once the restore ran.
+	// +optional
+	DatabaseRestoreTo *metav1.Time `json:"databaseRestoreTo,omitempty"`
 }
 
 // EnvironmentStatus is the observed state of an Environment.

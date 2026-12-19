@@ -10,28 +10,31 @@ import (
 
 // Project is an app built from one GitHub repo.
 type Project struct {
-	ID                 string    `db:"id"`
-	TeamID             string    `db:"team_id"`
-	Slug               string    `db:"slug"`
-	Name               string    `db:"name"`
-	RepoOwner          string    `db:"repo_owner"`
-	RepoName           string    `db:"repo_name"`
-	RepoInstallationID int64     `db:"repo_installation_id"`
-	ProductionBranch   string    `db:"production_branch"`
-	RootDirectory      string    `db:"root_directory"`
-	Framework          *string   `db:"framework"`
-	Workload           *string   `db:"workload"`
-	NodeVersion        *string   `db:"node_version"`
-	PreviewMode        string    `db:"preview_mode"`
-	PreviewBranch      *string   `db:"preview_branch"`
-	AutoDeployPaused   bool      `db:"auto_deploy_paused"`
-	RuntimePublicEnv   bool      `db:"runtime_public_env"`
-	ProtectPreviews    bool      `db:"protect_previews"`
-	ProtectProduction  bool      `db:"protect_production"`
-	RuntimeMemoryMiB   int       `db:"runtime_memory_mib"`
-	BuildMemoryMiB     int       `db:"build_memory_mib"`
-	CreatedAt          time.Time `db:"created_at"`
-	UpdatedAt          time.Time `db:"updated_at"`
+	ID                 string  `db:"id"`
+	TeamID             string  `db:"team_id"`
+	Slug               string  `db:"slug"`
+	Name               string  `db:"name"`
+	RepoOwner          string  `db:"repo_owner"`
+	RepoName           string  `db:"repo_name"`
+	RepoInstallationID int64   `db:"repo_installation_id"`
+	ProductionBranch   string  `db:"production_branch"`
+	RootDirectory      string  `db:"root_directory"`
+	Framework          *string `db:"framework"`
+	Workload           *string `db:"workload"`
+	NodeVersion        *string `db:"node_version"`
+	PreviewMode        string  `db:"preview_mode"`
+	PreviewBranch      *string `db:"preview_branch"`
+	AutoDeployPaused   bool    `db:"auto_deploy_paused"`
+	RuntimePublicEnv   bool    `db:"runtime_public_env"`
+	ProtectPreviews    bool    `db:"protect_previews"`
+	ProtectProduction  bool    `db:"protect_production"`
+	RuntimeMemoryMiB   int     `db:"runtime_memory_mib"`
+	BuildMemoryMiB     int     `db:"build_memory_mib"`
+	// Database is "sqlite" for an app with a SQLite database (WP-21), else nil.
+	Database             *string   `db:"database"`
+	DatabaseSeedPreviews bool      `db:"database_seed_previews"`
+	CreatedAt            time.Time `db:"created_at"`
+	UpdatedAt            time.Time `db:"updated_at"`
 }
 
 // NewProject returns a Project with the contract defaults (previews per PR,
@@ -44,12 +47,14 @@ func NewProject(teamID, slug, name, repoOwner, repoName string, installationID i
 
 var projectWritable = []string{"team_id", "slug", "name", "repo_owner", "repo_name", "repo_installation_id",
 	"production_branch", "root_directory", "framework", "workload", "node_version", "preview_mode", "preview_branch",
-	"auto_deploy_paused", "runtime_public_env", "protect_previews", "protect_production", "runtime_memory_mib", "build_memory_mib"}
+	"auto_deploy_paused", "runtime_public_env", "protect_previews", "protect_production", "runtime_memory_mib", "build_memory_mib",
+	"database", "database_seed_previews"}
 
 func projectArgs(p Project) []any {
 	return []any{p.TeamID, p.Slug, p.Name, p.RepoOwner, p.RepoName, p.RepoInstallationID, p.ProductionBranch,
 		p.RootDirectory, p.Framework, p.Workload, p.NodeVersion, p.PreviewMode, p.PreviewBranch, p.AutoDeployPaused,
-		p.RuntimePublicEnv, p.ProtectPreviews, p.ProtectProduction, p.RuntimeMemoryMiB, p.BuildMemoryMiB}
+		p.RuntimePublicEnv, p.ProtectPreviews, p.ProtectProduction, p.RuntimeMemoryMiB, p.BuildMemoryMiB,
+		p.Database, p.DatabaseSeedPreviews}
 }
 
 // ProjectRepo stores projects.
@@ -133,6 +138,10 @@ type Environment struct {
 	HeadSHA            *string    `db:"head_sha"`
 	GithubDeploymentID *int64     `db:"github_deployment_id"`
 	GithubCommentID    *int64     `db:"github_comment_id"`
+	// SQLite database (migration 00210, WP-21).
+	DBRestoreTo      *time.Time `db:"db_restore_to"`
+	DBRestoreApplied bool       `db:"db_restore_applied"`
+	DBSizeBytes      *int64     `db:"db_size_bytes"`
 }
 
 // EnvironmentRepo stores environments.
@@ -181,6 +190,13 @@ func (r *EnvironmentRepo) SetState(ctx context.Context, id, state string) error 
 // SetCurrentRelease points the environment at releaseID.
 func (r *EnvironmentRepo) SetCurrentRelease(ctx context.Context, id, releaseID string) error {
 	return execOne(ctx, r.db, `UPDATE environments SET current_release_id = $2, updated_at = now() WHERE id = $1`, id, releaseID)
+}
+
+// RequestDBRestore asks for the environment's SQLite database to be restored
+// to at; the operator does it and sets db_restore_applied.
+func (r *EnvironmentRepo) RequestDBRestore(ctx context.Context, id string, at time.Time) error {
+	return execOne(ctx, r.db, `UPDATE environments SET db_restore_to = $2, db_restore_applied = false, updated_at = now()
+		WHERE id = $1`, id, at)
 }
 
 // TouchRequest records the latest request time (idle sleep).

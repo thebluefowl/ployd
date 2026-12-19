@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -259,6 +261,12 @@ func (r *EnvironmentReconciler) serve(ctx context.Context, env *v1alpha1.Environ
 	}
 	rd := drv.Ready(in, live)
 	env.Status.ReadyReplicas = rd.ReadyReplicas
+	var requeue time.Duration
+	if in.Features.SQLite && rd.Ready && !asleep {
+		if requeue, err = r.sqliteServing(ctx, env, row); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
 
 	relRow, err := r.Store.Release(ctx, IDFromCRName(rel.Name))
 	if err != nil {
@@ -301,9 +309,9 @@ func (r *EnvironmentReconciler) serve(ctx context.Context, env *v1alpha1.Environ
 			return ctrl.Result{}, err
 		}
 		if row.State == "sleeping" {
-			return ctrl.Result{}, r.Store.SetState(ctx, row.ID, "running")
+			return ctrl.Result{RequeueAfter: requeue}, r.Store.SetState(ctx, row.ID, "running")
 		}
-		return ctrl.Result{}, nil
+		return ctrl.Result{RequeueAfter: requeue}, nil
 	case rd.Failed:
 		env.Status.Phase = v1alpha1.PhaseFailed
 		meta.SetStatusCondition(&env.Status.Conditions, cond(metav1.ConditionFalse, "RolloutFailed",
@@ -330,6 +338,33 @@ func (r *EnvironmentReconciler) serve(ctx context.Context, env *v1alpha1.Environ
 		meta.SetStatusCondition(&env.Status.Conditions, cond(metav1.ConditionFalse, "RollingOut", rd.Message, env.Generation))
 		return ctrl.Result{RequeueAfter: requeueRolling}, nil
 	}
+}
+
+// sqliteRecheck is how often a running SQLite app's database size is read.
+const sqliteRecheck = 5 * time.Minute
+
+// sqliteServing runs while a SQLite app serves: it records that a requested
+// restore was applied (the next render drops the request and the pod
+// restarts once more, to the latest state) and the file's size, which the
+// guard keeps in its Lease.
+func (r *EnvironmentReconciler) sqliteServing(ctx context.Context, env *v1alpha1.Environment, row EnvironmentRow) (time.Duration, error) {
+	if env.Spec.DatabaseRestoreTo != nil {
+		if err := r.Store.DBRestoreApplied(ctx, row.ID); err != nil {
+			return 0, err
+		}
+		if err := r.Projector.ApplyEnvironment(ctx, row.ID); err != nil {
+			return 0, err
+		}
+	}
+	var l coordinationv1.Lease
+	err := r.Reader.Get(ctx, types.NamespacedName{Namespace: env.Namespace, Name: env.Name + workload.SQLiteSuffix}, &l)
+	if err != nil {
+		return sqliteRecheck, client.IgnoreNotFound(err)
+	}
+	if n, err := strconv.ParseInt(l.Annotations[workload.AnnotationDBSize], 10, 64); err == nil {
+		return sqliteRecheck, r.Store.SetDBSize(ctx, row.ID, n)
+	}
+	return sqliteRecheck, nil
 }
 
 // pendingBeforeSleep says why a preview may not sleep yet: its pods still
@@ -422,6 +457,14 @@ func (r *EnvironmentReconciler) input(ctx context.Context, env *v1alpha1.Environ
 	if wc.FeaturesOf != nil {
 		in.Features = wc.FeaturesOf(rel)
 	}
+	if env.Spec.Database == "sqlite" {
+		in.Features.SQLite = true
+		// The pre-deploy command runs in the new pod, on the restored file
+		// (a rollback skips it, as for every app).
+		if rel.Spec.Source != v1alpha1.SourceRollback {
+			in.Features.PreDeploy, _ = PreDeployOf(rel, 0)
+		}
+	}
 	if drv.Type() == v1alpha1.WorkloadNodeServer {
 		if in.EnvSecret, in.EnvHash, err = r.envSecret(ctx, env, rel, prj, row); err != nil {
 			return workload.Input{}, err
@@ -445,13 +488,12 @@ func (r *EnvironmentReconciler) envSecret(ctx context.Context, env *v1alpha1.Env
 	if err != nil {
 		return "", "", err
 	}
-	var dep appsv1.Deployment
-	err = r.Client.Get(ctx, types.NamespacedName{Namespace: env.Namespace, Name: env.Name}, &dep)
-	if err != nil && !apierrors.IsNotFound(err) {
+	tpl, err := r.podTemplate(ctx, env)
+	if err != nil {
 		return "", "", err
 	}
-	if err == nil && dep.Spec.Template.Labels[v1alpha1.LabelRelease] == rel.Spec.ID {
-		if h := dep.Spec.Template.Annotations[workload.AnnotationEnvHash]; h != "" {
+	if tpl != nil && tpl.Labels[v1alpha1.LabelRelease] == rel.Spec.ID {
+		if h := tpl.Annotations[workload.AnnotationEnvHash]; h != "" {
 			var sec corev1.Secret
 			err := r.Reader.Get(ctx, types.NamespacedName{Namespace: env.Namespace, Name: name}, &sec)
 			if err == nil && sec.Annotations[workload.AnnotationEnvHash] == h && sameKeys(sec.Data, values) {
@@ -479,6 +521,25 @@ func (r *EnvironmentReconciler) envSecret(ctx context.Context, env *v1alpha1.Env
 		return "", "", err
 	}
 	return name, h, nil
+}
+
+// podTemplate is the pod template of the environment's live Deployment (or
+// StatefulSet, for a SQLite app); nil when it has neither.
+func (r *EnvironmentReconciler) podTemplate(ctx context.Context, env *v1alpha1.Environment) (*corev1.PodTemplateSpec, error) {
+	key := types.NamespacedName{Namespace: env.Namespace, Name: env.Name}
+	var dep appsv1.Deployment
+	err := r.Client.Get(ctx, key, &dep)
+	if err == nil {
+		return &dep.Spec.Template, nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return nil, err
+	}
+	var sts appsv1.StatefulSet
+	if err = r.Client.Get(ctx, key, &sts); err == nil {
+		return &sts.Spec.Template, nil
+	}
+	return nil, client.IgnoreNotFound(err)
 }
 
 // sameKeys reports whether the Secret holds exactly the variables in values.

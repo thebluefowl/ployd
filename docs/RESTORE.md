@@ -8,9 +8,14 @@ it back after losing the cluster:
 
 | What | Holds | Backed up by |
 | --- | --- | --- |
-| Object store (S3 bucket) | SPA files (`blobs/`, `manifests/`), `routes/current.json`, caches, the Postgres archive (`backups/postgres/`), server-app images (`registry/`, with `registry.dev.storage.objectStore`) | Bucket versioning or replication (yours) |
+| Object store (S3 bucket) | SPA files (`blobs/`, `manifests/`), `routes/current.json`, caches, the Postgres archive (`backups/postgres/`), server-app images (`registry/`, with `registry.dev.storage.objectStore`), SQLite apps' databases (`db/<project>/<environment>/`, Litestream replicas) | Bucket versioning or replication (yours) |
 | Postgres | Teams, projects, builds, releases, env vars (sealed), audit | CloudNativePG: WAL archiving + scheduled base backups to the object store |
 | Install key | The key every env var is sealed with | You: exported once at install and kept outside the cluster |
+
+A SQLite app's replica path is computed from its project and environment IDs,
+which Postgres keeps: restore the bucket (versioning or replication) and
+Postgres, and the next pod start restores each database from `db/`. Nothing
+else needs registering.
 
 Without the install key a Postgres backup restores, but no secret env var can
 be decrypted (the drill checks this). Without the object store no SPA serves.
