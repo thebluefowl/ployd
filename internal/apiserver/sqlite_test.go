@@ -58,6 +58,7 @@ func TestSQLiteSettingAndRestore(t *testing.T) {
 	if _, err := e.store.Pool.Exec(e.ctx, `UPDATE environments SET db_size_bytes = $2 WHERE id = $1`, prod.ID, int64(10<<20)); err != nil {
 		t.Fatal(err)
 	}
+	env = apiv1.Environment{} // decoding leaves fields the response omits
 	e.alice.do("GET", "/environments/"+prod.ID, nil, &env)
 	if env.Database == nil || env.Database.Warning != nil {
 		t.Fatalf("no warning under 250 MB: %+v", env.Database)
