@@ -17,7 +17,7 @@
 # read-only root filesystem: everything a build writes goes to /workspace,
 # /tmp or the project's /cache volume.
 
-ARG NODE_IMAGE=node:24-slim
+ARG NODE_IMAGE=node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 ARG BUILDKIT_VERSION=v0.35.1
 
 FROM moby/buildkit:${BUILDKIT_VERSION} AS buildkit
@@ -31,7 +31,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked -p ployd-sync && \
     install -D target/release/ployd-sync /out/ployd-sync
 
-FROM golang:1.26 AS agent
+FROM golang:1.26@sha256:32e4116251cf38ec753a68834050bf4c973d3fd6678ffc02a0d932d1bcd4b0f3 AS agent
 ARG VERSION=dev
 ARG COMMIT=unknown
 WORKDIR /src
@@ -40,7 +40,7 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath \
+    CGO_ENABLED=0 go build -trimpath -buildvcs=false \
       -ldflags "-s -w -X github.com/thebluefowl/ployd/internal/version.Version=${VERSION} -X github.com/thebluefowl/ployd/internal/version.Commit=${COMMIT}" \
       -o /out/ployd-build-agent ./cmd/ployd-build-agent
 ARG RAILPACK_VERSION=v0.46.0
