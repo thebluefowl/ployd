@@ -279,9 +279,13 @@ func TestBuildSecretsNotInLogs(t *testing.T) {
 	plan, _ := json.Marshal(map[string]any{"root": ".", "framework": "static", "workload": "spa", "packageManager": "none",
 		"installDir": ".", "build": `echo "secret=$E2E_SECRET"; echo "token=$(cat /var/run/ployd/source/token)"; mkdir -p out; cp index.html out/`,
 		"output": "out", "node": "24", "sync": map[string]any{}})
+	// The helper container fetches the source, so the tarball goes on the
+	// workspace volume both containers mount, and the URL is the spec's.
+	srcPath := pods.WorkspaceDir + "/src.tgz"
 	s := biSpec("prj_e2esecret000000000000000", 256, fmt.Sprintf(
-		"echo %s | base64 -d > /tmp/src.tgz && PLOYD_SOURCE_URL=file:///tmp/src.tgz exec %s",
-		base64.StdEncoding.EncodeToString(tgz), pods.AgentPath))
+		"echo %s | base64 -d > %s && exec %s",
+		base64.StdEncoding.EncodeToString(tgz), srcPath, pods.AgentPath))
+	s.SourceURL = "file://" + srcPath
 	s.Plan = string(plan)
 	s.BuildEnv = map[string]string{"E2E_SECRET": secret}
 	st, out := biRun(t, k, s)
