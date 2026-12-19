@@ -20,6 +20,13 @@ metadata:
     app.kubernetes.io/component: edge
 spec:
   replicas: {{ .Values.edge.replicas }}
+  # WP-33: a new pod must be Ready before an old one goes, so an upgrade
+  # never takes serving capacity away.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       {{- include "ployd.selector" $component | nindent 6 }}

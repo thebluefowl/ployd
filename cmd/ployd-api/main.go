@@ -5,7 +5,9 @@
 // (contracts/openapi.yaml) on --addr, and the edge control stream
 // (contracts/edge.proto, WP-03 d) on PLOYD_GRPC_ADDR.
 //
-// It runs the Postgres migrations at start (only ployd-api migrates).
+// It runs the Postgres migrations at start (only ployd-api migrates; forward
+// only, and it refuses a database newer than the binary). With --migrate it
+// runs them and exits: the chart's pre-upgrade hook Job (WP-33).
 // Configuration is read from the environment; see config.go.
 package main
 
@@ -35,9 +37,25 @@ import (
 func main() {
 	addr := flag.String("addr", ":8080", "listen address")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	migrateOnly := flag.Bool("migrate", false, "run the Postgres migrations and exit")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version.String())
+		return
+	}
+	if *migrateOnly {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		url := os.Getenv("PLOYD_DATABASE_URL")
+		if url == "" {
+			slog.Error("PLOYD_DATABASE_URL is not set")
+			os.Exit(1)
+		}
+		if err := migrateWithRetry(ctx, url, slog.Default()); err != nil {
+			slog.Error("migrate failed", "err", err)
+			os.Exit(1)
+		}
+		slog.Info("migrations applied", "version", version.String())
 		return
 	}
 	if err := run(*addr); err != nil {
@@ -180,7 +198,7 @@ func migrateWithRetry(ctx context.Context, url string, log *slog.Logger) error {
 		if err == nil {
 			return nil
 		}
-		if attempt >= 30 {
+		if attempt >= 30 || errors.Is(err, migrations.ErrDatabaseNewer) {
 			return err
 		}
 		log.Warn("migrations failed; retrying", "attempt", attempt, "err", err)

@@ -379,6 +379,13 @@ edge:
       limits:
         memory: 256Mi
 
+# WP-33: on helm upgrade a pre-upgrade hook Job runs `ployd-api --migrate`
+# before any new control-plane pod starts (forward only; it fails when the
+# database is newer than this release). Fresh installs migrate in ployd-api.
+migrate:
+  enabled: true
+  activeDeadlineSeconds: 600
+
 # WP-31: the installer preflight, a pre-install/pre-upgrade hook Job
 # (ployd-preflight) that refuses to install on a cluster that cannot run
 # Ployd safely. Checks (names for skip): kubernetes-version, networkpolicy

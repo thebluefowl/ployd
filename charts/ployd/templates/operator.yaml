@@ -54,6 +54,11 @@ rules:
     resources: ["projects/finalizers", "environments/finalizers", "ploydconfigs/finalizers", "domains/finalizers",
                 "jobs/finalizers"]
     verbs: ["update"]
+  # WP-33: the operator applies the CRDs of its own release at start
+  # (server-side apply; get first, to refuse a downgrade).
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "create", "patch"]
   # Team namespaces ployd-t-<team-slug> (WP-18: watched, and deleted with
   # their team) and their ResourceQuota and LimitRange.
   - apiGroups: [""]

@@ -1,0 +1,62 @@
+{{- /* SPDX-License-Identifier: AGPL-3.0-only */ -}}
+{{- /*
+  WP-33: Postgres migrations as a pre-upgrade hook Job (`ployd-api
+  --migrate`), so the schema is forward-migrated before any new control-plane
+  pod starts. Forward only: it fails, and the upgrade with it, when the
+  database is at a newer version than this release knows.
+
+  pre-upgrade only, on purpose. On a fresh install Postgres is a chart
+  object (CloudNativePG Cluster, dev StatefulSet) and its Secret does not
+  exist before the hooks run, so a pre-install hook could not reach it;
+  there ployd-api migrates on start, as it still does after an upgrade
+  (then a no-op). Old API pods keep serving while this runs, so a
+  migration must stay compatible with the previous release (expand, then
+  contract in a later release).
+*/ -}}
+{{- if and .Values.api.enabled .Values.migrate.enabled .Release.IsUpgrade }}
+{{- $name := printf "%s-migrate" (include "ployd.fullname" .) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-upgrade
+    # After the preflight hook (-10) and the bucket job (0).
+    helm.sh/hook-weight: "10"
+    # A failed Job stays for `kubectl logs job/{{ $name }}`.
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: {{ .Values.migrate.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "ployd.labels" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "ployd.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "ployd.image" (dict "root" . "name" "ployd-api") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["--migrate"]
+          env:
+            {{- include "ployd.env.database" . | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+{{- end }}
