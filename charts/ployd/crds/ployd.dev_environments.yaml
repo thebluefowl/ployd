@@ -61,6 +61,25 @@ spec:
                   Asleep is the desired state of a server-app preview: true scales it
                   to zero. Production environments never sleep.
                 type: boolean
+              database:
+                description: |-
+                  Database is the environment's database kind ("sqlite", WP-21): the
+                  app runs one pod (a StatefulSet) with its SQLite file replicated to
+                  object storage.
+                enum:
+                - sqlite
+                type: string
+              databaseRestoreTo:
+                description: |-
+                  DatabaseRestoreTo asks for the database to be restored to this time;
+                  the operator clears it once the restore ran.
+                format: date-time
+                type: string
+              databaseSeedFrom:
+                description: |-
+                  DatabaseSeedFrom, on a preview, is the production environment whose
+                  database a new preview starts from (empty: an empty database).
+                type: string
               hostnames:
                 description: |-
                   Hostnames this environment answers on: its generated hostname first,

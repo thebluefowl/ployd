@@ -163,7 +163,9 @@ func (p *PreDeployer) Run(ctx context.Context, in workload.Input) (bool, error) 
 		return true, nil
 	}
 	cmd, timeout := PreDeployOf(rel, p.Config.DefaultTimeout)
-	if cmd == "" {
+	if cmd == "" || in.Features.SQLite {
+		// A SQLite app's database lives only in its pod: the command runs
+		// there, as an init container of the new pod (workload.SQLite).
 		return true, nil
 	}
 	env := in.Environment

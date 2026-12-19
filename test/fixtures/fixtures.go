@@ -13,6 +13,7 @@ import (
 
 //go:embed vite-spa/index.html vite-spa/package.json vite-spa/package-lock.json vite-spa/ployd.toml vite-spa/src
 //go:embed express-app/package.json express-app/package-lock.json express-app/ployd.toml express-app/server.js
+//go:embed sqlite-app/package.json sqlite-app/package-lock.json sqlite-app/ployd.toml sqlite-app/server.js sqlite-app/migrate.js
 //go:embed next-isr/package.json next-isr/package-lock.json next-isr/ployd.toml next-isr/next.config.mjs next-isr/tsconfig.json next-isr/app next-isr/public
 var files embed.FS
 
@@ -29,6 +30,7 @@ func Repos() []Repo {
 		{Owner: "acme", Name: "vite-spa", Files: sub("vite-spa")},
 		{Owner: "acme", Name: "express-app", Files: sub("express-app")},
 		{Owner: "acme", Name: "next-isr", Files: sub("next-isr")},
+		{Owner: "acme", Name: "sqlite-app", Files: sub("sqlite-app")},
 	}, BenchRepos()...)
 }
 
@@ -38,6 +40,14 @@ func ExpressApp() fs.FS { return sub("express-app") }
 
 // ExpressAppText is the sentence express-app answers "/" with.
 const ExpressAppText = "Hello from the Ployd express-app fixture"
+
+// SQLiteApp is test/fixtures/sqlite-app (WP-21), served as acme/sqlite-app:
+// a Node server with a SQLite database (node:sqlite) and a pre-deploy
+// migration.
+func SQLiteApp() fs.FS { return sub("sqlite-app") }
+
+// SQLiteAppText is the sentence sqlite-app answers "/" with.
+const SQLiteAppText = "Hello from the Ployd sqlite-app fixture"
 
 // NextISR is test/fixtures/next-isr (WP-15), served as acme/next-isr: a
 // Next.js server with an ISR page and revalidatePath, whose config the

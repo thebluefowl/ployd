@@ -6,10 +6,13 @@ package workload
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -42,6 +45,8 @@ type NodeServer struct {
 	EdgeNamespace string
 	EdgeService   string
 	EdgePort      int64
+	// SQLite runs apps whose project has a SQLite database (sqlite.go).
+	SQLite SQLiteConfig
 }
 
 // Annotations and names the driver writes.
@@ -71,7 +76,8 @@ func (NodeServer) Type() v1alpha1.WorkloadType { return v1alpha1.WorkloadNodeSer
 
 // Kinds implements Driver.
 func (NodeServer) Kinds() []client.Object {
-	return []client.Object{&appsv1.Deployment{}, &corev1.Service{}, &autoscalingv2.HorizontalPodAutoscaler{},
+	return []client.Object{&appsv1.Deployment{}, &appsv1.StatefulSet{}, &corev1.Service{},
+		&corev1.ServiceAccount{}, &rbacv1.RoleBinding{}, &corev1.Secret{}, &networkingv1.NetworkPolicy{}, &autoscalingv2.HorizontalPodAutoscaler{},
 		Unstructured(HTTPRouteGVK, "", "")}
 }
 
@@ -98,7 +104,15 @@ func (d NodeServer) Render(in Input) ([]client.Object, error) {
 		port = DefaultPort
 	}
 	hpa := in.Scaling.HPA && !in.Features.SQLite
-	objs := []client.Object{d.deployment(in, ns, port, hpa), d.service(in, port)}
+	var objs []client.Object
+	if in.Features.SQLite {
+		if objs, err = d.sqlite(in, ns, port); err != nil {
+			return nil, err
+		}
+	} else {
+		objs = []client.Object{d.deployment(in, ns, port, hpa)}
+	}
+	objs = append(objs, d.service(in, port))
 	edge := d.viaEdge(in)
 	if in.Route != nil && len(in.Route.Hostnames) > 0 {
 		if edge {
@@ -137,6 +151,38 @@ func (d NodeServer) viaEdge(in Input) bool {
 
 func (d NodeServer) deployment(in Input, ns *v1alpha1.NodeServerWorkload, port int32, hpa bool) *appsv1.Deployment {
 	env := in.Environment
+	timeout := in.RolloutTimeoutSeconds
+	if timeout <= 0 {
+		timeout = 300
+	}
+	dep := &appsv1.Deployment{
+		TypeMeta:   metav1.TypeMeta{APIVersion: "apps/v1", Kind: "Deployment"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: env.Namespace, Name: env.Name, Labels: Labels(in, "")},
+		Spec: appsv1.DeploymentSpec{
+			Selector: &metav1.LabelSelector{MatchLabels: Selector(in)},
+			Strategy: appsv1.DeploymentStrategy{Type: appsv1.RollingUpdateDeploymentStrategyType,
+				RollingUpdate: &appsv1.RollingUpdateDeployment{
+					MaxUnavailable: ptr(intstr.FromInt32(0)), MaxSurge: ptr(intstr.FromInt32(1))}},
+			ProgressDeadlineSeconds: ptr(timeout),
+			RevisionHistoryLimit:    ptr(int32(3)),
+			Template:                d.podTemplate(in, ns, port),
+		},
+	}
+	if !hpa {
+		// With an HPA the replica count is the HPA's: leaving it out keeps
+		// server-side apply from fighting it.
+		n := in.Scaling.Min
+		if n <= 0 {
+			n = 1
+		}
+		dep.Spec.Replicas = ptr(n)
+	}
+	return dep
+}
+
+// podTemplate is the app's pod (a Deployment's, or a SQLite app's
+// StatefulSet's before sqlite.go adds its volume and sidecar).
+func (d NodeServer) podTemplate(in Input, ns *v1alpha1.NodeServerWorkload, port int32) corev1.PodTemplateSpec {
 	grace := d.DefaultGraceSeconds
 	if grace <= 0 {
 		grace = 30
@@ -184,42 +230,16 @@ func (d NodeServer) deployment(in Input, ns *v1alpha1.NodeServerWorkload, port i
 	if in.EnvHash != "" {
 		podAnn[AnnotationEnvHash] = in.EnvHash
 	}
-	timeout := in.RolloutTimeoutSeconds
-	if timeout <= 0 {
-		timeout = 300
-	}
-	dep := &appsv1.Deployment{
-		TypeMeta:   metav1.TypeMeta{APIVersion: "apps/v1", Kind: "Deployment"},
-		ObjectMeta: metav1.ObjectMeta{Namespace: env.Namespace, Name: env.Name, Labels: Labels(in, "")},
-		Spec: appsv1.DeploymentSpec{
-			Selector: &metav1.LabelSelector{MatchLabels: Selector(in)},
-			Strategy: appsv1.DeploymentStrategy{Type: appsv1.RollingUpdateDeploymentStrategyType,
-				RollingUpdate: &appsv1.RollingUpdateDeployment{
-					MaxUnavailable: ptr(intstr.FromInt32(0)), MaxSurge: ptr(intstr.FromInt32(1))}},
-			ProgressDeadlineSeconds: ptr(timeout),
-			RevisionHistoryLimit:    ptr(int32(3)),
-			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: Labels(in, in.Release.Spec.ID), Annotations: podAnn},
-				Spec: corev1.PodSpec{
-					Containers:                    []corev1.Container{c},
-					TerminationGracePeriodSeconds: ptr(grace),
-					SecurityContext:               RestrictedPod(),
-					AutomountServiceAccountToken:  ptr(false),
-					EnableServiceLinks:            ptr(false),
-				},
-			},
+	return corev1.PodTemplateSpec{
+		ObjectMeta: metav1.ObjectMeta{Labels: Labels(in, in.Release.Spec.ID), Annotations: podAnn},
+		Spec: corev1.PodSpec{
+			Containers:                    []corev1.Container{c},
+			TerminationGracePeriodSeconds: ptr(grace),
+			SecurityContext:               RestrictedPod(),
+			AutomountServiceAccountToken:  ptr(false),
+			EnableServiceLinks:            ptr(false),
 		},
 	}
-	if !hpa {
-		// With an HPA the replica count is the HPA's: leaving it out keeps
-		// server-side apply from fighting it.
-		n := in.Scaling.Min
-		if n <= 0 || in.Features.SQLite {
-			n = 1
-		}
-		dep.Spec.Replicas = ptr(n)
-	}
-	return dep
 }
 
 func (d NodeServer) service(in Input, port int32) *corev1.Service {
@@ -277,6 +297,8 @@ func (NodeServer) Sleep(objs []client.Object) []client.Object {
 			continue
 		case *appsv1.Deployment:
 			v.Spec.Replicas = ptr(int32(0))
+		case *appsv1.StatefulSet:
+			v.Spec.Replicas = ptr(int32(0))
 		}
 		out = append(out, o)
 	}
@@ -286,30 +308,44 @@ func (NodeServer) Sleep(objs []client.Object) []client.Object {
 // Wake implements Sleeper: one pod.
 func (NodeServer) Wake(objs []client.Object) []client.Object {
 	for _, o := range objs {
-		if v, ok := o.(*appsv1.Deployment); ok && v.Spec.Replicas != nil && *v.Spec.Replicas == 0 {
-			v.Spec.Replicas = ptr(int32(1))
+		switch v := o.(type) {
+		case *appsv1.Deployment:
+			if v.Spec.Replicas != nil && *v.Spec.Replicas == 0 {
+				v.Spec.Replicas = ptr(int32(1))
+			}
+		case *appsv1.StatefulSet:
+			if v.Spec.Replicas != nil && *v.Spec.Replicas == 0 {
+				v.Spec.Replicas = ptr(int32(1))
+			}
 		}
 	}
 	return objs
 }
 
-// Ready implements Driver. It looks at the live Deployment and the pods of
-// the new release.
+// Ready implements Driver. It looks at the live Deployment (a SQLite app's
+// StatefulSet) and the pods of the new release.
 func (d NodeServer) Ready(in Input, live Live) Readiness {
-	var dep *appsv1.Deployment
+	var r rollout
 	for _, o := range live.Objects {
-		if v, ok := o.(*appsv1.Deployment); ok && v != nil {
-			dep = v
+		switch v := o.(type) {
+		case *appsv1.Deployment:
+			if v != nil {
+				r = deploymentRollout(v)
+			}
+		case *appsv1.StatefulSet:
+			if v != nil {
+				r = statefulSetRollout(v)
+			}
 		}
 	}
-	if dep == nil {
+	if !r.found {
 		return Readiness{Message: "Deployment not created yet"}
 	}
 	if in.Release == nil {
 		return Readiness{Message: "no release"}
 	}
 	rel := in.Release.Spec.ID
-	if dep.Spec.Template.Labels[v1alpha1.LabelRelease] != rel {
+	if r.release != rel {
 		return Readiness{Message: "Deployment does not run release " + rel + " yet"}
 	}
 	var readyPods int32
@@ -325,11 +361,13 @@ func (d NodeServer) Ready(in Input, live Live) Readiness {
 		if podReady(p) {
 			readyPods++
 		}
-		for _, cs := range p.Status.ContainerStatuses {
+		// A SQLite app's restore or migrate init container fails the pod
+		// before the app starts.
+		for _, cs := range append(slices.Clone(p.Status.InitContainerStatuses), p.Status.ContainerStatuses...) {
 			if w := cs.State.Waiting; w != nil && w.Reason == "CrashLoopBackOff" && cs.RestartCount >= restarts {
 				msg := fmt.Sprintf("pod %s is crash-looping (%d restarts)", p.Name, cs.RestartCount)
 				if t := cs.LastTerminationState.Terminated; t != nil {
-					msg += fmt.Sprintf(": exit code %d", t.ExitCode)
+					msg += fmt.Sprintf(": %s exit code %d", cs.Name, t.ExitCode)
 					if t.Message != "" {
 						msg += ": " + lastLine(t.Message)
 					}
@@ -338,29 +376,62 @@ func (d NodeServer) Ready(in Input, live Live) Readiness {
 			}
 		}
 	}
-	if dep.Status.ObservedGeneration < dep.Generation {
+	if r.observed < r.generation {
 		return Readiness{Message: "rollout not observed yet", ReadyReplicas: readyPods}
 	}
-	for _, c := range dep.Status.Conditions {
-		if c.Type == appsv1.DeploymentProgressing && c.Status == corev1.ConditionFalse && c.Reason == "ProgressDeadlineExceeded" {
-			return Readiness{Failed: true, Reason: "readiness_timeout", Message: c.Message, ReadyReplicas: readyPods}
-		}
+	if r.deadlineMsg != "" {
+		return Readiness{Failed: true, Reason: "readiness_timeout", Message: r.deadlineMsg, ReadyReplicas: readyPods}
 	}
-	want := int32(1)
-	if dep.Spec.Replicas != nil {
-		want = *dep.Spec.Replicas
-	}
-	s := dep.Status
+	want := r.want
+	s := r
 	if want == 0 {
-		if s.Replicas == 0 {
+		if s.replicas == 0 {
 			return Readiness{Ready: true, Message: "asleep"}
 		}
 		return Readiness{Message: "scaling to zero", ReadyReplicas: readyPods}
 	}
-	if s.UpdatedReplicas >= want && s.AvailableReplicas >= want && s.Replicas == s.UpdatedReplicas {
-		return Readiness{Ready: true, Message: fmt.Sprintf("%d/%d pods ready", s.ReadyReplicas, want), ReadyReplicas: s.ReadyReplicas}
+	if s.updated >= want && s.available >= want && s.replicas == s.updated {
+		return Readiness{Ready: true, Message: fmt.Sprintf("%d/%d pods ready", s.ready, want), ReadyReplicas: s.ready}
 	}
 	return Readiness{Message: fmt.Sprintf("rolling out: %d/%d new pods ready", readyPods, want), ReadyReplicas: readyPods}
+}
+
+// rollout is what Ready reads of a Deployment or StatefulSet.
+type rollout struct {
+	found   bool
+	release string
+	// generation and observed generation.
+	generation, observed int64
+	want                 int32
+	replicas, updated    int32
+	available, ready     int32
+	// deadlineMsg is set once a Deployment's progress deadline has passed.
+	deadlineMsg string
+}
+
+func deploymentRollout(dep *appsv1.Deployment) rollout {
+	r := rollout{found: true, release: dep.Spec.Template.Labels[v1alpha1.LabelRelease], generation: dep.Generation,
+		observed: dep.Status.ObservedGeneration, want: 1, replicas: dep.Status.Replicas, updated: dep.Status.UpdatedReplicas,
+		available: dep.Status.AvailableReplicas, ready: dep.Status.ReadyReplicas}
+	if dep.Spec.Replicas != nil {
+		r.want = *dep.Spec.Replicas
+	}
+	for _, c := range dep.Status.Conditions {
+		if c.Type == appsv1.DeploymentProgressing && c.Status == corev1.ConditionFalse && c.Reason == "ProgressDeadlineExceeded" {
+			r.deadlineMsg = c.Message
+		}
+	}
+	return r
+}
+
+func statefulSetRollout(sts *appsv1.StatefulSet) rollout {
+	r := rollout{found: true, release: sts.Spec.Template.Labels[v1alpha1.LabelRelease], generation: sts.Generation,
+		observed: sts.Status.ObservedGeneration, want: 1, replicas: sts.Status.Replicas, updated: sts.Status.UpdatedReplicas,
+		available: sts.Status.AvailableReplicas, ready: sts.Status.ReadyReplicas}
+	if sts.Spec.Replicas != nil {
+		r.want = *sts.Spec.Replicas
+	}
+	return r
 }
 
 func podReady(p *corev1.Pod) bool {
@@ -392,5 +463,7 @@ func lastLine(s string) string {
 func (NodeServer) Endpoints(in Input) []Endpoint {
 	return []Endpoint{{Namespace: in.Environment.Namespace, Name: in.Environment.Name, Port: ServicePort}}
 }
+
+func mustQuantity(s string) resource.Quantity { return resource.MustParse(s) }
 
 func ptr[T any](v T) *T { return &v }

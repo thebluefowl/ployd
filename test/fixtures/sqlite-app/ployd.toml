@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# The SQLite e2e fixture (WP-21): the project setting database = "sqlite" is
+# set through the API; the schema comes from the pre-deploy command, which
+# runs on the restored file before the app starts.
+[build]
+framework = "node"
+
+[server]
+port = 3000
+health_path = "/healthz"
+
+[deploy]
+pre = "node migrate.js"

@@ -241,7 +241,7 @@ func setupControllers(mgr ctrl.Manager, store *Store, p *Projector, cfg Config) 
 		Watches(&v1alpha1.Release{}, envOfRelease).
 		Watches(&v1alpha1.PloydConfig{}, allEnvs)
 	cfgB := ctrl.NewControllerManagedBy(mgr).Named("ploydconfig").For(&v1alpha1.PloydConfig{})
-	envB = envB.Owns(&appsv1.Deployment{}).Owns(&corev1.Service{}).Owns(&autoscalingv2.HorizontalPodAutoscaler{})
+	envB = envB.Owns(&appsv1.Deployment{}).Owns(&appsv1.StatefulSet{}).Owns(&corev1.Service{}).Owns(&autoscalingv2.HorizontalPodAutoscaler{})
 	if cfg.Gateway.Enabled {
 		envB = envB.Owns(unstructuredOf(HTTPRouteGVK))
 		cfgB = cfgB.Owns(unstructuredOf(GatewayGVK)).Owns(unstructuredOf(CertificateGVK)).Owns(unstructuredOf(HTTPRouteGVK))
