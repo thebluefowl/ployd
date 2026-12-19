@@ -132,5 +132,5 @@ func (h *handler) get(w http.ResponseWriter, r *http.Request, team string) {
 	if r.Method == http.MethodHead {
 		return
 	}
-	_, _ = w.Write(b)
+	_, _ = w.Write(b) //nolint:gosec // opaque artifact bytes served as octet-stream
 }
