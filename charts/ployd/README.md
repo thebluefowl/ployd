@@ -196,7 +196,14 @@ the pod). Prometheus sends firing and resolved alerts to ployd-api
 through the outbound guard, so private addresses are refused). No Alertmanager
 runs. With `external`, load `ployd-alert-rules` into your Prometheus (or copy
 it into a PrometheusRule) and point its `alerting` at
-`ployd-api.<namespace>.svc:80`. A rule fires within about 3 minutes of its
+`ployd-api.<namespace>.svc:80` with `authorization.credentials` set to the
+token in Secret `ployd-alert-token` (key `token`, release namespace; the chart
+generates it, or set `secrets.alertToken`): ployd-api answers 401 to any other
+request and serves the receiver only when the token is set. For lite and full
+the chart copies the Secret into `ployd-observability`, where the bundled
+Prometheus reads it, and a NetworkPolicy there lets only the release namespace
+and that namespace reach Prometheus (including its unauthenticated `/-/reload`
+and `/-/quit`; enforced by CNIs that support NetworkPolicy). A rule fires within about 3 minutes of its
 series crossing the threshold (30 s scrape and evaluation, a 2 minute rate
 window and the rule's `forSeconds`).
 

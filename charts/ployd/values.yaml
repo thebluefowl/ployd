@@ -572,6 +572,10 @@ restore:
   targetTime: ""
 
 secrets:
+  # Bearer token of ployd-api's alert receiver (Secret ployd-alert-token, key
+  # token; observability lite, full, external); empty generates one. With
+  # `external`, give your Prometheus the same token (see the chart README).
+  alertToken: ""
   # Edge control stream token (Secret ployd-edge-token); empty generates one.
   edgeToken: ""
   # Install key for envelope encryption (Secret ployd-install-key, kept on

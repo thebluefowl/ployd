@@ -115,9 +115,14 @@ func run(addr string) error {
 	// Alert notifications go through the outbound guard: webhook and Slack
 	// URLs are what users typed (WP-20 b).
 	apiCfg.EmailChannels = cfg.SMTP.Addr != ""
-	apiCfg.Alerts = &alerting.Receiver{Store: store, Log: log.With("component", "alerts"), Notify: &alerting.Notifier{
-		HTTP: egress.NewHTTPClient(egress.New(egress.Policy{}), egress.ClientOptions{MaxRedirects: -1, Timeout: 15 * time.Second}),
-		SMTP: cfg.SMTP}}
+	if cfg.AlertToken != "" {
+		apiCfg.Alerts = &alerting.Receiver{Store: store, Token: cfg.AlertToken, Log: log.With("component", "alerts"),
+			Notify: &alerting.Notifier{
+				HTTP: egress.NewHTTPClient(egress.New(egress.Policy{}), egress.ClientOptions{MaxRedirects: -1, Timeout: 15 * time.Second}),
+				SMTP: cfg.SMTP}}
+	} else {
+		log.Info("PLOYD_ALERT_TOKEN is not set: the alert receiver is off")
+	}
 	if cfg.OIDC != nil {
 		if apiCfg.OIDC, err = oidc.New(*cfg.OIDC); err != nil {
 			return err

@@ -204,6 +204,9 @@ data:
       alertmanagers:
         - static_configs:
             - targets: ["ployd-api.__PLOYD_NAMESPACE__.svc:80"]
+          # The chart renders this Secret here (observability lite, full).
+          authorization:
+            credentials_file: /etc/prometheus-alert-token/token
     scrape_configs:
       # Container CPU and memory per pod (usage, cost per team).
       - job_name: cadvisor
@@ -312,6 +315,8 @@ spec:
               mountPath: /etc/prometheus
             - name: rules
               mountPath: /etc/prometheus-rules
+            - name: alert-token
+              mountPath: /etc/prometheus-alert-token
             - name: data
               mountPath: /prometheus
       volumes:
@@ -321,6 +326,11 @@ spec:
         - name: rules
           configMap:
             name: ployd-alert-rules
+            optional: true
+        # Created by the chart; read per request, so Prometheus starts first.
+        - name: alert-token
+          secret:
+            secretName: ployd-alert-token
             optional: true
         - name: data
           persistentVolumeClaim:
@@ -363,3 +373,23 @@ subjects:
   - kind: ServiceAccount
     name: ployd-operator
     namespace: __PLOYD_NAMESPACE__
+---
+# Prometheus's /-/reload and /-/quit have no authentication: only the
+# release namespace (ployd-api queries, ployd-operator reloads) and this
+# namespace may reach it. Enforced by CNIs that support NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus
+  namespace: ployd-observability
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: __PLOYD_NAMESPACE__

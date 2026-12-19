@@ -83,7 +83,10 @@ type config struct {
 	// PLOYD_SMTP_ADDR (host:port; empty turns email channels off),
 	// PLOYD_SMTP_FROM, PLOYD_SMTP_USERNAME, PLOYD_SMTP_PASSWORD.
 	PrometheusURL string
-	SMTP          alerting.SMTP
+	// AlertToken (PLOYD_ALERT_TOKEN) is the bearer token of the alert
+	// receiver; empty leaves the receiver off.
+	AlertToken string
+	SMTP       alerting.SMTP
 }
 
 func configFromEnv(get func(string) string) (config, error) {
@@ -117,7 +120,7 @@ func configFromEnv(get func(string) string) (config, error) {
 			Region: or("PLOYD_S3_REGION", "us-east-1")},
 	}
 	c.ObservabilityLevel, c.LokiURL = or("PLOYD_OBSERVABILITY_LEVEL", "off"), get("PLOYD_LOKI_URL")
-	c.PrometheusURL = get("PLOYD_PROMETHEUS_URL")
+	c.PrometheusURL, c.AlertToken = get("PLOYD_PROMETHEUS_URL"), get("PLOYD_ALERT_TOKEN")
 	c.SMTP = alerting.SMTP{Addr: get("PLOYD_SMTP_ADDR"), From: or("PLOYD_SMTP_FROM", "ployd@localhost"),
 		Username: get("PLOYD_SMTP_USERNAME"), Password: get("PLOYD_SMTP_PASSWORD")}
 	c.JobsOff = get("PLOYD_JOBS") == "off"

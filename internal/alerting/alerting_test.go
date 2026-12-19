@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -137,5 +138,30 @@ func TestNon2xxIsAnError(t *testing.T) {
 	n := &Notifier{HTTP: srv.Client()}
 	if err := n.Send(context.Background(), db.NotificationChannel{Kind: KindWebhook, Target: srv.URL}, Message{}); err == nil {
 		t.Fatal("a 500 was accepted")
+	}
+}
+
+func TestReceiverRequiresItsToken(t *testing.T) {
+	call := func(token, header string) int {
+		rc := &Receiver{Token: token, Log: slog.Default()}
+		req := httptest.NewRequest(http.MethodPost, ReceiverPath, strings.NewReader("[]"))
+		if header != "" {
+			req.Header.Set("Authorization", header)
+		}
+		w := httptest.NewRecorder()
+		rc.ServeHTTP(w, req)
+		return w.Code
+	}
+	for name, c := range map[string]struct {
+		token, header string
+		want          int
+	}{
+		"no token configured": {"", "Bearer ", 401}, "no token configured, none sent": {"", "", 401},
+		"no header": {"s3cret", "", 401}, "wrong token": {"s3cret", "Bearer nope", 401},
+		"wrong scheme": {"s3cret", "s3cret", 401}, "right token": {"s3cret", "Bearer s3cret", 200},
+	} {
+		if got := call(c.token, c.header); got != c.want {
+			t.Errorf("%s: %d, want %d", name, got, c.want)
+		}
 	}
 }

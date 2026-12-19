@@ -201,7 +201,7 @@ func TestPrometheusAlertsFireAndResolveRules(t *testing.T) {
 	defer hook.Close()
 	var recv *alerting.Receiver
 	e := newEnvWith(t, func(c *apiserver.Config) {
-		recv = &alerting.Receiver{Store: c.Store, Log: c.Logger, Notify: &alerting.Notifier{HTTP: egress.NewHTTPClient(
+		recv = &alerting.Receiver{Store: c.Store, Token: alertToken, Log: c.Logger, Notify: &alerting.Notifier{HTTP: egress.NewHTTPClient(
 			egress.New(egress.Policy{AllowHosts: []string{"127.0.0.1"}}), egress.ClientOptions{MaxRedirects: -1})}}
 		c.Alerts = recv
 	})
@@ -218,7 +218,10 @@ func TestPrometheusAlertsFireAndResolveRules(t *testing.T) {
 	}
 	post := func(alerts ...map[string]any) int {
 		b, _ := json.Marshal(alerts)
-		resp, err := http.Post(e.srv.URL+alerting.ReceiverPath, "application/json", bytes.NewReader(b))
+		req, _ := http.NewRequest(http.MethodPost, e.srv.URL+alerting.ReceiverPath, bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+alertToken)
+		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -278,3 +281,5 @@ func TestPrometheusAlertsFireAndResolveRules(t *testing.T) {
 func newChannel(teamID, target string) db.NotificationChannel {
 	return db.NotificationChannel{TeamID: teamID, Name: "hook", Kind: "webhook", Target: target}
 }
+
+const alertToken = "alert-token-for-tests"

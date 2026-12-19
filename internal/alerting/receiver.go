@@ -5,6 +5,7 @@ package alerting
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -25,16 +26,14 @@ const ReceiverPath = "/api/v2/alerts"
 // posts every firing alert about each minute, and a resolved one (with an
 // end time in the past) for a while after it ends; the rule's firing_since
 // column turns that into one alert.fired and one alert.resolved.
-//
-// shortcut: no authentication. An alert only acts on a rule ID (an
-// unguessable ULID shown to team members only) and the path is reachable
-// inside the cluster only; add a bearer token (Prometheus
-// alertmanagers[].authorization) if pods of other tenants can reach ployd-api.
 type Receiver struct {
 	Store  *db.Store
 	Notify *Notifier
-	Log    *slog.Logger
-	Now    func() time.Time
+	// Token is the bearer token Prometheus must send; ServeHTTP answers 401
+	// to anything else, and to everything when it is empty.
+	Token string
+	Log   *slog.Logger
+	Now   func() time.Time
 
 	wg sync.WaitGroup
 }
@@ -51,6 +50,10 @@ func (rc *Receiver) Wait() { rc.wg.Wait() }
 
 // ServeHTTP implements http.Handler for POST ReceiverPath.
 func (rc *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if rc.Token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+rc.Token)) != 1 {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	var alerts []postedAlert
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&alerts); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
