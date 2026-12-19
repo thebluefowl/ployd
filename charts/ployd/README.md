@@ -152,6 +152,26 @@ level and the two URLs reach ployd-api and ployd-build as
 `PLOYD_OBSERVABILITY_LEVEL`, `PLOYD_LOKI_URL` and `PLOYD_PROMETHEUS_URL`.
 Pass the same level to `install-prereqs.sh --observability`.
 
+Logs (WP-20 a): for `lite`, `full` and `external` with a `lokiURL`, an OTel
+Collector DaemonSet (`observability.collector`, image pinned) tails the
+containers of the team namespaces (`ployd-t-*`; build logs go through
+ployd-build) and pushes to Loki's OTLP endpoint (`<lokiURL>/otlp`). It reads
+`/var/log/pods` through a hostPath volume as root, so the release namespace
+must allow that. Pods get the labels `ployd_team`, `ployd_project`,
+`ployd_environment` and `ployd_release` in Loki (from the pods' `ployd.dev/*`
+labels); the pod name and stream are structured metadata. The bundled Loki is
+configured so; an external Loki needs
+`limits_config.otlp_config.resource_attributes` with `ignore_defaults: true`
+and an `index_label` action for `ployd.team`, `ployd.project`,
+`ployd.environment` and `ployd.release` (see `hack/prereqs/observability.yaml`).
+`GET /environments/{id}/logs` and `.../logs/stream` read Loki; with `off`
+they read the pods' logs from the Kubernetes API.
+
+Log retention: the bundled Loki keeps what the level says (lite 7 days, full
+14); install with `LOGS_RETENTION_DAYS=<n>` to change that. ployd-api never
+shows logs older than `retention.logsDays` of the PloydConfig (admin area),
+so lower it there to hide history sooner.
+
 ### The install key
 
 The Secret `ployd-install-key` encrypts every environment variable. It is

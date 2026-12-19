@@ -346,11 +346,11 @@ jobs:
       - name: Build and load every image
         timeout-minutes: 25
         run: make kind-load
-      - name: e2e pre-deploy command
-        timeout-minutes: 20
+      - name: e2e pre-deploy command and runtime logs
+        timeout-minutes: 26
         run: |
-          PLOYD_E2E_PREDEPLOY=1 PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
-            go test -tags e2e -count=1 -timeout 18m -v -run TestPreDeployCommand ./test/e2e/...
+          PLOYD_E2E_PREDEPLOY=1 PLOYD_E2E_LOGS=1 PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
+            go test -tags e2e -count=1 -timeout 24m -v -run 'TestPreDeployCommand|TestRuntimeLogsFromTheKubernetesAPI' ./test/e2e/...
       - name: Cluster state on failure
         if: failure()
         run: |

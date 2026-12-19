@@ -605,6 +605,21 @@ observability:
   level: "off"
   lokiURL: ""
   prometheusURL: ""
+  # The OTel Collector DaemonSet that ships the logs of team namespaces
+  # (ployd-t-*) to Loki's OTLP endpoint: rendered for lite and full, and for
+  # external when lokiURL is set. It reads /var/log/pods through a hostPath
+  # volume as root, so the release namespace must allow that.
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.130.0
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+    # Every node runs workloads, so tolerate every taint.
+    tolerations:
+      - operator: Exists
 
 # Which install profile these values came from (values-small.yaml,
 # values-standard.yaml); shown in NOTES and on the PloydConfig. Informational.

@@ -1094,6 +1094,70 @@ paths:
       responses:
         "204": { description: "Deleted" }
         "409": { $ref: "#/components/responses/Conflict" }
+  /environments/{environment}/logs:
+    parameters:
+      - $ref: "#/components/parameters/EnvironmentId"
+    get:
+      tags: [environments]
+      operationId: listEnvironmentLogs
+      summary: Runtime logs of an environment (WP-20 a)
+      description: |
+        Log lines of the environment's pods, newest first unless
+        `direction=forward`. Always scoped server-side to the environment's
+        team, project and environment labels. With observability lite, full
+        or external (a Loki) this reads the history, never older than the
+        install's `retention.logsDays`; with `off` it reads what the pods
+        still hold in the Kubernetes API (last `limit` lines per container,
+        no `nextCursor`). `q` keeps lines containing that text.
+      x-ployd-phase: 2
+      x-ployd-permission: view
+      parameters:
+        - { name: start, in: query, description: "Default: one hour before `end`.", schema: { type: string, format: date-time } }
+        - { name: end, in: query, description: "Default: now.", schema: { type: string, format: date-time } }
+        - name: direction
+          in: query
+          schema: { type: string, enum: [backward, forward], default: backward }
+        - { name: q, in: query, description: Keep lines containing this text., schema: { type: string, maxLength: 200 } }
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 100 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RuntimeLogList" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "501": { description: "Logs are not available (not running in a cluster)" }
+        "502": { description: "Loki did not answer" }
+  /environments/{environment}/logs/stream:
+    parameters:
+      - $ref: "#/components/parameters/EnvironmentId"
+    get:
+      tags: [environments]
+      operationId: streamEnvironmentLogs
+      summary: Runtime logs of an environment, live (WP-20 a)
+      description: |
+        Server-sent events. Each `log` event's data is a RuntimeLogLine and
+        its `id` the line's time in nanoseconds since the epoch;
+        `Last-Event-ID` resumes after it. Backed by Loki's tail when a Loki
+        is configured, else by following the environment's pods through the
+        Kubernetes API. Scoped like listEnvironmentLogs.
+      x-ployd-phase: 2
+      x-ployd-permission: view
+      parameters:
+        - { name: since, in: query, description: "Start here (default: now).", schema: { type: string, format: date-time } }
+        - { name: q, in: query, description: Keep lines containing this text., schema: { type: string, maxLength: 200 } }
+        - $ref: "#/components/parameters/LastEventId"
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { $ref: "#/components/schemas/RuntimeLogLine" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "501": { description: "Logs are not available (not running in a cluster)" }
   /environments/{environment}/wake:
     parameters:
       - $ref: "#/components/parameters/EnvironmentId"
@@ -2381,6 +2445,21 @@ components:
       required: [items]
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/Environment" } }
+        nextCursor: { type: string }
+
+    RuntimeLogLine:
+      type: object
+      required: [at, text]
+      properties:
+        at: { type: string, format: date-time }
+        pod: { type: string }
+        stream: { type: string, enum: [stdout, stderr] }
+        text: { type: string }
+    RuntimeLogList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/RuntimeLogLine" } }
         nextCursor: { type: string }
 
     ReleaseSource:

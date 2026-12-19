@@ -751,6 +751,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/environments/{environment}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                environment: components["parameters"]["EnvironmentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Runtime logs of an environment (WP-20 a)
+         * @description Log lines of the environment's pods, newest first unless
+         *     `direction=forward`. Always scoped server-side to the environment's
+         *     team, project and environment labels. With observability lite, full
+         *     or external (a Loki) this reads the history, never older than the
+         *     install's `retention.logsDays`; with `off` it reads what the pods
+         *     still hold in the Kubernetes API (last `limit` lines per container,
+         *     no `nextCursor`). `q` keeps lines containing that text.
+         */
+        get: operations["listEnvironmentLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/environments/{environment}/logs/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                environment: components["parameters"]["EnvironmentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Runtime logs of an environment, live (WP-20 a)
+         * @description Server-sent events. Each `log` event's data is a RuntimeLogLine and
+         *     its `id` the line's time in nanoseconds since the epoch;
+         *     `Last-Event-ID` resumes after it. Backed by Loki's tail when a Loki
+         *     is configured, else by following the environment's pods through the
+         *     Kubernetes API. Scoped like listEnvironmentLogs.
+         */
+        get: operations["streamEnvironmentLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/environments/{environment}/wake": {
         parameters: {
             query?: never;
@@ -1660,6 +1714,18 @@ export interface components {
         };
         EnvironmentList: {
             items: components["schemas"]["Environment"][];
+            nextCursor?: string;
+        };
+        RuntimeLogLine: {
+            /** Format: date-time */
+            at: string;
+            pod?: string;
+            /** @enum {string} */
+            stream?: "stdout" | "stderr";
+            text: string;
+        };
+        RuntimeLogList: {
+            items: components["schemas"]["RuntimeLogLine"][];
             nextCursor?: string;
         };
         /** @enum {string} */
@@ -3319,6 +3385,91 @@ export interface operations {
                 content?: never;
             };
             409: components["responses"]["Conflict"];
+        };
+    };
+    listEnvironmentLogs: {
+        parameters: {
+            query?: {
+                /** @description Default: one hour before `end`. */
+                start?: string;
+                /** @description Default: now. */
+                end?: string;
+                direction?: "backward" | "forward";
+                /** @description Keep lines containing this text. */
+                q?: string;
+                /** @description Opaque cursor from a previous page's `nextCursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                environment: components["parameters"]["EnvironmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimeLogList"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            /** @description Logs are not available (not running in a cluster) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Loki did not answer */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    streamEnvironmentLogs: {
+        parameters: {
+            query?: {
+                /** @description Start here (default: now). */
+                since?: string;
+                /** @description Keep lines containing this text. */
+                q?: string;
+            };
+            header?: {
+                "Last-Event-ID"?: components["parameters"]["LastEventId"];
+            };
+            path: {
+                environment: components["parameters"]["EnvironmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["RuntimeLogLine"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            /** @description Logs are not available (not running in a cluster) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     wakeEnvironment: {

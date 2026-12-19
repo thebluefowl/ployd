@@ -144,6 +144,11 @@ app.kubernetes.io/component: {{ .component }}
 {{- else if has $o.level (list "lite" "full") -}}http://loki.ployd-observability.svc:3100
 {{- end -}}
 {{- end -}}
+{{/* "true" when the log collector DaemonSet is rendered: there is a Loki to
+     push to and the level is not off. */}}
+{{- define "ployd.observability.collector" -}}
+{{- if and (ne .Values.observability.level "off") (include "ployd.observability.lokiURL" .) -}}true{{- end -}}
+{{- end -}}
 {{- define "ployd.observability.prometheusURL" -}}
 {{- $o := .Values.observability -}}
 {{- if $o.prometheusURL -}}{{ $o.prometheusURL }}
