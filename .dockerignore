@@ -14,6 +14,9 @@
 !Cargo.toml
 !Cargo.lock
 !rust-toolchain.toml
+# WP-33: ployd-operator embeds the CRDs it applies.
+!charts/ployd/embed.go
+!charts/ployd/crds/
 **/node_modules
 **/dist
 # next-app-shape vendors the built @ployd/functions (its dist is the
