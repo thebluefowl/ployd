@@ -104,6 +104,9 @@ func run(addr string) error {
 	if runner != nil {
 		apiCfg.Jobs = runner
 	}
+	if apiCfg.Logs, err = cfg.logs(); err != nil {
+		return err
+	}
 	if cfg.OIDC != nil {
 		if apiCfg.OIDC, err = oidc.New(*cfg.OIDC); err != nil {
 			return err

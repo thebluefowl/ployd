@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/thebluefowl/ployd/internal/crypto/envelope"
 	"github.com/thebluefowl/ployd/internal/domains"
 	"github.com/thebluefowl/ployd/internal/oidc"
+	"github.com/thebluefowl/ployd/internal/runtimelogs"
 )
 
 // s3Config is the object storage the edge control server writes
@@ -70,6 +72,10 @@ type config struct {
 	DomainTarget     domains.TargetConfig
 	DomainNameserver string
 	DomainInterval   time.Duration
+	// Runtime logs (WP-20 a): PLOYD_OBSERVABILITY_LEVEL (off, lite, full,
+	// external) and PLOYD_LOKI_URL (empty: read pod logs from the
+	// Kubernetes API).
+	ObservabilityLevel, LokiURL string
 }
 
 func configFromEnv(get func(string) string) (config, error) {
@@ -102,6 +108,7 @@ func configFromEnv(get func(string) string) (config, error) {
 		S3: s3Config{Endpoint: get("PLOYD_S3_ENDPOINT"), Bucket: or("PLOYD_S3_BUCKET", "ployd"),
 			Region: or("PLOYD_S3_REGION", "us-east-1")},
 	}
+	c.ObservabilityLevel, c.LokiURL = or("PLOYD_OBSERVABILITY_LEVEL", "off"), get("PLOYD_LOKI_URL")
 	c.JobsOff = get("PLOYD_JOBS") == "off"
 	if v := get("PLOYD_JOB_HISTORY_DAYS"); v != "" {
 		d, err := strconv.Atoi(v)
@@ -206,4 +213,16 @@ func (c config) install(log *slog.Logger) (apiserver.InstallConfig, error) {
 		return nil, err
 	}
 	return &apiserver.KubeInstall{Client: cl}, nil
+}
+
+// logs returns where runtime logs are read from: Loki, else the Kubernetes
+// API; nil outside a cluster (the endpoints answer 501).
+func (c config) logs() (runtimelogs.Source, error) {
+	var kube kubernetes.Interface
+	if rc, err := rest.InClusterConfig(); err == nil {
+		if kube, err = kubernetes.NewForConfig(rc); err != nil {
+			return nil, err
+		}
+	}
+	return runtimelogs.New(c.ObservabilityLevel, c.LokiURL, kube, nil), nil
 }
