@@ -28,7 +28,7 @@ flowchart LR
   reg --> apps
 
   api -- "gRPC edge stream<br/>(routes, invalidations)" --> edge
-  user([End user]) -- HTTPS --> gw[Envoy Gateway<br/>cert-manager] --> edge["ployd-edge (Rust)<br/>cache, compression,<br/>wake proxy"]
+  user([End user]) -- HTTPS --> gw[Envoy Gateway<br/>cert-manager] --> edge["ployd-edge (Go)<br/>cache, compression,<br/>wake proxy"]
   edge -- read blobs --> obj
   edge -- proxy / wake --> apps
 ```
@@ -42,10 +42,10 @@ api/v1alpha1/          Go CRD types (stubbed; WP-01 adds codegen and validation)
 contracts/             OpenAPI, edge protocol, JSON schemas, examples
 internal/api/v1        generated Go API types, client and server interface
 internal/edge/v1       generated Go code for the edge control stream
-crates/ployd-proto/    generated Rust code for the edge control stream
 web/api-client/        generated TypeScript API client
 cmd/ployd-api/         control-plane API (placeholder: health checks only)
-crates/ployd-edge/     edge server in Rust (placeholder)
+cmd/ployd-edge/        edge server (internal/edgeproxy)
+crates/ployd-sync/     build output uploader in Rust (hashing, compression)
 internal/fakes/github  in-memory fake GitHub for tests
 internal/              shared Go packages
 packages/functions/    @ployd/functions (MIT, placeholder)

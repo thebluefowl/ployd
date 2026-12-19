@@ -44,7 +44,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: edge
-          image: {{ include "ployd.image" (dict "root" . "name" (ternary "ployd-edge-rs" "ployd-edge" (eq .Values.edge.implementation "rust"))) }}
+          image: {{ include "ployd.image" (dict "root" . "name" "ployd-edge") }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["serve"]
           env:
@@ -203,7 +203,7 @@ spec:
             {{- toYaml .Values.podSecurityContext | nindent 12 }}
           containers:
             - name: gc
-              image: {{ include "ployd.image" (dict "root" . "name" (ternary "ployd-edge-rs" "ployd-edge" (eq .Values.edge.implementation "rust"))) }}
+              image: {{ include "ployd.image" (dict "root" . "name" "ployd-edge") }}
               imagePullPolicy: {{ .Values.image.pullPolicy }}
               args: ["gc", "--grace-hours", {{ .Values.edge.gc.graceHours | quote }}]
               env:

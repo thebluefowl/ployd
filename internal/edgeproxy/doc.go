@@ -10,7 +10,7 @@
 // front door and wake proxy of server-app previews (WP-14): it holds the
 // first requests to a sleeping preview while ployd-api wakes it.
 //
-// The file names follow the Rust crate it replaces (crates/ployd-edge):
+// It replaced the Rust edge; its files keep that crate's module names:
 // manifest, routes, content, lru, serve, access, proxy, upstream, wake,
 // traffic, geo, control, gc, metrics and app.
 package edgeproxy

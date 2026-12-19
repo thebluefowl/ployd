@@ -11,9 +11,9 @@ import (
 	"testing"
 )
 
-// conformanceFile is shared with the Rust edge (tests/conformance.rs): both
-// must answer every case the same way.
-const conformanceFile = "../../crates/ployd-edge/testdata/conformance.json"
+// conformanceFile is the edge's answer for every case: history fallback,
+// cache rules, ETags, encodings, redirects, rewrites and headers.
+const conformanceFile = "testdata/conformance.json"
 
 type conformanceCase struct {
 	Name         string            `json:"name"`
