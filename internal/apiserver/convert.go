@@ -77,6 +77,10 @@ func projectToAPI(p db.Project, prodHostname string) apiv1.Project {
 	if p.Workload != nil {
 		out.Workload = new(apiv1.WorkloadType(*p.Workload))
 	}
+	out.Database, out.DatabaseSeedPreviews = new(apiv1.ProjectDatabaseNone), new(p.DatabaseSeedPreviews)
+	if p.Database != nil {
+		out.Database = new(apiv1.ProjectDatabase(*p.Database))
+	}
 	out.Preview.Mode, out.Preview.Branch = apiv1.PreviewMode(p.PreviewMode), p.PreviewBranch
 	out.Protection.Previews, out.Protection.Production = p.ProtectPreviews, p.ProtectProduction
 	return out
@@ -94,6 +98,15 @@ func envToAPI(e db.Environment) apiv1.Environment {
 		CurrentReleaseId: e.CurrentReleaseID, LastRequestAt: e.LastRequestAt, CountsTowardCap: new(false),
 		CreatedAt: new(e.CreatedAt.UTC())}
 	out.Ref.Branch, out.Ref.PullRequest = e.RefBranch, e.RefPR
+	if e.DBSizeBytes != nil {
+		out.Database = &struct {
+			SizeBytes *int64  `json:"sizeBytes,omitempty"`
+			Warning   *string `json:"warning,omitempty"`
+		}{SizeBytes: e.DBSizeBytes}
+		if *e.DBSizeBytes > DatabaseWarnBytes {
+			out.Database.Warning = new("the database is over 250 MB: restores and cold starts slow down as it grows")
+		}
+	}
 	return out
 }
 

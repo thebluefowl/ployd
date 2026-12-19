@@ -1176,6 +1176,37 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Environment" }
+  /environments/{environment}/database/restore:
+    parameters:
+      - $ref: "#/components/parameters/EnvironmentId"
+    post:
+      tags: [environments]
+      operationId: restoreDatabase
+      summary: Restore the SQLite database to a point in time
+      description: |
+        Replaces the environment's SQLite database with its state at `timestamp`
+        (from the continuous replica). The app restarts and writes after
+        `timestamp` are lost. Answers 202; the environment is back when its
+        state is running. `timestamp` must not be in the future.
+      x-ployd-phase: 2
+      x-ployd-permission: "deploy:{env}"
+      x-ployd-scope: environment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [timestamp]
+              properties:
+                timestamp: { type: string, format: date-time }
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Environment" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /environments/{environment}/share-links:
     parameters:
       - $ref: "#/components/parameters/EnvironmentId"
@@ -2470,6 +2501,17 @@ components:
             production: { type: boolean, description: "Same for production. Off by default." }
         runtimeMemoryMiB: { type: integer, minimum: 128, default: 512 }
         buildMemoryMiB: { type: integer, minimum: 1024, default: 4096 }
+        database:
+          type: string
+          enum: [none, sqlite]
+          description: |
+            `none` (or absent) or `sqlite`: a SQLite database deployed with the app (WP-21). Server apps only. The app finds it at
+            DATABASE_URL (`file:/data/app.db`); it is replicated continuously to object storage and restored when
+            a pod starts. The app runs exactly one pod (no autoscaling) and each deploy replaces it before the
+            new pod starts.
+        databaseSeedPreviews:
+          type: boolean
+          description: New previews start with a copy of the production database instead of an empty one. Off by default.
         productionUrl: { type: string, format: uri }
         definedInRepo:
           type: array
@@ -2506,6 +2548,17 @@ components:
             production: { type: boolean }
         runtimeMemoryMiB: { type: integer, minimum: 128 }
         buildMemoryMiB: { type: integer, minimum: 1024 }
+        database:
+          type: string
+          enum: [none, sqlite]
+          description: |
+            `sqlite`: a SQLite database deployed with the app (WP-21). Server apps only. The app finds it at
+            DATABASE_URL (`file:/data/app.db`); it is replicated continuously to object storage and restored when
+            a pod starts. The app runs exactly one pod (no autoscaling) and each deploy replaces it before the
+            new pod starts.
+        databaseSeedPreviews:
+          type: boolean
+          description: New previews start with a copy of the production database instead of an empty one. Off by default.
     ProjectList:
       type: object
       required: [items]
@@ -2637,6 +2690,15 @@ components:
         currentReleaseId: { type: string }
         countsTowardCap: { type: boolean, readOnly: true, description: "True for a running server-app preview." }
         lastRequestAt: { type: string, format: date-time }
+        database:
+          type: object
+          readOnly: true
+          description: The environment's SQLite database, when the project has one and it has been measured.
+          properties:
+            sizeBytes: { type: integer, format: int64 }
+            warning:
+              type: string
+              description: "Set above 250 MB: restores and cold starts slow down as the file grows."
         createdAt: { type: string, format: date-time }
     EnvironmentList:
       type: object

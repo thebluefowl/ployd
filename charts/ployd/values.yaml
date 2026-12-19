@@ -103,6 +103,15 @@ workloads:
   # ployd.toml sets no deploy.pre_timeout; past it the deploy fails and the
   # previous release keeps serving.
   preDeployTimeout: 10m
+  # WP-21: apps with a SQLite database (project setting database: sqlite).
+  sqlite:
+    # Replicates the database to the object store (storage.*) and restores
+    # it when a pod starts. Pinned by version; bump with care.
+    litestreamImage: litestream/litestream:0.3.13
+    # Ranges a SQLite app's pod may reach besides the internet, when the
+    # object store or the Kubernetes API server (its Lease) is on a private
+    # address: team namespaces block those. Use the narrowest ranges.
+    egressCIDRs: []
   networkPolicies:
     # Default-deny NetworkPolicies in every team namespace. App pods then
     # reach DNS, their team's pods and the internet only.

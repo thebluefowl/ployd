@@ -133,6 +133,9 @@ func run(m *testing.M) int {
 		PreDeploy:   operator.PreDeployConfig{PodLogs: preLogs, Logs: preStore}, // predeploy_envtest_test.go
 		CommandJobs: operator.CommandJobConfig{PodLogs: preLogs},                // commandjob_envtest_test.go
 		Workloads: operator.WorkloadConfig{MinReplicas: 2, MaxReplicas: 4, RolloutTimeout: 2 * time.Minute,
+			NodeServer: workload.NodeServer{SQLite: workload.SQLiteConfig{LitestreamImage: "litestream/litestream:0.3.13",
+				GuardImage: "ployd-operator:test", ClusterRole: "ployd-sqlite", Endpoint: "http://s3.test:8333", Bucket: "ployd",
+				Region: "us-east-1", AccessKey: "ak", SecretKey: "sk"}},
 			Network:  &workload.NetworkRules{IngressNamespaces: []string{"envoy-gateway-system", systemNS}},
 			Inflight: &fakeInflight},
 		DBCheck:    operator.DBCheckConfig{Image: dbCheckImage},    // extdb_envtest_test.go

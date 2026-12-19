@@ -56,6 +56,9 @@ func TestDriversConform(t *testing.T) {
 	t.Run("node-server", func(t *testing.T) {
 		drivertest.Run(t, drivertest.Case{Driver: workload.NodeServer{}, Input: nodeInput()})
 	})
+	t.Run("node-server with SQLite", func(t *testing.T) {
+		drivertest.Run(t, drivertest.Case{Driver: sqliteDriver(), Input: sqliteInput()})
+	})
 }
 
 func TestRegistry(t *testing.T) {
@@ -156,7 +159,6 @@ func TestNodeServerVariants(t *testing.T) {
 	in.Release.Spec.Workload.NodeServer.HealthPath = ""
 	in.Release.Spec.Workload.NodeServer.TerminationGracePeriodSeconds = &grace
 	in.Release.Spec.Workload.NodeServer.RouteTimeoutSeconds = 120
-	in.Features.SQLite = true
 	objs, _ := workload.NodeServer{}.Render(in)
 	dep := find[*appsv1.Deployment](objs)
 	if dep.Spec.Template.Spec.Containers[0].ReadinessProbe.TCPSocket == nil {
@@ -164,9 +166,6 @@ func TestNodeServerVariants(t *testing.T) {
 	}
 	if *dep.Spec.Template.Spec.TerminationGracePeriodSeconds != 90 {
 		t.Fatal("grace from the release")
-	}
-	if find[*autoscalingv2.HorizontalPodAutoscaler](objs) != nil || dep.Spec.Replicas == nil || *dep.Spec.Replicas != 1 {
-		t.Fatal("SQLite: one pod, no HPA")
 	}
 	route := find[*unstructured.Unstructured](objs)
 	to, _, _ := unstructured.NestedString(route.Object["spec"].(map[string]any)["rules"].([]any)[0].(map[string]any), "timeouts", "request")

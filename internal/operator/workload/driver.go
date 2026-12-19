@@ -98,6 +98,10 @@ type Features struct {
 	// SQLite (WP-21): the app keeps a SQLite file, so it runs exactly one pod
 	// and gets no HPA.
 	SQLite bool
+	// PreDeploy is the release's pre-deploy command, for a SQLite app: it
+	// runs as an init container of the new pod on the restored file (empty
+	// for none, and for a rollback).
+	PreDeploy string
 }
 
 // Route attaches the environment's hostnames to the shared Gateway.

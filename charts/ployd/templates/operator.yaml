@@ -69,8 +69,24 @@ rules:
   # per-Environment env Secret), the team namespaces' NetworkPolicies, and
   # pods read to judge a rollout.
   - apiGroups: ["apps"]
-    resources: ["deployments"]
+    resources: ["deployments", "statefulsets"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # WP-21: a SQLite app's pod (StatefulSet) has a ServiceAccount bound to
+  # the ployd-sqlite ClusterRole below (the operator may bind exactly that
+  # role, not hold it); its Lease carries the database size.
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["rolebindings"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    verbs: ["bind"]
+    resourceNames: [{{ printf "%s-sqlite" (include "ployd.fullname" .) | quote }}]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get"]
   - apiGroups: [""]
     resources: ["services", "secrets"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
@@ -103,6 +119,27 @@ rules:
     resources: ["certificates"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   {{- end }}
+---
+# WP-21: what a SQLite app's ServiceAccount may do in its own namespace (a
+# RoleBinding the operator creates): hold its Lease (the guard sidecar) and
+# run a command job's command in its pod (the job's exec client).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "ployd.fullname" . }}-sqlite
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: operator
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "create", "update"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -208,6 +245,14 @@ spec:
             - --alert-rules-namespace=ployd-observability
             - --prometheus-url={{ include "ployd.observability.prometheusURL" . }}
             {{- end }}
+            # WP-21: SQLite apps: Litestream sidecar, and the guard and exec
+            # client (this image).
+            - --litestream-image={{ .Values.workloads.sqlite.litestreamImage }}
+            - --sqlite-guard-image={{ include "ployd.image" (dict "root" . "name" "ployd-operator") }}
+            {{- with .Values.workloads.sqlite.egressCIDRs }}
+            - --sqlite-egress-cidrs={{ join "," . }}
+            {{- end }}
+            - --sqlite-cluster-role={{ include "ployd.fullname" . }}-sqlite
             - --network-policies={{ .Values.workloads.networkPolicies.enabled }}
             - --ingress-namespaces={{ join "," (prepend .Values.workloads.networkPolicies.ingressNamespaces .Release.Namespace) }}
             {{- with .Values.workloads.networkPolicies.blockedCIDRs }}
