@@ -1,6 +1,6 @@
 # Ployd shared contracts
 
-Every package in the [work packages](https://claude.ai/artifact/Btj7Hf65QUQDz7JZnB8mTv) codes against the files in this
+Every package in the work packages codes against the files in this
 directory. They were written together in WP-0C so packages can be built in parallel. **A person approves this
 directory before any wave 3 package starts.** After that, a package may *add* to a contract in its own PR (say so in
 the PR body) but must never change the meaning of an existing field, rename it or remove it.

@@ -1,8 +1,39 @@
 # Ployd
 
-Ployd is an open-source, Kubernetes-native, self-hosted alternative to Vercel for JavaScript apps. Connect a GitHub repository and Ployd detects the framework, builds it without a Dockerfile, and deploys it to your own cluster, with preview deployments, custom domains, scheduled jobs, observability and multi-team access managed from one dashboard. The design is described in the [technical specification](https://claude.ai/artifact/Btj7Hf65QUQDz7JZnB8mTv).
+Ployd is an open-source, Kubernetes-native, self-hosted alternative to Vercel for JavaScript apps. Connect a GitHub repository and Ployd detects the framework, builds it without a Dockerfile, and deploys it to your own cluster, with preview deployments, custom domains, scheduled jobs, observability and multi-team access managed from one dashboard.
 
 Status: early implementation. WP-00 (repo scaffold, CI, fake GitHub, chart skeleton) and WP-0C (shared contracts, see [contracts/](contracts/README.md)) are in place; nothing deploys yet.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  dev([Developer]) -- push --> gh[GitHub<br/>App + OAuth]
+  gh -- webhook --> api
+  api -- deploy status,<br/>PR comments --> gh
+  browser([Browser]) --> dash[web/dashboard<br/>React] -- REST --> api
+
+  api["ployd-api (Go)<br/>REST, auth, OIDC, teams, SSE"]
+  pg[(Postgres<br/>source of truth)]
+  api -- SQL --> pg
+
+  pg -- build queue --> build["ployd-build (Go)<br/>scheduler, build logs"]
+  build -- one pod per build --> agent["ployd-build-agent (Go)<br/>fetch, detect, install, build"]
+  agent -- runs --> sync["ployd-sync (Rust)"]
+  sync -- static assets --> obj[(Object storage<br/>S3 / SeaweedFS)]
+  agent -- images --> reg[(Registry)]
+
+  pg -- outbox + NOTIFY --> op["ployd-operator (Go)<br/>rows to CRs, reconcile"]
+  op -- creates --> apps["Team namespaces<br/>Node/Next.js servers,<br/>HTTP and command jobs"]
+  reg --> apps
+
+  api -- "gRPC edge stream<br/>(routes, invalidations)" --> edge
+  user([End user]) -- HTTPS --> gw[Envoy Gateway<br/>cert-manager] --> edge["ployd-edge (Rust)<br/>cache, compression,<br/>wake proxy"]
+  edge -- read blobs --> obj
+  edge -- proxy / wake --> apps
+```
+
+The Helm chart installs all of it, including Postgres (CNPG), SeaweedFS and the registry. `ployd-preflight` runs as a pre-install hook to check the cluster.
 
 ## Repository layout
 
