@@ -1157,3 +1157,34 @@ jobs:
           name: e2e-phase1-diagnostics
           path: ${{ env.PLOYD_E2E_ARTIFACTS }}
           if-no-files-found: ignore
+
+  release-dry-run:
+    name: Release pipeline (no publish)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - run: echo "SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)" >> "$GITHUB_ENV"
+      # Same Dockerfile and settings as release.yml, one image, one arch, nothing pushed.
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: build/go.Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            CMD=ployd-api
+            VERSION=v0.0.0-ci
+            COMMIT=${{ github.sha }}
+            SOURCE_DATE_EPOCH=${{ env.SOURCE_DATE_EPOCH }}
+          outputs: type=cacheonly
+          provenance: false
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - run: helm package charts/ployd --version 0.0.0-ci --app-version v0.0.0-ci
+      - run: go run ./hack/changelog -to HEAD

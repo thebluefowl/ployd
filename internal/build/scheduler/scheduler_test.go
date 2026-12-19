@@ -26,6 +26,7 @@ import (
 	"github.com/thebluefowl/ployd/internal/build/pods"
 	"github.com/thebluefowl/ployd/internal/build/scheduler"
 	"github.com/thebluefowl/ployd/internal/build/source"
+	"github.com/thebluefowl/ployd/internal/build/turbocache"
 	"github.com/thebluefowl/ployd/internal/crypto/envelope"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/db/dbtest"
@@ -1023,5 +1024,74 @@ func TestHugeLogLineIsCut(t *testing.T) {
 	got, _ := io.ReadAll(rd)
 	if len(got) > 2<<20 || !strings.Contains(string(got), "line cut") {
 		t.Fatalf("log is %d bytes", len(got))
+	}
+}
+
+func TestTurboCacheEnv(t *testing.T) {
+	f := newFx(t)
+	key := []byte("0123456789abcdef0123456789abcdef")
+	f.sched = scheduler.New(f.store, f.runner, f.src, f.src, f.objects, scheduler.Config{
+		Owner: "127.0.0.1:0", Images: map[string]string{"24": "ployd.local/ployd-builder:e2e"},
+		BaseImageDigest: "sha256:base", BuilderVersion: "test", PollInterval: 5 * time.Millisecond,
+		TurboURL: "http://ployd-build.ployd:8081", TurboKey: key,
+	})
+	f.queue("main", nil, 1, viteTree(t, "1"), false)
+	f.queue("fork", ptr(9), 2, viteTree(t, "2"), true)
+	f.tick()
+	specs := f.runner.started()
+	if len(specs) != 1 {
+		t.Fatalf("specs %+v", specs)
+	}
+	e := specs[0].BuildEnv
+	if e["TURBO_API"] != "http://ployd-build.ployd:8081" || e["TURBO_TEAM"] != f.team.ID ||
+		e["TURBO_TOKEN"] != turbocache.Token(key, f.team.ID) {
+		t.Fatalf("turbo env %v", e)
+	}
+}
+
+// WP-24 acceptance: a push touching only package A does not rebuild the
+// project of package B (here the project's root is apps/web), while a
+// change to its workspace dependency or a watched path does.
+func TestMonorepoRebuildsOnlyAffectedProject(t *testing.T) {
+	f := newFx(t)
+	tree := func(files map[string]string) []byte {
+		base := map[string]string{
+			"package.json":                `{"private":true,"workspaces":["apps/*","packages/*"]}`,
+			"package-lock.json":           `{}`,
+			"apps/web/package.json":       `{"name":"web","scripts":{"build":"vite build"},"dependencies":{"ui":"*"},"devDependencies":{"vite":"^7"}}`,
+			"apps/web/src/main.js":        "web",
+			"apps/web/ployd.toml":         "[build]\nwatch = [\"config/*\"]\n",
+			"packages/ui/package.json":    `{"name":"ui"}`,
+			"packages/ui/index.js":        "ui",
+			"packages/other/package.json": `{"name":"other"}`,
+			"packages/other/index.js":     "other",
+			"config/a.json":               "a",
+		}
+		for k, v := range files {
+			base[k] = v
+		}
+		return buildtest.TarGz(t, base)
+	}
+	if _, err := f.store.Pool.Exec(context.Background(), `UPDATE projects SET root_directory = 'apps/web' WHERE id = $1`, f.project.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.queue("main", nil, 1, tree(nil), false)
+	f.tick()
+	for i, c := range []struct {
+		file    string
+		rebuild bool
+	}{
+		{"packages/other/index.js", false}, // package B: not a dependency
+		{"packages/ui/index.js", true},     // workspace dependency
+		{"config/a.json", true},            // watched path
+		{"README.md", false},
+	} {
+		before := len(f.runner.started())
+		f.queue("main", nil, i+2, tree(map[string]string{c.file: "changed " + c.file}), false)
+		f.tick()
+		got := len(f.runner.started()) - before
+		if (got == 1) != c.rebuild || got > 1 {
+			t.Errorf("changing %s: %d pods, rebuild want %v", c.file, got, c.rebuild)
+		}
 	}
 }

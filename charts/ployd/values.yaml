@@ -131,6 +131,13 @@ build:
   replicas: 1
   # Build log endpoint: GET /builds/{id}/logs?follow=1.
   port: 8080
+  # Turborepo remote cache for builds, per team (TURBO_API, TURBO_TOKEN and
+  # TURBO_TEAM are set in build pods). It listens on its own port so build
+  # pods can reach it but not the log endpoint. Artifacts live in the object
+  # store under turbo/<team>/; expire them with a bucket lifecycle rule.
+  turboCache:
+    enabled: true
+    port: 8081
   # Builds running at once, across all replicas.
   maxConcurrent: 4
   timeout: 30m
