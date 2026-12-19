@@ -21,6 +21,6 @@
 // such as "web.ployd-t-acme.svc.cluster.local") skips the range checks, but
 // a cloud metadata address is refused even then.
 //
-// The Rust crate crates/egress implements the same rules and runs the same
-// table of cases (testdata/cases.json).
+// testdata/cases.json is the table of cases; ployd-edge's proxy tests
+// (internal/edgeproxy) run it too.
 package egress

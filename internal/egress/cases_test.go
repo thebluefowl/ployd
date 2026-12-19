@@ -16,8 +16,8 @@ import (
 	"testing"
 )
 
-// tableCase is one entry of testdata/cases.json, the table crates/egress
-// runs too.
+// tableCase is one entry of testdata/cases.json, which the edge's proxy
+// tests (internal/edgeproxy) run too.
 type tableCase struct {
 	Name   string              `json:"name"`
 	Kind   string              `json:"kind"`

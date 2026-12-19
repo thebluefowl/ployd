@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 The Ployd Authors
 
-// Command ployd-edge-bench is the Go twin of crates/ployd-edge/benches/serve.rs:
+// Command ployd-edge-bench is the edge latency benchmark (it replaced the Rust edge's benches/serve.rs):
 // a local latency benchmark for the claim "p99 under 5 ms for cached assets
 // at 5,000 req/s on 1 vCPU". It is not part of the merge gate.
 //

@@ -22,7 +22,7 @@ Generated code (do not edit; `make generate` rewrites it, CI fails if it is stal
 | Source | Go | Rust | TypeScript |
 |---|---|---|---|
 | `openapi.yaml` | `internal/api/v1` (types, client, server interface) | not needed yet | `web/api-client` |
-| `edge.proto` | `internal/edge/v1` | `crates/ployd-proto` (built by `build.rs`) | not needed |
+| `edge.proto` | `internal/edge/v1` | not needed | not needed |
 
 ## Conventions used in every contract
 
