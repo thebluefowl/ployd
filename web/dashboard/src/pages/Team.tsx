@@ -14,6 +14,7 @@ import { api, call, type Member, type PloydEvent, type Role, type Schemas } from
 import { ErrorNote, Loading } from "../components/ui.tsx";
 import { ago } from "../format.ts";
 import { type Permission, useCan } from "../permissions.tsx";
+import { PageHeader } from "../components/PageHeader.tsx";
 
 type PermissionInfo = Schemas["Permission"];
 
@@ -33,13 +34,14 @@ export function Team() {
   const roles = useQuery({ queryKey: ["roles", teamId], queryFn: () => call<{ items: Role[] }>(api.GET("/teams/{team}/roles", { params: { path: { team: teamId } } })), enabled: !!teamId });
   const members = useQuery({ queryKey: ["members", teamId], queryFn: () => call<{ items: Member[] }>(api.GET("/teams/{team}/members", { params: { path: { team: teamId } } })), enabled: !!teamId });
   const perms = useQuery({ queryKey: ["permissions"], queryFn: () => call<{ items: PermissionInfo[] }>(api.GET("/permissions")), staleTime: Infinity });
+  const team = me.memberships.find((m) => m.team.id === teamId)?.team.name ?? "Team";
   if (!teamId) return <div className="pad muted">You are not a member of any team.</div>;
   if (roles.isPending || members.isPending || perms.isPending) return <Loading />;
   const error = roles.error ?? members.error ?? perms.error;
   if (error) return <ErrorNote error={error} />;
   return (
     <div className="stack">
-      <h1>Team</h1>
+      <PageHeader crumbs={[{ label: team }, { label: "Members" }]} title={team} description="Members, their roles, and what each role can do in this team." />
       <Members teamId={teamId} members={members.data!.items} roles={roles.data!.items} canManage={can("members:manage")} canAssign={can("members:manage")} mine={me.platformAdmin ? undefined : mine} />
       <Roles teamId={teamId} roles={roles.data!.items} catalogue={perms.data!.items} canManage={can("roles:manage")} mine={me.platformAdmin ? undefined : mine} />
       {can("roles:manage") && <Reveals teamId={teamId} />}

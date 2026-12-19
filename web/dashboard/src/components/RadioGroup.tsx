@@ -32,18 +32,20 @@ export function RadioGroup<T extends string>({
   return (
     <fieldset className="radio-group" disabled={disabled}>
       <legend>{label}</legend>
-      {options.map((o) => (
-        <div key={o.value} className={`radio-item${o.value === value ? " checked" : ""}`}>
-          <label>
-            <input type="radio" name={name} value={o.value} checked={o.value === value} onChange={() => onChange(o.value)} />
-            <span>
-              <span className="radio-label">{o.label}</span>
-              {o.description && <span className="radio-desc">{o.description}</span>}
-            </span>
-          </label>
-          {o.value === value && o.nested && <div className="radio-nested">{o.nested}</div>}
-        </div>
-      ))}
+      <div className="radio-list">
+        {options.map((o) => (
+          <div key={o.value} className={`radio-item${o.value === value ? " checked" : ""}`}>
+            <label>
+              <input type="radio" name={name} value={o.value} checked={o.value === value} onChange={() => onChange(o.value)} />
+              <span>
+                <span className="radio-label">{o.label}</span>
+                {o.description && <span className="radio-desc">{o.description}</span>}
+              </span>
+            </label>
+            {o.value === value && o.nested && <div className="radio-nested">{o.nested}</div>}
+          </div>
+        ))}
+      </div>
     </fieldset>
   );
 }

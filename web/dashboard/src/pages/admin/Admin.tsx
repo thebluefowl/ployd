@@ -11,6 +11,7 @@ import { useMe } from "../../App.tsx";
 import { Loading } from "../../components/ui.tsx";
 import { AdminSettings } from "./AdminSettings.tsx";
 import { AdminAdmins, AdminTeams, AdminUsers } from "./AdminLists.tsx";
+import { PageHeader } from "../../components/PageHeader.tsx";
 
 export function AdminRoutes() {
   return (
@@ -32,10 +33,12 @@ function AdminLayout() {
     return <div className="note note-warn">The admin area is for platform admins only.</div>;
   }
   return (
-    <div>
-      <div className="page-head">
-        <h1>Admin</h1>
-      </div>
+    <div className="stack">
+      <PageHeader
+        crumbs={[{ label: "Platform" }, { label: "Control plane" }]}
+        title="Control plane"
+        description="Settings for this whole Ployd install. Only platform admins see this area."
+      />
       <nav className="tabs" aria-label="Admin">
         <NavLink to="/admin" end>
           Settings

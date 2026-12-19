@@ -2,9 +2,10 @@
 // Copyright (C) 2026 The Ployd Authors
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useState } from "react";
-import { Link, Navigate, Outlet, Route, Routes, useLocation } from "react-router";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 
-import { api, ApiError, call, type Me } from "./api.ts";
+import { api, ApiError, call, type Me, type Project } from "./api.ts";
+import { Sidebar } from "./components/Sidebar.tsx";
 import { ErrorNote, Loading } from "./components/ui.tsx";
 import { AdminRoutes } from "./pages/admin/Admin.tsx";
 import { BuildLog } from "./pages/BuildLog.tsx";
@@ -51,6 +52,15 @@ export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: () => call<Me>(api.GET("/me")), staleTime: 60_000 });
 }
 
+/** The team's projects; the Projects page and the menu's count share this query. */
+export function useProjects(teamId: string) {
+  return useQuery({
+    queryKey: ["projects", teamId],
+    queryFn: () => call<{ items: Project[] }>(api.GET("/teams/{team}/projects", { params: { path: { team: teamId }, query: { limit: 200 } } })),
+    enabled: !!teamId,
+  });
+}
+
 interface TeamCtx {
   me: Me;
   teamId: string;
@@ -72,13 +82,14 @@ function Shell() {
   const qc = useQueryClient();
   const [logoutError, setLogoutError] = useState<unknown>();
   const [picked, setPicked] = useState(() => localStorage.getItem(TEAM_KEY) ?? "");
+  const teamId = me.data?.memberships.some((m) => m.team.id === picked) ? picked : (me.data?.memberships[0]?.team.id ?? "");
+  const projects = useProjects(teamId);
   if (me.isPending) return <Loading />;
   if (me.error instanceof ApiError && me.error.status === 401) {
     return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
   }
   if (me.error || !me.data) return <div className="note note-bad pad">Cannot reach the Ployd API: {String(me.error)}</div>;
   const data = me.data;
-  const teamId = data.memberships.some((m) => m.team.id === picked) ? picked : (data.memberships[0]?.team.id ?? "");
   const setTeamId = (id: string) => {
     localStorage.setItem(TEAM_KEY, id);
     setPicked(id);
@@ -97,37 +108,16 @@ function Shell() {
   return (
     <TeamContext.Provider value={{ me: data, teamId, setTeamId }}>
       <PermissionsProvider permissions={permissionsFor(data, teamId)}>
-        <header className="topbar">
-          <Link to="/" className="brand">
-            Ployd
-          </Link>
-          {data.memberships.length > 0 && (
-            <select aria-label="Team" value={teamId} onChange={(e) => setTeamId(e.target.value)}>
-              {data.memberships.map((m) => (
-                <option key={m.team.id} value={m.team.id}>
-                  {m.team.name}
-                </option>
-              ))}
-            </select>
-          )}
-          <Link to="/team">Team</Link>
-          <Link to="/tokens">Tokens</Link>
-          <Link to="/databases">Databases</Link>
-          <span className="spacer" />
-          {data.platformAdmin && (
-            <Link to="/admin" className="btn btn-ghost">
-              Admin
-            </Link>
-          )}
-          <span className="muted">{data.user.githubLogin ?? data.user.name}</span>
-          <button className="btn btn-ghost" onClick={logout}>
-            Sign out
-          </button>
-        </header>
-        <ErrorNote error={logoutError} />
-        <main className="page">
-          <Outlet />
-        </main>
+        <div className="app">
+          <a href="#main" className="skip">
+            Skip to content
+          </a>
+          <Sidebar me={data} teamId={teamId} onPickTeam={setTeamId} onSignOut={logout} projectCount={projects.data?.items.length} />
+          <main className="page" id="main">
+            <ErrorNote error={logoutError} />
+            <Outlet />
+          </main>
+        </div>
       </PermissionsProvider>
     </TeamContext.Provider>
   );
