@@ -57,6 +57,9 @@ func main() {
 		dbImage     = flag.String("dbcheck-image", os.Getenv("PLOYD_DBCHECK_IMAGE"), "image of the external database reachability test (ployd-operator's own)")
 		keyDir      = flag.String("install-key-dir", envOr("PLOYD_INSTALL_KEY_DIR", "/var/run/ployd/install-key"), "install key directory (decrypts runtime env)")
 	)
+	var alerts operator.AlertRulesConfig
+	flag.StringVar(&alerts.Namespace, "alert-rules-namespace", "", "namespace of the ConfigMap ployd-alert-rules (the Prometheus rule file); empty: alert rules are not projected")
+	flag.StringVar(&alerts.PrometheusURL, "prometheus-url", "", "Prometheus to reload after the rule file changes (bundled one only)")
 	flag.DurationVar(&wl.RolloutTimeout, "rollout-timeout", 5*time.Minute, "how long new pods may take to become ready before the deploy fails")
 	pre := operator.PreDeployConfig{}
 	flag.DurationVar(&pre.DefaultTimeout, "pre-deploy-timeout", operator.DefaultPreDeployTimeout,
@@ -90,7 +93,7 @@ func main() {
 	}
 	dbc := operator.DBCheckConfig{Image: *dbImage, DenyCIDRs: split(*blocked)}
 	if err := run(logger, *metricsAddr, *probeAddr, *leaderElect, *keyDir,
-		operator.Config{Gateway: gw, KeepReleases: *keep, Workloads: wl, PreDeploy: pre, DBCheck: dbc}); err != nil {
+		operator.Config{Gateway: gw, KeepReleases: *keep, Workloads: wl, PreDeploy: pre, DBCheck: dbc, AlertRules: alerts}); err != nil {
 		logger.Error(err, "ployd-operator stopped")
 		os.Exit(1)
 	}

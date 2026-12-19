@@ -30,7 +30,8 @@ Generated code (do not edit; `make generate` rewrites it, CI fails if it is stal
 `prj_01jf3v8k2m4n6p8r0s2t4v6x8z`. Prefixes: `usr` user, `team` team, `prj` project, `env` environment, `bld` build,
 `rel` release, `var` env var, `dom` domain, `job` job, `run` job run, `tok` API token, `hook` deploy hook, `evt` event,
 `shr` share link, `rol` role, `dbc` external database connection, `wf` workflow, `wfr` workflow run, `alr` alert
-rule (the last five added by WP-02), `dbl` link of an external database to a project (added by WP-23). Clients must not parse them. Slugs (team, project) are separate, human-readable and unique where
+rule (the last five added by WP-02), `dbl` link of an external database to a project (added by WP-23), `nch` notification
+channel (added by WP-20 b). Clients must not parse them. Slugs (team, project) are separate, human-readable and unique where
 noted.
 
 **Kubernetes names.** A CR is named after the ID with `_` replaced by `-` (`rel-01jf...`), except `Project` CRs, which
@@ -95,7 +96,7 @@ each such use is recorded in the audit log.
 | `secrets:{env}` | `createEnvVar`, `importEnvVars`, `updateEnvVar`, `deleteEnvVar` |
 | `jobs:run` / `jobs:edit` | `runJob` / `createJob`, `updateJob`, `deleteJob` |
 | `project:create` | `createProject`, listing GitHub installations and repositories |
-| `project:admin` | `updateProject`, `deleteProject`, `createDomain`, `deleteDomain`, `verifyDomain` |
+| `project:admin` | `updateProject`, `deleteProject`, `createDomain`, `deleteDomain`, `verifyDomain`, `createAlertRule`, `updateAlertRule`, `deleteAlertRule`, `createNotificationChannel`, `deleteNotificationChannel` |
 | `members:manage` | `updateTeam`, `setMember` (changing an existing member's role or projects also needs `roles:manage`), `removeMember` |
 | `roles:manage` | `createRole`, `updateRole`, `deleteRole` |
 | `break-glass` | `revealEnvVar`: platform admins, and members holding `secrets:<the var's scope>` on its project; a reason is required, the read is audited and emits `secret.revealed` |
@@ -112,5 +113,5 @@ or gets `x-ployd-scope` wrong; if the `PermissionName` or `RoleTemplate` enums o
 - How `ployd-edge` checks a signed-in preview visitor is not specified in the design. `edge.proto` proposes signed
   access cookies verified offline with keys pushed down the stream (`AccessKey`); it is marked `PROPOSED` and only
   WP-14 depends on it.
-- Phase 3 to 5 endpoints (command jobs beyond the basics, logs and metrics queries, alerts, workflows, external
+- Phase 3 to 5 endpoints (command jobs beyond the basics, workflows, external
   databases, SQLite, usage and audit) are not in `openapi.yaml` yet; their packages add them.

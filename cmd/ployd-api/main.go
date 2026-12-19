@@ -21,10 +21,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/thebluefowl/ployd/internal/alerting"
 	"github.com/thebluefowl/ployd/internal/apiserver"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/domains"
 	edgev1 "github.com/thebluefowl/ployd/internal/edge/v1"
+	"github.com/thebluefowl/ployd/internal/egress"
 	"github.com/thebluefowl/ployd/internal/jobs"
 	"github.com/thebluefowl/ployd/internal/oidc"
 	"github.com/thebluefowl/ployd/internal/previews"
@@ -107,6 +109,15 @@ func run(addr string) error {
 	if apiCfg.Logs, err = cfg.logs(); err != nil {
 		return err
 	}
+	if apiCfg.Metrics, err = cfg.metrics(); err != nil {
+		return err
+	}
+	// Alert notifications go through the outbound guard: webhook and Slack
+	// URLs are what users typed (WP-20 b).
+	apiCfg.EmailChannels = cfg.SMTP.Addr != ""
+	apiCfg.Alerts = &alerting.Receiver{Store: store, Log: log.With("component", "alerts"), Notify: &alerting.Notifier{
+		HTTP: egress.NewHTTPClient(egress.New(egress.Policy{}), egress.ClientOptions{MaxRedirects: -1, Timeout: 15 * time.Second}),
+		SMTP: cfg.SMTP}}
 	if cfg.OIDC != nil {
 		if apiCfg.OIDC, err = oidc.New(*cfg.OIDC); err != nil {
 			return err

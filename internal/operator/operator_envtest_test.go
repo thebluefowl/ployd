@@ -135,7 +135,8 @@ func run(m *testing.M) int {
 		Workloads: operator.WorkloadConfig{MinReplicas: 2, MaxReplicas: 4, RolloutTimeout: 2 * time.Minute,
 			Network:  &workload.NetworkRules{IngressNamespaces: []string{"envoy-gateway-system", systemNS}},
 			Inflight: &fakeInflight},
-		DBCheck: operator.DBCheckConfig{Image: dbCheckImage}, // extdb_envtest_test.go
+		DBCheck:    operator.DBCheckConfig{Image: dbCheckImage},    // extdb_envtest_test.go
+		AlertRules: operator.AlertRulesConfig{Namespace: systemNS}, // alertrules_envtest_test.go
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "setup:", err)

@@ -18,9 +18,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/thebluefowl/ployd/api/v1alpha1"
+	"github.com/thebluefowl/ployd/internal/alerting"
 	"github.com/thebluefowl/ployd/internal/apiserver"
 	"github.com/thebluefowl/ployd/internal/crypto/envelope"
 	"github.com/thebluefowl/ployd/internal/domains"
+	"github.com/thebluefowl/ployd/internal/metricsq"
 	"github.com/thebluefowl/ployd/internal/oidc"
 	"github.com/thebluefowl/ployd/internal/runtimelogs"
 )
@@ -76,6 +78,12 @@ type config struct {
 	// external) and PLOYD_LOKI_URL (empty: read pod logs from the
 	// Kubernetes API).
 	ObservabilityLevel, LokiURL string
+	// Metrics and alerts (WP-20 b): PLOYD_PROMETHEUS_URL (empty: current pod
+	// usage from metrics-server) and the mail server of email channels,
+	// PLOYD_SMTP_ADDR (host:port; empty turns email channels off),
+	// PLOYD_SMTP_FROM, PLOYD_SMTP_USERNAME, PLOYD_SMTP_PASSWORD.
+	PrometheusURL string
+	SMTP          alerting.SMTP
 }
 
 func configFromEnv(get func(string) string) (config, error) {
@@ -109,6 +117,9 @@ func configFromEnv(get func(string) string) (config, error) {
 			Region: or("PLOYD_S3_REGION", "us-east-1")},
 	}
 	c.ObservabilityLevel, c.LokiURL = or("PLOYD_OBSERVABILITY_LEVEL", "off"), get("PLOYD_LOKI_URL")
+	c.PrometheusURL = get("PLOYD_PROMETHEUS_URL")
+	c.SMTP = alerting.SMTP{Addr: get("PLOYD_SMTP_ADDR"), From: or("PLOYD_SMTP_FROM", "ployd@localhost"),
+		Username: get("PLOYD_SMTP_USERNAME"), Password: get("PLOYD_SMTP_PASSWORD")}
 	c.JobsOff = get("PLOYD_JOBS") == "off"
 	if v := get("PLOYD_JOB_HISTORY_DAYS"); v != "" {
 		d, err := strconv.Atoi(v)
@@ -225,4 +236,16 @@ func (c config) logs() (runtimelogs.Source, error) {
 		}
 	}
 	return runtimelogs.New(c.ObservabilityLevel, c.LokiURL, kube, nil), nil
+}
+
+// metrics returns where metrics are read from: Prometheus, else metrics-server
+// through the Kubernetes API; nil outside a cluster (the endpoints answer 501).
+func (c config) metrics() (metricsq.Source, error) {
+	var kube kubernetes.Interface
+	if rc, err := rest.InClusterConfig(); err == nil {
+		if kube, err = kubernetes.NewForConfig(rc); err != nil {
+			return nil, err
+		}
+	}
+	return metricsq.New(c.ObservabilityLevel, c.PrometheusURL, kube, nil), nil
 }

@@ -346,6 +346,20 @@ func TestRepositories(t *testing.T) {
 	same(t, "alert rule", must(s.Alerts.GetRule(ctx, ar.ID)), ar)
 	ae := must(s.Alerts.Fire(ctx, ar.ID, map[string]any{"value": 0.1}))
 	check(t, s.Alerts.Resolve(ctx, ae.ID, time.Now()))
+	// WP-20 b: a rule fires and resolves once per change; channel targets are sealed.
+	if _, changed, err := s.Alerts.SetFiring(ctx, ar.ID, true, time.Now()); err != nil || !changed {
+		t.Fatalf("fire: %v %v", changed, err)
+	}
+	if _, changed, err := s.Alerts.SetFiring(ctx, ar.ID, true, time.Now()); err != nil || changed {
+		t.Fatalf("fire again: %v %v", changed, err)
+	}
+	if r, changed, err := s.Alerts.SetFiring(ctx, ar.ID, false, time.Now()); err != nil || !changed || r.FiringSince != nil {
+		t.Fatalf("resolve: %v %v", changed, err)
+	}
+	ch := must(s.Alerts.CreateChannel(ctx, db.NotificationChannel{TeamID: team.ID, Name: "ops", Kind: "webhook", Target: "https://hooks.example/x"}))
+	if got := must(s.Alerts.GetChannel(ctx, ch.ID)); got.Target != "https://hooks.example/x" {
+		t.Fatalf("channel target %q", got.Target)
+	}
 
 	// Cascade.
 	check(t, s.Projects.Delete(ctx, p.ID))

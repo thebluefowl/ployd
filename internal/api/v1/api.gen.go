@@ -25,6 +25,141 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AlertRuleOp.
+const (
+	AlertRuleOpGt AlertRuleOp = "gt"
+	AlertRuleOpLt AlertRuleOp = "lt"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleOp enum.
+func (e AlertRuleOp) Valid() bool {
+	switch e {
+	case AlertRuleOpGt:
+		return true
+	case AlertRuleOpLt:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleSeverity.
+const (
+	AlertRuleSeverityCritical AlertRuleSeverity = "critical"
+	AlertRuleSeverityInfo     AlertRuleSeverity = "info"
+	AlertRuleSeverityWarning  AlertRuleSeverity = "warning"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleSeverity enum.
+func (e AlertRuleSeverity) Valid() bool {
+	switch e {
+	case AlertRuleSeverityCritical:
+		return true
+	case AlertRuleSeverityInfo:
+		return true
+	case AlertRuleSeverityWarning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleState.
+const (
+	AlertRuleStateFiring AlertRuleState = "firing"
+	AlertRuleStateOk     AlertRuleState = "ok"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleState enum.
+func (e AlertRuleState) Valid() bool {
+	switch e {
+	case AlertRuleStateFiring:
+		return true
+	case AlertRuleStateOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleCreateOp.
+const (
+	AlertRuleCreateOpGt AlertRuleCreateOp = "gt"
+	AlertRuleCreateOpLt AlertRuleCreateOp = "lt"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleCreateOp enum.
+func (e AlertRuleCreateOp) Valid() bool {
+	switch e {
+	case AlertRuleCreateOpGt:
+		return true
+	case AlertRuleCreateOpLt:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleCreateSeverity.
+const (
+	AlertRuleCreateSeverityCritical AlertRuleCreateSeverity = "critical"
+	AlertRuleCreateSeverityInfo     AlertRuleCreateSeverity = "info"
+	AlertRuleCreateSeverityWarning  AlertRuleCreateSeverity = "warning"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleCreateSeverity enum.
+func (e AlertRuleCreateSeverity) Valid() bool {
+	switch e {
+	case AlertRuleCreateSeverityCritical:
+		return true
+	case AlertRuleCreateSeverityInfo:
+		return true
+	case AlertRuleCreateSeverityWarning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleUpdateOp.
+const (
+	AlertRuleUpdateOpGt AlertRuleUpdateOp = "gt"
+	AlertRuleUpdateOpLt AlertRuleUpdateOp = "lt"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleUpdateOp enum.
+func (e AlertRuleUpdateOp) Valid() bool {
+	switch e {
+	case AlertRuleUpdateOpGt:
+		return true
+	case AlertRuleUpdateOpLt:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleUpdateSeverity.
+const (
+	AlertRuleUpdateSeverityCritical AlertRuleUpdateSeverity = "critical"
+	AlertRuleUpdateSeverityInfo     AlertRuleUpdateSeverity = "info"
+	AlertRuleUpdateSeverityWarning  AlertRuleUpdateSeverity = "warning"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleUpdateSeverity enum.
+func (e AlertRuleUpdateSeverity) Valid() bool {
+	switch e {
+	case AlertRuleUpdateSeverityCritical:
+		return true
+	case AlertRuleUpdateSeverityInfo:
+		return true
+	case AlertRuleUpdateSeverityWarning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BuildStatus.
 const (
 	BuildStatusAwaitingApproval BuildStatus = "awaiting_approval"
@@ -217,6 +352,24 @@ func (e EnvironmentKind) Valid() bool {
 	case EnvironmentKindPreview:
 		return true
 	case EnvironmentKindProduction:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EnvironmentMetricsSource.
+const (
+	MetricsServer EnvironmentMetricsSource = "metrics-server"
+	Prometheus    EnvironmentMetricsSource = "prometheus"
+)
+
+// Valid indicates whether the value is a known member of the EnvironmentMetricsSource enum.
+func (e EnvironmentMetricsSource) Valid() bool {
+	switch e {
+	case MetricsServer:
+		return true
+	case Prometheus:
 		return true
 	default:
 		return false
@@ -520,6 +673,60 @@ func (e LogLineStream) Valid() bool {
 	}
 }
 
+// Defines values for MetricSeries.
+const (
+	Cpu        MetricSeries = "cpu"
+	ErrorRate  MetricSeries = "error_rate"
+	Errors     MetricSeries = "errors"
+	LatencyP50 MetricSeries = "latency_p50"
+	LatencyP95 MetricSeries = "latency_p95"
+	Memory     MetricSeries = "memory"
+	Requests   MetricSeries = "requests"
+)
+
+// Valid indicates whether the value is a known member of the MetricSeries enum.
+func (e MetricSeries) Valid() bool {
+	switch e {
+	case Cpu:
+		return true
+	case ErrorRate:
+		return true
+	case Errors:
+		return true
+	case LatencyP50:
+		return true
+	case LatencyP95:
+		return true
+	case Memory:
+		return true
+	case Requests:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NotificationChannelKind.
+const (
+	Email   NotificationChannelKind = "email"
+	Slack   NotificationChannelKind = "slack"
+	Webhook NotificationChannelKind = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the NotificationChannelKind enum.
+func (e NotificationChannelKind) Valid() bool {
+	switch e {
+	case Email:
+		return true
+	case Slack:
+		return true
+	case Webhook:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PermissionEnvironment.
 const (
 	PermissionEnvironmentNone       PermissionEnvironment = "none"
@@ -738,6 +945,84 @@ type AdminUserList struct {
 	Items      []AdminUser `json:"items"`
 	NextCursor *string     `json:"nextCursor,omitempty"`
 }
+
+// AlertRule defines model for AlertRule.
+type AlertRule struct {
+	ChannelIds    []string   `json:"channelIds"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	Enabled       bool       `json:"enabled"`
+	EnvironmentId string     `json:"environmentId"`
+	FiringSince   *time.Time `json:"firingSince,omitempty"`
+	ForSeconds    int        `json:"forSeconds"`
+	Id            string     `json:"id"`
+	Name          string     `json:"name"`
+
+	// Op Fires while the series is above (gt) or below (lt) the threshold.
+	Op AlertRuleOp `json:"op"`
+
+	// Series requests (requests/s), errors (5xx responses/s), error_rate (share
+	// of responses that are 5xx, 0..1), latency_p50 and latency_p95
+	// (seconds), cpu (cores), memory (working set, bytes).
+	Series    MetricSeries      `json:"series"`
+	Severity  AlertRuleSeverity `json:"severity"`
+	State     AlertRuleState    `json:"state"`
+	Threshold float64           `json:"threshold"`
+	UpdatedAt time.Time         `json:"updatedAt"`
+}
+
+// AlertRuleOp Fires while the series is above (gt) or below (lt) the threshold.
+type AlertRuleOp string
+
+// AlertRuleSeverity defines model for AlertRule.Severity.
+type AlertRuleSeverity string
+
+// AlertRuleState defines model for AlertRule.State.
+type AlertRuleState string
+
+// AlertRuleCreate defines model for AlertRuleCreate.
+type AlertRuleCreate struct {
+	// ChannelIds Channels of the environment's team.
+	ChannelIds *[]string          `json:"channelIds,omitempty"`
+	Enabled    *bool              `json:"enabled,omitempty"`
+	ForSeconds *int               `json:"forSeconds,omitempty"`
+	Name       string             `json:"name"`
+	Op         *AlertRuleCreateOp `json:"op,omitempty"`
+
+	// Series requests (requests/s), errors (5xx responses/s), error_rate (share
+	// of responses that are 5xx, 0..1), latency_p50 and latency_p95
+	// (seconds), cpu (cores), memory (working set, bytes).
+	Series    MetricSeries             `json:"series"`
+	Severity  *AlertRuleCreateSeverity `json:"severity,omitempty"`
+	Threshold float64                  `json:"threshold"`
+}
+
+// AlertRuleCreateOp defines model for AlertRuleCreate.Op.
+type AlertRuleCreateOp string
+
+// AlertRuleCreateSeverity defines model for AlertRuleCreate.Severity.
+type AlertRuleCreateSeverity string
+
+// AlertRuleUpdate defines model for AlertRuleUpdate.
+type AlertRuleUpdate struct {
+	ChannelIds *[]string          `json:"channelIds,omitempty"`
+	Enabled    *bool              `json:"enabled,omitempty"`
+	ForSeconds *int               `json:"forSeconds,omitempty"`
+	Name       *string            `json:"name,omitempty"`
+	Op         *AlertRuleUpdateOp `json:"op,omitempty"`
+
+	// Series requests (requests/s), errors (5xx responses/s), error_rate (share
+	// of responses that are 5xx, 0..1), latency_p50 and latency_p95
+	// (seconds), cpu (cores), memory (working set, bytes).
+	Series    *MetricSeries            `json:"series,omitempty"`
+	Severity  *AlertRuleUpdateSeverity `json:"severity,omitempty"`
+	Threshold *float64                 `json:"threshold,omitempty"`
+}
+
+// AlertRuleUpdateOp defines model for AlertRuleUpdate.Op.
+type AlertRuleUpdateOp string
+
+// AlertRuleUpdateSeverity defines model for AlertRuleUpdate.Severity.
+type AlertRuleUpdateSeverity string
 
 // ApiToken defines model for ApiToken.
 type ApiToken struct {
@@ -1047,6 +1332,26 @@ type EnvironmentList struct {
 	NextCursor *string       `json:"nextCursor,omitempty"`
 }
 
+// EnvironmentMetrics defines model for EnvironmentMetrics.
+type EnvironmentMetrics struct {
+	// Current True: one point with the usage now, no history.
+	Current bool `json:"current"`
+	Points  []struct {
+		At    time.Time `json:"at"`
+		Value float64   `json:"value"`
+	} `json:"points"`
+
+	// Series requests (requests/s), errors (5xx responses/s), error_rate (share
+	// of responses that are 5xx, 0..1), latency_p50 and latency_p95
+	// (seconds), cpu (cores), memory (working set, bytes).
+	Series MetricSeries             `json:"series"`
+	Source EnvironmentMetricsSource `json:"source"`
+	Unit   string                   `json:"unit"`
+}
+
+// EnvironmentMetricsSource defines model for EnvironmentMetrics.Source.
+type EnvironmentMetricsSource string
+
 // EnvironmentState production: building (first build only), running, failed.
 // previews: building, running, sleeping, waking, queued, deleted.
 type EnvironmentState string
@@ -1355,6 +1660,37 @@ type MemberList struct {
 	NextCursor *string  `json:"nextCursor,omitempty"`
 }
 
+// MetricSeries requests (requests/s), errors (5xx responses/s), error_rate (share
+// of responses that are 5xx, 0..1), latency_p50 and latency_p95
+// (seconds), cpu (cores), memory (working set, bytes).
+type MetricSeries string
+
+// NotificationChannel defines model for NotificationChannel.
+type NotificationChannel struct {
+	CreatedAt time.Time               `json:"createdAt"`
+	Id        string                  `json:"id"`
+	Kind      NotificationChannelKind `json:"kind"`
+	Name      string                  `json:"name"`
+
+	// Target The addresses of an email channel; for Slack and webhook only the URL's host.
+	Target string `json:"target"`
+	TeamId string `json:"teamId"`
+}
+
+// NotificationChannelCreate defines model for NotificationChannelCreate.
+type NotificationChannelCreate struct {
+	Kind NotificationChannelKind `json:"kind"`
+
+	// Name Lowercase letters, digits and -, at most 52 characters.
+	Name string `json:"name"`
+
+	// Target Comma-separated addresses (email, at most 10) or an http(s) URL (Slack incoming webhook, webhook). A webhook receives a JSON POST: status (firing, resolved), alertRuleId, name, severity, message, teamId, projectId, environmentId, value, at.
+	Target string `json:"target"`
+}
+
+// NotificationChannelKind defines model for NotificationChannelKind.
+type NotificationChannelKind string
+
 // Permission defines model for Permission.
 type Permission struct {
 	Description string `json:"description"`
@@ -1650,6 +1986,9 @@ type User struct {
 // WorkloadType The Release workload discriminator. Later types (worker, stateful, manifests, helm, image) are added without changing these.
 type WorkloadType string
 
+// AlertRuleId defines model for AlertRuleId.
+type AlertRuleId = string
+
 // BuildId defines model for BuildId.
 type BuildId = string
 
@@ -1763,6 +2102,20 @@ type StreamEnvironmentLogsParams struct {
 	// Q Keep lines containing this text.
 	Q           *string      `form:"q,omitempty" json:"q,omitempty"`
 	LastEventID *LastEventId `json:"Last-Event-ID,omitempty"`
+}
+
+// GetEnvironmentMetricsParams defines parameters for GetEnvironmentMetrics.
+type GetEnvironmentMetricsParams struct {
+	Series MetricSeries `form:"series" json:"series"`
+
+	// Start Default: one hour before `end`.
+	Start *time.Time `form:"start,omitempty" json:"start,omitempty"`
+
+	// End Default: now.
+	End *time.Time `form:"end,omitempty" json:"end,omitempty"`
+
+	// Step Seconds between points. Default: the range divided into about 60 points, at least 15.
+	Step *int `form:"step,omitempty" json:"step,omitempty"`
 }
 
 // ListReleasesParams defines parameters for ListReleases.
@@ -1939,6 +2292,9 @@ type ListUsersParams struct {
 	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// UpdateAlertRuleJSONRequestBody defines body for UpdateAlertRule for application/json ContentType.
+type UpdateAlertRuleJSONRequestBody = AlertRuleUpdate
+
 // UpdateDbConnectionJSONRequestBody defines body for UpdateDbConnection for application/json ContentType.
 type UpdateDbConnectionJSONRequestBody = DbConnectionUpdate
 
@@ -1947,6 +2303,9 @@ type UpdateEnvVarJSONRequestBody = EnvVarUpdate
 
 // RevealEnvVarJSONRequestBody defines body for RevealEnvVar for application/json ContentType.
 type RevealEnvVarJSONRequestBody RevealEnvVarJSONBody
+
+// CreateAlertRuleJSONRequestBody defines body for CreateAlertRule for application/json ContentType.
+type CreateAlertRuleJSONRequestBody = AlertRuleCreate
 
 // RollbackJSONRequestBody defines body for Rollback for application/json ContentType.
 type RollbackJSONRequestBody RollbackJSONBody
@@ -2001,6 +2360,9 @@ type CreateDbConnectionJSONRequestBody = DbConnectionCreate
 
 // SetMemberJSONRequestBody defines body for SetMember for application/json ContentType.
 type SetMemberJSONRequestBody SetMemberJSONBody
+
+// CreateNotificationChannelJSONRequestBody defines body for CreateNotificationChannel for application/json ContentType.
+type CreateNotificationChannelJSONRequestBody = NotificationChannelCreate
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectCreate
@@ -2152,6 +2514,20 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 
 // The interface specification for the client above.
 type ClientInterface interface {
+
+	// DeleteAlertRule performs a DELETE /alert-rules/{alertRule} (the `DeleteAlertRule` operationId) request.
+	DeleteAlertRule(ctx context.Context, alertRule AlertRuleId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAlertRule performs a GET /alert-rules/{alertRule} (the `GetAlertRule` operationId) request.
+	GetAlertRule(ctx context.Context, alertRule AlertRuleId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateAlertRuleWithBody performs a PATCH /alert-rules/{alertRule} (the `UpdateAlertRule` operationId) request,
+	// with any type of body and a specified content type.
+	UpdateAlertRuleWithBody(ctx context.Context, alertRule AlertRuleId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateAlertRule performs a PATCH /alert-rules/{alertRule} (the `UpdateAlertRule` operationId) request.
+	// Takes a body of the `application/json` content type.
+	UpdateAlertRule(ctx context.Context, alertRule AlertRuleId, body UpdateAlertRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GithubCallback Finish GitHub OAuth sign-in
 	//
@@ -2317,6 +2693,31 @@ type ClientInterface interface {
 	// GetEnvironment performs a GET /environments/{environment} (the `GetEnvironment` operationId) request.
 	GetEnvironment(ctx context.Context, environment EnvironmentId, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListAlertRules performs a GET /environments/{environment}/alert-rules (the `ListAlertRules` operationId) request.
+	//
+	// The environment's alert rules.
+	ListAlertRules(ctx context.Context, environment EnvironmentId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateAlertRuleWithBody performs a POST /environments/{environment}/alert-rules (the `CreateAlertRule` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Watches one named series of the environment. ployd-operator turns the
+	// rules into a Prometheus rule file, so rules fire only with
+	// observability lite, full or external (with `external`, load the
+	// ConfigMap `ployd-alert-rules` into your Prometheus). A firing rule
+	// emits `alert.fired` (and `alert.resolved`) and notifies its channels.
+	CreateAlertRuleWithBody(ctx context.Context, environment EnvironmentId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateAlertRule performs a POST /environments/{environment}/alert-rules (the `CreateAlertRule` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Watches one named series of the environment. ployd-operator turns the
+	// rules into a Prometheus rule file, so rules fire only with
+	// observability lite, full or external (with `external`, load the
+	// ConfigMap `ployd-alert-rules` into your Prometheus). A firing rule
+	// emits `alert.fired` (and `alert.resolved`) and notifies its channels.
+	CreateAlertRule(ctx context.Context, environment EnvironmentId, body CreateAlertRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListEnvironmentLogs Runtime logs of an environment (WP-20 a)
 	//
 	// Log lines of the environment's pods, newest first unless
@@ -2340,6 +2741,22 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /environments/{environment}/logs/stream (the `StreamEnvironmentLogs` operationId).
 	StreamEnvironmentLogs(ctx context.Context, environment EnvironmentId, params *StreamEnvironmentLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetEnvironmentMetrics One metric series of an environment (WP-20 b)
+	//
+	// One of a fixed set of named series over a time range. The query is
+	// built server-side from the environment's team, project and
+	// environment; there is no way to send PromQL. `requests`, `errors`,
+	// `error_rate`, `latency_p50` and `latency_p95` come from ployd-edge
+	// (what the edge serves: static sites, previews, protected apps);
+	// `cpu` and `memory` from the environment's pods. With observability
+	// lite, full or external (a Prometheus) the answer is a time series
+	// (`source` prometheus). With `off` only `cpu` and `memory` are
+	// offered: one point with the current usage from metrics-server
+	// (`source` metrics-server, `current` true); the other series answer 501.
+	//
+	// Corresponds with GET /environments/{environment}/metrics (the `GetEnvironmentMetrics` operationId).
+	GetEnvironmentMetrics(ctx context.Context, environment EnvironmentId, params *GetEnvironmentMetricsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListReleases Deployments of an environment, newest first
 	//
@@ -2493,6 +2910,11 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /me (the `GetMe` operationId).
 	GetMe(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteNotificationChannel performs a DELETE /notification-channels/{channel} (the `DeleteNotificationChannel` operationId) request.
+	//
+	// Rules stop sending to it.
+	DeleteNotificationChannel(ctx context.Context, channel string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListPermissions The permission catalogue
 	//
@@ -2792,6 +3214,27 @@ type ClientInterface interface {
 	// Corresponds with PUT /teams/{team}/members/{user} (the `SetMember` operationId).
 	SetMember(ctx context.Context, team TeamId, user string, body SetMemberJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListNotificationChannels performs a GET /teams/{team}/notification-channels (the `ListNotificationChannels` operationId) request.
+	//
+	// The team's notification channels. Webhook and Slack URLs are never returned in full.
+	ListNotificationChannels(ctx context.Context, team TeamId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateNotificationChannelWithBody performs a POST /teams/{team}/notification-channels (the `CreateNotificationChannel` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Email needs a mail server on the install (`PLOYD_SMTP_ADDR`). Slack
+	// and webhook URLs are stored encrypted and called through Ployd's
+	// outbound guard (private and metadata addresses are refused).
+	CreateNotificationChannelWithBody(ctx context.Context, team TeamId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateNotificationChannel performs a POST /teams/{team}/notification-channels (the `CreateNotificationChannel` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Email needs a mail server on the install (`PLOYD_SMTP_ADDR`). Slack
+	// and webhook URLs are stored encrypted and called through Ployd's
+	// outbound guard (private and metadata addresses are refused).
+	CreateNotificationChannel(ctx context.Context, team TeamId, body CreateNotificationChannelJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListProjects performs a GET /teams/{team}/projects (the `ListProjects` operationId) request.
 	ListProjects(ctx context.Context, team TeamId, params *ListProjectsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -2921,6 +3364,60 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /users (the `ListUsers` operationId).
 	ListUsers(ctx context.Context, params *ListUsersParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+// DeleteAlertRule performs a DELETE /alert-rules/{alertRule} (the `DeleteAlertRule` operationId) request.
+func (c *Client) DeleteAlertRule(ctx context.Context, alertRule AlertRuleId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteAlertRuleRequest(c.Server, alertRule)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetAlertRule performs a GET /alert-rules/{alertRule} (the `GetAlertRule` operationId) request.
+func (c *Client) GetAlertRule(ctx context.Context, alertRule AlertRuleId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAlertRuleRequest(c.Server, alertRule)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateAlertRuleWithBody performs a PATCH /alert-rules/{alertRule} (the `UpdateAlertRule` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) UpdateAlertRuleWithBody(ctx context.Context, alertRule AlertRuleId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAlertRuleRequestWithBody(c.Server, alertRule, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateAlertRule performs a PATCH /alert-rules/{alertRule} (the `UpdateAlertRule` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) UpdateAlertRule(ctx context.Context, alertRule AlertRuleId, body UpdateAlertRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAlertRuleRequest(c.Server, alertRule, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 // GithubCallback Finish GitHub OAuth sign-in
@@ -3357,6 +3854,61 @@ func (c *Client) GetEnvironment(ctx context.Context, environment EnvironmentId, 
 	return c.Client.Do(req)
 }
 
+// ListAlertRules performs a GET /environments/{environment}/alert-rules (the `ListAlertRules` operationId) request.
+//
+// The environment's alert rules.
+func (c *Client) ListAlertRules(ctx context.Context, environment EnvironmentId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAlertRulesRequest(c.Server, environment)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateAlertRuleWithBody performs a POST /environments/{environment}/alert-rules (the `CreateAlertRule` operationId) request,
+// with any type of body and a specified content type.
+//
+// Watches one named series of the environment. ployd-operator turns the
+// rules into a Prometheus rule file, so rules fire only with
+// observability lite, full or external (with `external`, load the
+// ConfigMap `ployd-alert-rules` into your Prometheus). A firing rule
+// emits `alert.fired` (and `alert.resolved`) and notifies its channels.
+func (c *Client) CreateAlertRuleWithBody(ctx context.Context, environment EnvironmentId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAlertRuleRequestWithBody(c.Server, environment, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateAlertRule performs a POST /environments/{environment}/alert-rules (the `CreateAlertRule` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Watches one named series of the environment. ployd-operator turns the
+// rules into a Prometheus rule file, so rules fire only with
+// observability lite, full or external (with `external`, load the
+// ConfigMap `ployd-alert-rules` into your Prometheus). A firing rule
+// emits `alert.fired` (and `alert.resolved`) and notifies its channels.
+func (c *Client) CreateAlertRule(ctx context.Context, environment EnvironmentId, body CreateAlertRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAlertRuleRequest(c.Server, environment, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListEnvironmentLogs Runtime logs of an environment (WP-20 a)
 //
 // Log lines of the environment's pods, newest first unless
@@ -3391,6 +3943,32 @@ func (c *Client) ListEnvironmentLogs(ctx context.Context, environment Environmen
 // Corresponds with GET /environments/{environment}/logs/stream (the `StreamEnvironmentLogs` operationId).
 func (c *Client) StreamEnvironmentLogs(ctx context.Context, environment EnvironmentId, params *StreamEnvironmentLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewStreamEnvironmentLogsRequest(c.Server, environment, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetEnvironmentMetrics One metric series of an environment (WP-20 b)
+//
+// One of a fixed set of named series over a time range. The query is
+// built server-side from the environment's team, project and
+// environment; there is no way to send PromQL. `requests`, `errors`,
+// `error_rate`, `latency_p50` and `latency_p95` come from ployd-edge
+// (what the edge serves: static sites, previews, protected apps);
+// `cpu` and `memory` from the environment's pods. With observability
+// lite, full or external (a Prometheus) the answer is a time series
+// (`source` prometheus). With `off` only `cpu` and `memory` are
+// offered: one point with the current usage from metrics-server
+// (`source` metrics-server, `current` true); the other series answer 501.
+//
+// Corresponds with GET /environments/{environment}/metrics (the `GetEnvironmentMetrics` operationId).
+func (c *Client) GetEnvironmentMetrics(ctx context.Context, environment EnvironmentId, params *GetEnvironmentMetricsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetEnvironmentMetricsRequest(c.Server, environment, params)
 	if err != nil {
 		return nil, err
 	}
@@ -3774,6 +4352,21 @@ func (c *Client) RunJob(ctx context.Context, job JobId, reqEditors ...RequestEdi
 // Corresponds with GET /me (the `GetMe` operationId).
 func (c *Client) GetMe(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetMeRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteNotificationChannel performs a DELETE /notification-channels/{channel} (the `DeleteNotificationChannel` operationId) request.
+//
+// Rules stop sending to it.
+func (c *Client) DeleteNotificationChannel(ctx context.Context, channel string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteNotificationChannelRequest(c.Server, channel)
 	if err != nil {
 		return nil, err
 	}
@@ -4512,6 +5105,57 @@ func (c *Client) SetMember(ctx context.Context, team TeamId, user string, body S
 	return c.Client.Do(req)
 }
 
+// ListNotificationChannels performs a GET /teams/{team}/notification-channels (the `ListNotificationChannels` operationId) request.
+//
+// The team's notification channels. Webhook and Slack URLs are never returned in full.
+func (c *Client) ListNotificationChannels(ctx context.Context, team TeamId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListNotificationChannelsRequest(c.Server, team)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateNotificationChannelWithBody performs a POST /teams/{team}/notification-channels (the `CreateNotificationChannel` operationId) request,
+// with any type of body and a specified content type.
+//
+// Email needs a mail server on the install (`PLOYD_SMTP_ADDR`). Slack
+// and webhook URLs are stored encrypted and called through Ployd's
+// outbound guard (private and metadata addresses are refused).
+func (c *Client) CreateNotificationChannelWithBody(ctx context.Context, team TeamId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateNotificationChannelRequestWithBody(c.Server, team, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateNotificationChannel performs a POST /teams/{team}/notification-channels (the `CreateNotificationChannel` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Email needs a mail server on the install (`PLOYD_SMTP_ADDR`). Slack
+// and webhook URLs are stored encrypted and called through Ployd's
+// outbound guard (private and metadata addresses are refused).
+func (c *Client) CreateNotificationChannel(ctx context.Context, team TeamId, body CreateNotificationChannelJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateNotificationChannelRequest(c.Server, team, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListProjects performs a GET /teams/{team}/projects (the `ListProjects` operationId) request.
 func (c *Client) ListProjects(ctx context.Context, team TeamId, params *ListProjectsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListProjectsRequest(c.Server, team, params)
@@ -4810,6 +5454,121 @@ func (c *Client) ListUsers(ctx context.Context, params *ListUsersParams, reqEdit
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// NewDeleteAlertRuleRequest constructs an http.Request for the DeleteAlertRule method
+func NewDeleteAlertRuleRequest(server string, alertRule AlertRuleId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "alertRule", alertRule, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/alert-rules/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetAlertRuleRequest constructs an http.Request for the GetAlertRule method
+func NewGetAlertRuleRequest(server string, alertRule AlertRuleId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "alertRule", alertRule, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/alert-rules/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateAlertRuleRequest calls the generic UpdateAlertRule builder with application/json body
+func NewUpdateAlertRuleRequest(server string, alertRule AlertRuleId, body UpdateAlertRuleJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateAlertRuleRequestWithBody(server, alertRule, "application/json", bodyReader)
+}
+
+// NewUpdateAlertRuleRequestWithBody constructs an http.Request for the UpdateAlertRule method, with any body, and a specified content type
+func NewUpdateAlertRuleRequestWithBody(server string, alertRule AlertRuleId, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "alertRule", alertRule, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/alert-rules/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
 }
 
 // NewGithubCallbackRequest constructs an http.Request for the GithubCallback method
@@ -5772,6 +6531,87 @@ func NewGetEnvironmentRequest(server string, environment EnvironmentId) (*http.R
 	return req, nil
 }
 
+// NewListAlertRulesRequest constructs an http.Request for the ListAlertRules method
+func NewListAlertRulesRequest(server string, environment EnvironmentId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "environment", environment, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/environments/" + pathParam0 + "/alert-rules"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateAlertRuleRequest calls the generic CreateAlertRule builder with application/json body
+func NewCreateAlertRuleRequest(server string, environment EnvironmentId, body CreateAlertRuleJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateAlertRuleRequestWithBody(server, environment, "application/json", bodyReader)
+}
+
+// NewCreateAlertRuleRequestWithBody constructs an http.Request for the CreateAlertRule method, with any body, and a specified content type
+func NewCreateAlertRuleRequestWithBody(server string, environment EnvironmentId, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "environment", environment, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/environments/" + pathParam0 + "/alert-rules"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListEnvironmentLogsRequest constructs an http.Request for the ListEnvironmentLogs method
 func NewListEnvironmentLogsRequest(server string, environment EnvironmentId, params *ListEnvironmentLogsParams) (*http.Request, error) {
 	var err error
@@ -5976,6 +6816,99 @@ func NewStreamEnvironmentLogsRequest(server string, environment EnvironmentId, p
 			req.Header.Set("Last-Event-ID", headerParam0)
 		}
 
+	}
+
+	return req, nil
+}
+
+// NewGetEnvironmentMetricsRequest constructs an http.Request for the GetEnvironmentMetrics method
+func NewGetEnvironmentMetricsRequest(server string, environment EnvironmentId, params *GetEnvironmentMetricsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "environment", environment, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/environments/" + pathParam0 + "/metrics"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "series", params.Series, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if params.Start != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "start", *params.Start, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.End != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "end", *params.End, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Step != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "step", *params.Step, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
 	}
 
 	return req, nil
@@ -6903,6 +7836,40 @@ func NewGetMeRequest(server string) (*http.Request, error) {
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDeleteNotificationChannelRequest constructs an http.Request for the DeleteNotificationChannel method
+func NewDeleteNotificationChannelRequest(server string, channel string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "channel", channel, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/notification-channels/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -8311,6 +9278,87 @@ func NewSetMemberRequestWithBody(server string, team TeamId, user string, conten
 	return req, nil
 }
 
+// NewListNotificationChannelsRequest constructs an http.Request for the ListNotificationChannels method
+func NewListNotificationChannelsRequest(server string, team TeamId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "team", team, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/teams/" + pathParam0 + "/notification-channels"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateNotificationChannelRequest calls the generic CreateNotificationChannel builder with application/json body
+func NewCreateNotificationChannelRequest(server string, team TeamId, body CreateNotificationChannelJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateNotificationChannelRequestWithBody(server, team, "application/json", bodyReader)
+}
+
+// NewCreateNotificationChannelRequestWithBody constructs an http.Request for the CreateNotificationChannel method, with any body, and a specified content type
+func NewCreateNotificationChannelRequestWithBody(server string, team TeamId, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "team", team, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/teams/" + pathParam0 + "/notification-channels"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListProjectsRequest constructs an http.Request for the ListProjects method
 func NewListProjectsRequest(server string, team TeamId, params *ListProjectsParams) (*http.Request, error) {
 	var err error
@@ -8906,6 +9954,26 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 
+	// DeleteAlertRuleWithResponse performs a DELETE /alert-rules/{alertRule} (the `DeleteAlertRule` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteAlertRuleWithResponse(ctx context.Context, alertRule AlertRuleId, reqEditors ...RequestEditorFn) (*DeleteAlertRuleResponse, error)
+
+	// GetAlertRuleWithResponse performs a GET /alert-rules/{alertRule} (the `GetAlertRule` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetAlertRuleWithResponse(ctx context.Context, alertRule AlertRuleId, reqEditors ...RequestEditorFn) (*GetAlertRuleResponse, error)
+
+	// UpdateAlertRuleWithBodyWithResponse performs a PATCH /alert-rules/{alertRule} (the `UpdateAlertRule` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UpdateAlertRuleWithBodyWithResponse(ctx context.Context, alertRule AlertRuleId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAlertRuleResponse, error)
+
+	// UpdateAlertRuleWithResponse performs a PATCH /alert-rules/{alertRule} (the `UpdateAlertRule` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	UpdateAlertRuleWithResponse(ctx context.Context, alertRule AlertRuleId, body UpdateAlertRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAlertRuleResponse, error)
+
 	// GithubCallbackWithResponse Finish GitHub OAuth sign-in
 	//
 	// Exchanges the code, applies the sign-in rules (allowed GitHub
@@ -9116,6 +10184,35 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetEnvironmentWithResponse(ctx context.Context, environment EnvironmentId, reqEditors ...RequestEditorFn) (*GetEnvironmentResponse, error)
 
+	// ListAlertRulesWithResponse performs a GET /environments/{environment}/alert-rules (the `ListAlertRules` operationId) request.
+	//
+	// The environment's alert rules.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListAlertRulesWithResponse(ctx context.Context, environment EnvironmentId, reqEditors ...RequestEditorFn) (*ListAlertRulesResponse, error)
+
+	// CreateAlertRuleWithBodyWithResponse performs a POST /environments/{environment}/alert-rules (the `CreateAlertRule` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Watches one named series of the environment. ployd-operator turns the
+	// rules into a Prometheus rule file, so rules fire only with
+	// observability lite, full or external (with `external`, load the
+	// ConfigMap `ployd-alert-rules` into your Prometheus). A firing rule
+	// emits `alert.fired` (and `alert.resolved`) and notifies its channels.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateAlertRuleWithBodyWithResponse(ctx context.Context, environment EnvironmentId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAlertRuleResponse, error)
+
+	// CreateAlertRuleWithResponse performs a POST /environments/{environment}/alert-rules (the `CreateAlertRule` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Watches one named series of the environment. ployd-operator turns the
+	// rules into a Prometheus rule file, so rules fire only with
+	// observability lite, full or external (with `external`, load the
+	// ConfigMap `ployd-alert-rules` into your Prometheus). A firing rule
+	// emits `alert.fired` (and `alert.resolved`) and notifies its channels.
+	CreateAlertRuleWithResponse(ctx context.Context, environment EnvironmentId, body CreateAlertRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAlertRuleResponse, error)
+
 	// ListEnvironmentLogsWithResponse Runtime logs of an environment (WP-20 a)
 	//
 	// Log lines of the environment's pods, newest first unless
@@ -9143,6 +10240,24 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /environments/{environment}/logs/stream (the `StreamEnvironmentLogs` operationId).
 	StreamEnvironmentLogsWithResponse(ctx context.Context, environment EnvironmentId, params *StreamEnvironmentLogsParams, reqEditors ...RequestEditorFn) (*StreamEnvironmentLogsResponse, error)
+
+	// GetEnvironmentMetricsWithResponse One metric series of an environment (WP-20 b)
+	//
+	// One of a fixed set of named series over a time range. The query is
+	// built server-side from the environment's team, project and
+	// environment; there is no way to send PromQL. `requests`, `errors`,
+	// `error_rate`, `latency_p50` and `latency_p95` come from ployd-edge
+	// (what the edge serves: static sites, previews, protected apps);
+	// `cpu` and `memory` from the environment's pods. With observability
+	// lite, full or external (a Prometheus) the answer is a time series
+	// (`source` prometheus). With `off` only `cpu` and `memory` are
+	// offered: one point with the current usage from metrics-server
+	// (`source` metrics-server, `current` true); the other series answer 501.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /environments/{environment}/metrics (the `GetEnvironmentMetrics` operationId).
+	GetEnvironmentMetricsWithResponse(ctx context.Context, environment EnvironmentId, params *GetEnvironmentMetricsParams, reqEditors ...RequestEditorFn) (*GetEnvironmentMetricsResponse, error)
 
 	// ListReleasesWithResponse Deployments of an environment, newest first
 	//
@@ -9326,6 +10441,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /me (the `GetMe` operationId).
 	GetMeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetMeResponse, error)
+
+	// DeleteNotificationChannelWithResponse performs a DELETE /notification-channels/{channel} (the `DeleteNotificationChannel` operationId) request.
+	//
+	// Rules stop sending to it.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteNotificationChannelWithResponse(ctx context.Context, channel string, reqEditors ...RequestEditorFn) (*DeleteNotificationChannelResponse, error)
 
 	// ListPermissionsWithResponse The permission catalogue
 	//
@@ -9675,6 +10797,31 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PUT /teams/{team}/members/{user} (the `SetMember` operationId).
 	SetMemberWithResponse(ctx context.Context, team TeamId, user string, body SetMemberJSONRequestBody, reqEditors ...RequestEditorFn) (*SetMemberResponse, error)
 
+	// ListNotificationChannelsWithResponse performs a GET /teams/{team}/notification-channels (the `ListNotificationChannels` operationId) request.
+	//
+	// The team's notification channels. Webhook and Slack URLs are never returned in full.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListNotificationChannelsWithResponse(ctx context.Context, team TeamId, reqEditors ...RequestEditorFn) (*ListNotificationChannelsResponse, error)
+
+	// CreateNotificationChannelWithBodyWithResponse performs a POST /teams/{team}/notification-channels (the `CreateNotificationChannel` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Email needs a mail server on the install (`PLOYD_SMTP_ADDR`). Slack
+	// and webhook URLs are stored encrypted and called through Ployd's
+	// outbound guard (private and metadata addresses are refused).
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateNotificationChannelWithBodyWithResponse(ctx context.Context, team TeamId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateNotificationChannelResponse, error)
+
+	// CreateNotificationChannelWithResponse performs a POST /teams/{team}/notification-channels (the `CreateNotificationChannel` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Email needs a mail server on the install (`PLOYD_SMTP_ADDR`). Slack
+	// and webhook URLs are stored encrypted and called through Ployd's
+	// outbound guard (private and metadata addresses are refused).
+	CreateNotificationChannelWithResponse(ctx context.Context, team TeamId, body CreateNotificationChannelJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateNotificationChannelResponse, error)
+
 	// ListProjectsWithResponse performs a GET /teams/{team}/projects (the `ListProjects` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -9820,6 +10967,164 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /users (the `ListUsers` operationId).
 	ListUsersWithResponse(ctx context.Context, params *ListUsersParams, reqEditors ...RequestEditorFn) (*ListUsersResponse, error)
+}
+
+type DeleteAlertRuleResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteAlertRuleResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DeleteAlertRuleResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteAlertRuleResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteAlertRuleResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteAlertRuleResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteAlertRuleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetAlertRuleResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AlertRule
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetAlertRuleResponse) GetJSON200() *AlertRule {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetAlertRuleResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r GetAlertRuleResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAlertRuleResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAlertRuleResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetAlertRuleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateAlertRuleResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AlertRule
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateAlertRuleResponse) GetJSON200() *AlertRule {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UpdateAlertRuleResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UpdateAlertRuleResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UpdateAlertRuleResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateAlertRuleResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateAlertRuleResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateAlertRuleResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateAlertRuleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
 }
 
 type GithubCallbackResponse struct {
@@ -10936,6 +12241,106 @@ func (r GetEnvironmentResponse) ContentType() string {
 	return ""
 }
 
+type ListAlertRulesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Items []AlertRule `json:"items"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListAlertRulesResponse) GetJSON200() *struct {
+	Items []AlertRule `json:"items"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ListAlertRulesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAlertRulesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAlertRulesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListAlertRulesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateAlertRuleResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *AlertRule
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateAlertRuleResponse) GetJSON201() *AlertRule {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateAlertRuleResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateAlertRuleResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateAlertRuleResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateAlertRuleResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateAlertRuleResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateAlertRuleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListEnvironmentLogsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -11019,6 +12424,61 @@ func (r StreamEnvironmentLogsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r StreamEnvironmentLogsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetEnvironmentMetricsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *EnvironmentMetrics
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetEnvironmentMetricsResponse) GetJSON200() *EnvironmentMetrics {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetEnvironmentMetricsResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetEnvironmentMetricsResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r GetEnvironmentMetricsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetEnvironmentMetricsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetEnvironmentMetricsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetEnvironmentMetricsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -11820,6 +13280,54 @@ func (r GetMeResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetMeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteNotificationChannelResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteNotificationChannelResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DeleteNotificationChannelResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteNotificationChannelResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteNotificationChannelResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteNotificationChannelResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteNotificationChannelResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -13317,6 +14825,113 @@ func (r SetMemberResponse) ContentType() string {
 	return ""
 }
 
+type ListNotificationChannelsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Items []NotificationChannel `json:"items"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListNotificationChannelsResponse) GetJSON200() *struct {
+	Items []NotificationChannel `json:"items"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ListNotificationChannelsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListNotificationChannelsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListNotificationChannelsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListNotificationChannelsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateNotificationChannelResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *NotificationChannel
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateNotificationChannelResponse) GetJSON201() *NotificationChannel {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateNotificationChannelResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateNotificationChannelResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateNotificationChannelResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateNotificationChannelResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateNotificationChannelResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateNotificationChannelResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateNotificationChannelResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListProjectsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -13958,6 +15573,50 @@ func (r ListUsersResponse) ContentType() string {
 	return ""
 }
 
+// DeleteAlertRuleWithResponse performs a DELETE /alert-rules/{alertRule} (the `DeleteAlertRule` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteAlertRuleWithResponse(ctx context.Context, alertRule AlertRuleId, reqEditors ...RequestEditorFn) (*DeleteAlertRuleResponse, error) {
+	rsp, err := c.DeleteAlertRule(ctx, alertRule, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteAlertRuleResponse(rsp)
+}
+
+// GetAlertRuleWithResponse performs a GET /alert-rules/{alertRule} (the `GetAlertRule` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetAlertRuleWithResponse(ctx context.Context, alertRule AlertRuleId, reqEditors ...RequestEditorFn) (*GetAlertRuleResponse, error) {
+	rsp, err := c.GetAlertRule(ctx, alertRule, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAlertRuleResponse(rsp)
+}
+
+// UpdateAlertRuleWithBodyWithResponse performs a PATCH /alert-rules/{alertRule} (the `UpdateAlertRule` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateAlertRuleWithBodyWithResponse(ctx context.Context, alertRule AlertRuleId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAlertRuleResponse, error) {
+	rsp, err := c.UpdateAlertRuleWithBody(ctx, alertRule, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAlertRuleResponse(rsp)
+}
+
+// UpdateAlertRuleWithResponse performs a PATCH /alert-rules/{alertRule} (the `UpdateAlertRule` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateAlertRuleWithResponse(ctx context.Context, alertRule AlertRuleId, body UpdateAlertRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAlertRuleResponse, error) {
+	rsp, err := c.UpdateAlertRule(ctx, alertRule, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAlertRuleResponse(rsp)
+}
+
 // GithubCallbackWithResponse Finish GitHub OAuth sign-in
 //
 // Exchanges the code, applies the sign-in rules (allowed GitHub
@@ -14330,6 +15989,53 @@ func (c *ClientWithResponses) GetEnvironmentWithResponse(ctx context.Context, en
 	return ParseGetEnvironmentResponse(rsp)
 }
 
+// ListAlertRulesWithResponse performs a GET /environments/{environment}/alert-rules (the `ListAlertRules` operationId) request.
+//
+// The environment's alert rules.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListAlertRulesWithResponse(ctx context.Context, environment EnvironmentId, reqEditors ...RequestEditorFn) (*ListAlertRulesResponse, error) {
+	rsp, err := c.ListAlertRules(ctx, environment, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAlertRulesResponse(rsp)
+}
+
+// CreateAlertRuleWithBodyWithResponse performs a POST /environments/{environment}/alert-rules (the `CreateAlertRule` operationId) request,
+// with any type of body and a specified content type.
+//
+// Watches one named series of the environment. ployd-operator turns the
+// rules into a Prometheus rule file, so rules fire only with
+// observability lite, full or external (with `external`, load the
+// ConfigMap `ployd-alert-rules` into your Prometheus). A firing rule
+// emits `alert.fired` (and `alert.resolved`) and notifies its channels.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateAlertRuleWithBodyWithResponse(ctx context.Context, environment EnvironmentId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAlertRuleResponse, error) {
+	rsp, err := c.CreateAlertRuleWithBody(ctx, environment, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAlertRuleResponse(rsp)
+}
+
+// CreateAlertRuleWithResponse performs a POST /environments/{environment}/alert-rules (the `CreateAlertRule` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Watches one named series of the environment. ployd-operator turns the
+// rules into a Prometheus rule file, so rules fire only with
+// observability lite, full or external (with `external`, load the
+// ConfigMap `ployd-alert-rules` into your Prometheus). A firing rule
+// emits `alert.fired` (and `alert.resolved`) and notifies its channels.
+func (c *ClientWithResponses) CreateAlertRuleWithResponse(ctx context.Context, environment EnvironmentId, body CreateAlertRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAlertRuleResponse, error) {
+	rsp, err := c.CreateAlertRule(ctx, environment, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAlertRuleResponse(rsp)
+}
+
 // ListEnvironmentLogsWithResponse Runtime logs of an environment (WP-20 a)
 //
 // Log lines of the environment's pods, newest first unless
@@ -14368,6 +16074,30 @@ func (c *ClientWithResponses) StreamEnvironmentLogsWithResponse(ctx context.Cont
 		return nil, err
 	}
 	return ParseStreamEnvironmentLogsResponse(rsp)
+}
+
+// GetEnvironmentMetricsWithResponse One metric series of an environment (WP-20 b)
+//
+// One of a fixed set of named series over a time range. The query is
+// built server-side from the environment's team, project and
+// environment; there is no way to send PromQL. `requests`, `errors`,
+// `error_rate`, `latency_p50` and `latency_p95` come from ployd-edge
+// (what the edge serves: static sites, previews, protected apps);
+// `cpu` and `memory` from the environment's pods. With observability
+// lite, full or external (a Prometheus) the answer is a time series
+// (`source` prometheus). With `off` only `cpu` and `memory` are
+// offered: one point with the current usage from metrics-server
+// (`source` metrics-server, `current` true); the other series answer 501.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /environments/{environment}/metrics (the `GetEnvironmentMetrics` operationId).
+func (c *ClientWithResponses) GetEnvironmentMetricsWithResponse(ctx context.Context, environment EnvironmentId, params *GetEnvironmentMetricsParams, reqEditors ...RequestEditorFn) (*GetEnvironmentMetricsResponse, error) {
+	rsp, err := c.GetEnvironmentMetrics(ctx, environment, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetEnvironmentMetricsResponse(rsp)
 }
 
 // ListReleasesWithResponse Deployments of an environment, newest first
@@ -14689,6 +16419,19 @@ func (c *ClientWithResponses) GetMeWithResponse(ctx context.Context, reqEditors 
 		return nil, err
 	}
 	return ParseGetMeResponse(rsp)
+}
+
+// DeleteNotificationChannelWithResponse performs a DELETE /notification-channels/{channel} (the `DeleteNotificationChannel` operationId) request.
+//
+// Rules stop sending to it.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteNotificationChannelWithResponse(ctx context.Context, channel string, reqEditors ...RequestEditorFn) (*DeleteNotificationChannelResponse, error) {
+	rsp, err := c.DeleteNotificationChannel(ctx, channel, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteNotificationChannelResponse(rsp)
 }
 
 // ListPermissionsWithResponse The permission catalogue
@@ -15297,6 +17040,49 @@ func (c *ClientWithResponses) SetMemberWithResponse(ctx context.Context, team Te
 	return ParseSetMemberResponse(rsp)
 }
 
+// ListNotificationChannelsWithResponse performs a GET /teams/{team}/notification-channels (the `ListNotificationChannels` operationId) request.
+//
+// The team's notification channels. Webhook and Slack URLs are never returned in full.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListNotificationChannelsWithResponse(ctx context.Context, team TeamId, reqEditors ...RequestEditorFn) (*ListNotificationChannelsResponse, error) {
+	rsp, err := c.ListNotificationChannels(ctx, team, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListNotificationChannelsResponse(rsp)
+}
+
+// CreateNotificationChannelWithBodyWithResponse performs a POST /teams/{team}/notification-channels (the `CreateNotificationChannel` operationId) request,
+// with any type of body and a specified content type.
+//
+// Email needs a mail server on the install (`PLOYD_SMTP_ADDR`). Slack
+// and webhook URLs are stored encrypted and called through Ployd's
+// outbound guard (private and metadata addresses are refused).
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateNotificationChannelWithBodyWithResponse(ctx context.Context, team TeamId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateNotificationChannelResponse, error) {
+	rsp, err := c.CreateNotificationChannelWithBody(ctx, team, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateNotificationChannelResponse(rsp)
+}
+
+// CreateNotificationChannelWithResponse performs a POST /teams/{team}/notification-channels (the `CreateNotificationChannel` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Email needs a mail server on the install (`PLOYD_SMTP_ADDR`). Slack
+// and webhook URLs are stored encrypted and called through Ployd's
+// outbound guard (private and metadata addresses are refused).
+func (c *ClientWithResponses) CreateNotificationChannelWithResponse(ctx context.Context, team TeamId, body CreateNotificationChannelJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateNotificationChannelResponse, error) {
+	rsp, err := c.CreateNotificationChannel(ctx, team, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateNotificationChannelResponse(rsp)
+}
+
 // ListProjectsWithResponse performs a GET /teams/{team}/projects (the `ListProjects` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -15543,6 +17329,122 @@ func (c *ClientWithResponses) ListUsersWithResponse(ctx context.Context, params 
 		return nil, err
 	}
 	return ParseListUsersResponse(rsp)
+}
+
+// ParseDeleteAlertRuleResponse parses an HTTP response from a DeleteAlertRuleWithResponse call
+func ParseDeleteAlertRuleResponse(rsp *http.Response) (*DeleteAlertRuleResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteAlertRuleResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAlertRuleResponse parses an HTTP response from a GetAlertRuleWithResponse call
+func ParseGetAlertRuleResponse(rsp *http.Response) (*GetAlertRuleResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAlertRuleResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AlertRule
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateAlertRuleResponse parses an HTTP response from a UpdateAlertRuleWithResponse call
+func ParseUpdateAlertRuleResponse(rsp *http.Response) (*UpdateAlertRuleResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateAlertRuleResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AlertRule
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
 }
 
 // ParseGithubCallbackResponse parses an HTTP response from a GithubCallbackWithResponse call
@@ -16296,6 +18198,74 @@ func ParseGetEnvironmentResponse(rsp *http.Response) (*GetEnvironmentResponse, e
 	return response, nil
 }
 
+// ParseListAlertRulesResponse parses an HTTP response from a ListAlertRulesWithResponse call
+func ParseListAlertRulesResponse(rsp *http.Response) (*ListAlertRulesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAlertRulesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Items []AlertRule `json:"items"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateAlertRuleResponse parses an HTTP response from a CreateAlertRuleWithResponse call
+func ParseCreateAlertRuleResponse(rsp *http.Response) (*CreateAlertRuleResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateAlertRuleResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest AlertRule
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListEnvironmentLogsResponse parses an HTTP response from a ListEnvironmentLogsWithResponse call
 func ParseListEnvironmentLogsResponse(rsp *http.Response) (*ListEnvironmentLogsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -16357,6 +18327,52 @@ func ParseStreamEnvironmentLogsResponse(rsp *http.Response) (*StreamEnvironmentL
 		response.JSON404 = &dest
 
 	case rsp.StatusCode == 501:
+		break // No content-type
+
+	}
+
+	return response, nil
+}
+
+// ParseGetEnvironmentMetricsResponse parses an HTTP response from a GetEnvironmentMetricsWithResponse call
+func ParseGetEnvironmentMetricsResponse(rsp *http.Response) (*GetEnvironmentMetricsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetEnvironmentMetricsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EnvironmentMetrics
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case rsp.StatusCode == 501:
+		break // No content-type
+
+	case rsp.StatusCode == 502:
 		break // No content-type
 
 	}
@@ -16878,6 +18894,42 @@ func ParseGetMeResponse(rsp *http.Response) (*GetMeResponse, error) {
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteNotificationChannelResponse parses an HTTP response from a DeleteNotificationChannelWithResponse call
+func ParseDeleteNotificationChannelResponse(rsp *http.Response) (*DeleteNotificationChannelResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteNotificationChannelResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	}
 
@@ -17919,6 +19971,81 @@ func ParseSetMemberResponse(rsp *http.Response) (*SetMemberResponse, error) {
 	return response, nil
 }
 
+// ParseListNotificationChannelsResponse parses an HTTP response from a ListNotificationChannelsWithResponse call
+func ParseListNotificationChannelsResponse(rsp *http.Response) (*ListNotificationChannelsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListNotificationChannelsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Items []NotificationChannel `json:"items"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateNotificationChannelResponse parses an HTTP response from a CreateNotificationChannelWithResponse call
+func ParseCreateNotificationChannelResponse(rsp *http.Response) (*CreateNotificationChannelResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateNotificationChannelResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest NotificationChannel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListProjectsResponse parses an HTTP response from a ListProjectsWithResponse call
 func ParseListProjectsResponse(rsp *http.Response) (*ListProjectsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -18367,6 +20494,15 @@ func ParseListUsersResponse(rsp *http.Response) (*ListUsersResponse, error) {
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+
+	// (DELETE /alert-rules/{alertRule})
+	DeleteAlertRule(w http.ResponseWriter, r *http.Request, alertRule AlertRuleId)
+
+	// (GET /alert-rules/{alertRule})
+	GetAlertRule(w http.ResponseWriter, r *http.Request, alertRule AlertRuleId)
+
+	// (PATCH /alert-rules/{alertRule})
+	UpdateAlertRule(w http.ResponseWriter, r *http.Request, alertRule AlertRuleId)
 	// GithubCallback Finish GitHub OAuth sign-in
 	// (GET /auth/github/callback)
 	GithubCallback(w http.ResponseWriter, r *http.Request, params GithubCallbackParams)
@@ -18439,12 +20575,21 @@ type ServerInterface interface {
 
 	// (GET /environments/{environment})
 	GetEnvironment(w http.ResponseWriter, r *http.Request, environment EnvironmentId)
+
+	// (GET /environments/{environment}/alert-rules)
+	ListAlertRules(w http.ResponseWriter, r *http.Request, environment EnvironmentId)
+
+	// (POST /environments/{environment}/alert-rules)
+	CreateAlertRule(w http.ResponseWriter, r *http.Request, environment EnvironmentId)
 	// ListEnvironmentLogs Runtime logs of an environment (WP-20 a)
 	// (GET /environments/{environment}/logs)
 	ListEnvironmentLogs(w http.ResponseWriter, r *http.Request, environment EnvironmentId, params ListEnvironmentLogsParams)
 	// StreamEnvironmentLogs Runtime logs of an environment, live (WP-20 a)
 	// (GET /environments/{environment}/logs/stream)
 	StreamEnvironmentLogs(w http.ResponseWriter, r *http.Request, environment EnvironmentId, params StreamEnvironmentLogsParams)
+	// GetEnvironmentMetrics One metric series of an environment (WP-20 b)
+	// (GET /environments/{environment}/metrics)
+	GetEnvironmentMetrics(w http.ResponseWriter, r *http.Request, environment EnvironmentId, params GetEnvironmentMetricsParams)
 	// ListReleases Deployments of an environment, newest first
 	// (GET /environments/{environment}/releases)
 	ListReleases(w http.ResponseWriter, r *http.Request, environment EnvironmentId, params ListReleasesParams)
@@ -18499,6 +20644,9 @@ type ServerInterface interface {
 	// GetMe The signed-in user, their teams and whether they are a platform admin
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /notification-channels/{channel})
+	DeleteNotificationChannel(w http.ResponseWriter, r *http.Request, channel string)
 	// ListPermissions The permission catalogue
 	// (GET /permissions)
 	ListPermissions(w http.ResponseWriter, r *http.Request)
@@ -18590,6 +20738,12 @@ type ServerInterface interface {
 	// (PUT /teams/{team}/members/{user})
 	SetMember(w http.ResponseWriter, r *http.Request, team TeamId, user string)
 
+	// (GET /teams/{team}/notification-channels)
+	ListNotificationChannels(w http.ResponseWriter, r *http.Request, team TeamId)
+
+	// (POST /teams/{team}/notification-channels)
+	CreateNotificationChannel(w http.ResponseWriter, r *http.Request, team TeamId)
+
 	// (GET /teams/{team}/projects)
 	ListProjects(w http.ResponseWriter, r *http.Request, team TeamId, params ListProjectsParams)
 	// CreateProject Create a project from a GitHub repository
@@ -18635,6 +20789,84 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// DeleteAlertRule operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAlertRule(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "alertRule" -------------
+	var alertRule AlertRuleId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "alertRule", r.PathValue("alertRule"), &alertRule, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "alertRule", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAlertRule(w, r, alertRule)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAlertRule operation middleware
+func (siw *ServerInterfaceWrapper) GetAlertRule(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "alertRule" -------------
+	var alertRule AlertRuleId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "alertRule", r.PathValue("alertRule"), &alertRule, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "alertRule", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAlertRule(w, r, alertRule)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAlertRule operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAlertRule(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "alertRule" -------------
+	var alertRule AlertRuleId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "alertRule", r.PathValue("alertRule"), &alertRule, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "alertRule", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAlertRule(w, r, alertRule)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GithubCallback operation middleware
 func (siw *ServerInterfaceWrapper) GithubCallback(w http.ResponseWriter, r *http.Request) {
@@ -19327,6 +21559,58 @@ func (siw *ServerInterfaceWrapper) GetEnvironment(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// ListAlertRules operation middleware
+func (siw *ServerInterfaceWrapper) ListAlertRules(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "environment" -------------
+	var environment EnvironmentId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "environment", r.PathValue("environment"), &environment, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "environment", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAlertRules(w, r, environment)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAlertRule operation middleware
+func (siw *ServerInterfaceWrapper) CreateAlertRule(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "environment" -------------
+	var environment EnvironmentId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "environment", r.PathValue("environment"), &environment, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "environment", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAlertRule(w, r, environment)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListEnvironmentLogs operation middleware
 func (siw *ServerInterfaceWrapper) ListEnvironmentLogs(w http.ResponseWriter, r *http.Request) {
 
@@ -19501,6 +21785,87 @@ func (siw *ServerInterfaceWrapper) StreamEnvironmentLogs(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.StreamEnvironmentLogs(w, r, environment, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetEnvironmentMetrics operation middleware
+func (siw *ServerInterfaceWrapper) GetEnvironmentMetrics(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "environment" -------------
+	var environment EnvironmentId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "environment", r.PathValue("environment"), &environment, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "environment", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetEnvironmentMetricsParams
+
+	// ------------- Required query parameter "series" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "series", r.URL.Query(), &params.Series, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "series"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "series", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "start" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "start", r.URL.Query(), &params.Start, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "start"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "start", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "end" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "end", r.URL.Query(), &params.End, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "end"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "end", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "step" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "step", r.URL.Query(), &params.Step, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "step"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "step", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetEnvironmentMetrics(w, r, environment, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -20199,6 +22564,32 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteNotificationChannel operation middleware
+func (siw *ServerInterfaceWrapper) DeleteNotificationChannel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "channel" -------------
+	var channel string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "channel", r.PathValue("channel"), &channel, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "channel", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteNotificationChannel(w, r, channel)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21144,6 +23535,58 @@ func (siw *ServerInterfaceWrapper) SetMember(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// ListNotificationChannels operation middleware
+func (siw *ServerInterfaceWrapper) ListNotificationChannels(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "team" -------------
+	var team TeamId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "team", r.PathValue("team"), &team, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "team", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListNotificationChannels(w, r, team)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateNotificationChannel operation middleware
+func (siw *ServerInterfaceWrapper) CreateNotificationChannel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "team" -------------
+	var team TeamId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "team", r.PathValue("team"), &team, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "team", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateNotificationChannel(w, r, team)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListProjects operation middleware
 func (siw *ServerInterfaceWrapper) ListProjects(w http.ResponseWriter, r *http.Request) {
 
@@ -21701,6 +24144,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project}/db-links", wrapper.ListDbLinks)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/projects/{project}/db-links", wrapper.CreateDbLink)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/db-links/{dbLink}", wrapper.DeleteDbLink)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/environments/{environment}/metrics", wrapper.GetEnvironmentMetrics)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/environments/{environment}/alert-rules", wrapper.ListAlertRules)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/environments/{environment}/alert-rules", wrapper.CreateAlertRule)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/alert-rules/{alertRule}", wrapper.DeleteAlertRule)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/alert-rules/{alertRule}", wrapper.GetAlertRule)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/alert-rules/{alertRule}", wrapper.UpdateAlertRule)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/teams/{team}/notification-channels", wrapper.ListNotificationChannels)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/teams/{team}/notification-channels", wrapper.CreateNotificationChannel)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/notification-channels/{channel}", wrapper.DeleteNotificationChannel)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project}/jobs", wrapper.ListJobs)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/projects/{project}/jobs", wrapper.CreateJob)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/jobs/{job}", wrapper.DeleteJob)
@@ -21723,273 +24175,303 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"5L19c9s4tjf4VVDaqYp8ryQ76STVY9etXSdxd7s7b9d2pu8+ozwWREIS2hTABkApmjz57ls4ByBBCdSL",
+	"Ldvp2b9sSSQIAgfn/fzO11Yip7kUTBjdOv7ayqmiU2aYgk+nGVPmosjYeWo/ctE6buXUTFqdlqBT1jpu",
+	"UX9Fq9NS7M+CK5a2jo0qWKelkwmbUnujWeT2Ym0UF+PWt2+d1quCZ2njqEP7644jvi6Ulsr+ljKdKJ4b",
+	"Lu3IH3L6Z8FIAj+TkZJTQkmu2IzLQpOcjtkTTQaCfTE4wqDX6uCc/iyYWlSTwhFa62fxZvhaCsES+3B8",
+	"vfpszr4YpgTNSEoNHVLNSFJeT87flM+ur0cajLrjspyJGVdSTJkwjcvNqmt2HP1XOWwc9Q853HG0t1Sb",
+	"s1l9phNGU6aqUe01Xbioe/5mw2a85VNuypGWtjODH8MBUjaiRWZaxy+OOq0p/cKnxbR1/OzIfuICPz3t",
+	"+OdwYdiYKXjQRyX/YImJbbj7qXlvc7xgx6W6YBmjuvlcKvx911GlP+r1l7DfN7+Bkjsf/ytGp7EH2e/J",
+	"+RsiFdFZMW54oGF0utMDv9mLdS6FZsDXXtH0gv1ZMA3UkUhhLOkff23RPM94Qu1sDv/Qdkpfg2H/ptio",
+	"ddz6vw4rnnmIv+rDM6WkwkctvdKEEYUPI1wTLmY042mvZVmWFKOMJw88icQ9VZM5NxNiJsAcFROGaEMN",
+	"g6n9JNWQpykT9z+3Sz4WLCVcdMiwMDgfmmVMPdHEkhZJJdNESEPGigq8QOZMwSSeaJIzNeVaWwbaHklF",
+	"zIRrErA0QkVK3Ck76BC4olqNuSyy1I1Mw7GqeVQTmMgMd+69ND/JQqT3vzrvpSEj+yiYuZ3EjGs+zBgx",
+	"MpgjzOqToIWZSMX/xR5kZgRImWiGK2ZXVt4wQdpSdYjdijkbTqS80R1CyZCmRPOxoKZQ7KAHbMA9A1SN",
+	"dMrFJ81AgufKbrDheFoTxahh6Sm8yEiqKTVWJlLDuoZPLetZOu+dVp5RY6+EUVfZzE9WC/iYyUVqjyAf",
+	"E52zpFe7SfeAw9D0g8gWnsO45wylzBgV9kGWFcEkuWH4T33uuZcM9YtWJuy+oErRhf2sSk68cqn96T0w",
+	"wtg4ljVu2FHLZFvIEz0D/WfJU/G5wVM64Tt8LmcqhyC1IlMv3CaumwJs9PIU4MblvfNLHHtySTNvOXLy",
+	"+tqXq13+s25KFQFG3qlSD+PyLHwNfFp0vqWyvErjEyoEy3amk1ucDSboMGMhbQX0zJbVxZXbR9z+d8lF",
+	"wrZ/5kiqS5ZIga9X6lY/vnxe066OVrWrTovH5yGajoDMIweeK6bJfMIt35wwopniTFt5TIdyxkh7bA4s",
+	"/xqyTM5JOzMHcJmZKKaR6dulsVP8Z2tsdbXMBDtcPRvH3URq75hRPLnEa+GuGVPcLOx9/ilcjGSr05pT",
+	"JezYdqe54QnN4s+1gju8Xd60/FZFbyjfrL6HshhmwQaKYjrETSjydDc6Wz4UaWuZuNwWlosGOxfOrEY2",
+	"wSp1wtNS0bNfhfBQhBNfeyJfwy2bzmWdqF7jb5rIEVBL8HpPNLFsC/TXxrM8pV/O8cdnR6snOzimpWHS",
+	"JIXqx6u8/GVox2x11vyhmtIvb5kYm0nr+Km7q/zcaT5y7rl4RB7mvFQPrY7K7c7Qbkdiib6XSbkabC3Z",
+	"fQLqvL042JqENtHMA5LJ98xHd6aB1a3N+ZVVgveixrIvuRVcu9zSIC0zqs0nvdvTGyVsrtiIf4lKWWtf",
+	"TqiiiWGqZIyaJYqZjrVYFEvkWHDNCDeknWfpNR0+fXbQiz1/VbfeoA7FZI47mNXix84jeCNXd2yoqEgm",
+	"0QeDh/I3tlhdhF+otkY1NSRlCU9B7WBmwhShgvCUCaA+AgOQhAoytMZooVkaXYRETqfcvGNa03F8N/CK",
+	"ywlF/60xTNl5/O9/HnX/Trujz1+fH337W3To3QlyRHlWKHbBqLMhI+qh4Hqy46hKTn+S6ibOqBooOg99",
+	"bqu/FlkWuHiWfHIXBI+w3RoBW2HAXqXE3ud9A8F+BLxPhZ63mJcFfkYvBG5yrmRaJMxa8CIBwk9ZnslF",
+	"w44jMVw0P+aSGZy41XcK0GL1Dc9zlpIhS2ihUcfFh9+wBZlSk0wanqYNVTsSAT52E3OGM3WJl9qTqvh4",
+	"vNkwhLuu3LXVbSx9FTlq1loj52/AM0LJz9z8UgxJJsdcwG7mhZ4w3dtON63IKTxRHc8Dyreu3mQrprIP",
+	"yxS5071ZpeFGrSyxI6xjIqSZcDG2PBwJq21pzC4xSXkKjikjiwT9iW4xn+i+yKmZaNyhVfZniZNmitF0",
+	"QSZUE+qPT8faasmEcN0XeB4Oen0RqHZ0TrnhYnxN81zJGc1andafBSvADlCFcMJeF0nCWArfWt4F/yRU",
+	"JCxzJgO+X1QZqNFioFLYl24hi7l2rKJlVTFRwDRyJacS7BA85tcTKW+iD3gzfD1hyU1M/WPJzW6HclpJ",
+	"iPoO/m5Fkd0UqwIQw7TzJzZxg7odmTOR4lKiRYlr+HnTkcJxYtQWBshWJ/veanAkoQrMcyAlqvVcqrQD",
+	"nyCGQ/Ch3pMLPsceLvzyGm46Wn4HbicNfQwvKoGYGHPBNk/gDK/71mlNqC5Vx1UxOJExUfaL1Ia0wcMt",
+	"lTnwGteni7cnBNRhmhHLzmhXs5wq+4ZO0k2LzPCuHdVe3dtFl+Ti5rUs0LHcbByEqgjt/uuo+/fPbfdP",
+	"9/PXo86Lo2/++4P/+29xSZhaRTL9pLIIZ7IryI4PDwvN1P9j3+PYLsGh3xTLsgLqERKJp1HTbFAkTKbf",
+	"yXSLfbxyF97GWYJO0wZ9Oyat3IRL9dYRWzVdRy8ddwx28YmEJ7TJLbI7ce+PKm6zI8afqzoNKZZyfa0s",
+	"T5QiW3SIX2h7iBQj7bnihnXtb2CiBPbu86O/v4ztY4xUrV4YhPk/XbzF0Bs3miSKgVCkmd75cXEfREkL",
+	"di6bNrjJAfGdbNfWC77FUkXW4awk4/qG5VKbsWKatP1/x4eHVt74j39mx4eHBx0yXeg/M9KGP+4bKcYy",
+	"HfZF2/3n7nSf/lOrGV4ItEfa8MddA/9r+NmqPSVttim5sJ+6dt2ogejfxdnlFWEizSUX5tgqVxNjcg3E",
+	"ZcUB7QtYxQ7RVisD5UozNWMqY1rjeAcdUqjMio8FkWCilqRJieUffQFDoWypK2B+JSyZ2re3f/EVIW6W",
+	"cu3/wjuskGOoBb3l4mYv/pJ0Jftm7SWNUbTd2RsTs39Q9T5yak67/4t2/3X92f1z1P379ef/+NsO4na9",
+	"oasTmW+c6ZmYXcJ1/myd1aa7likeg0Ixo4pTS3dWN1uAIeBVL9KuXh6J59qSkWJ5RhNrky7I9dWH387e",
+	"dwjLtL8EviE0twqm1e53t9KWNru2B35dNtloSHtNUm4LcmJrFvINuqa1XQGkqGPy5vTq9NXp5RksUcld",
+	"HCOB43jQIe8+vP/5w5tX158uzjvk4uzN+aW9vEM+fby8Or385Rq/shwAh6l2DNbxdtS3IyEt7c7KZuBw",
+	"8TW/qkRCg62iGE0mdMgzbhZos6RsSkWqeyTl2hLiMaHk6vXHUK5aY5EJWYwnPS/Ij8nV20syLbQhQ0bk",
+	"aMSscG8ndo9HPKGGYUoFU3zE0ciE/xfdUZFleLfjh+E9mPcwcgaI5ZQ98pNUfVEKDlqyUlkYonU2lSkj",
+	"Y2a0//Bf/eLo6IcE/ET2M3xk6NjhBl6GC7tmLK1zXrcAVQJUq9MKJh3nsXJKecQnnYqIzX/BEqlSNL+s",
+	"Xorrhwdp1c6iaaqYdolV9YF+pobN6YKcfyTlVWh9CHIKrmCVWulDaM6+EKtykIQKuyFDRih5/f703dnB",
+	"CaFDzYRzedk5caENzTK4QRMhBVsfZ1t2m8i5YEpPeI4vCvrsFzrNM3vVtTXZ024yoVnGxJj15vN5jyZT",
+	"1kvkNHZuytH+QbOiISmDqjGLGG/wggR/JW1HTeNq0dxSwer49dqCU7rHrb7oymRjx3NzBoCld68frmMW",
+	"v/jr1oclXu/b2cE1mSspxp3KS8rsl0wpqaL23wYR650ia5UBOGGXcOlG0bUcCC9XtIph25MZ5Z7Bc1b9",
+	"NNf2tk75qdzu4LuAj7U6LZoYPgOrAdK8YrzjTMx+4yLihwYf3jGhM8ozGmSkoW8PDSrQO8GR9hs3LhBE",
+	"prIQptcXqhB2h48Jx4Pt/HZWK3hSS+Grrr3Oi2HGk2PiPndQ2c20RO02BQelknPNlCZtwViqicvB7bl7",
+	"PsIQZ2K2pNKWWed4WfWfe2jT6lx6yblkRIDb337oYL45m5M2mzG18B8xGxE9zMcoDiwVOEnQdldBGE0K",
+	"5i5cFvHt6jn/x93xf9yQvf88iIp61P4ibuk4/d9gmOt2asWNI50NWgVQGBwbmkyYfoU7GDGlVcEqSTCz",
+	"XAyCaEykpMgtIbnNJ4kVuO36DrpIARLojCoQISn5x/nV2fV/dMj7s/+5uv746dXb89f2Y6/XO9guC3Bn",
+	"Jfw2HiK8BeMgK7/OvPBZKn4Q2cL5++zrQljSLTEeVVwsWBcojcAvGb3pjjOqNVFsxmi2pXZuCcXteKWA",
+	"r3c2ISk2KeAPSXk772G55IHv4eWLFz9s9NPgMuHtS8vVvERNjpod33KnScemUhaKrNrrlqvrKzmnKn1N",
+	"84azi8ToOT16JLo0zz1P3O7A3cI34HLca3HV+1RtttwYv55+g6xG5ALXOyU8r9VgYAqNxlaYKz+SWSbn",
+	"elXNX5MLsRRrj9THrBDSVipVsDpOryrdfeWiFIrv7jlwR84+uqZ72cE7a2JXy9sV6l+lEIZnASk36Qt+",
+	"jH3EhsMTeW8R4uAhmHIVSXR3xyt+6o9BfwFXZVV0UlgVngg5h+DMhGsja+GZ4LjDnevS7OkOR6Vkgbvm",
+	"+FFTsu1t8uBvmcMmC5WwJdKaMjNhkHwwxfXvIuOMUlghuNm822WmIlxePrfkk61y1TdQRGmKNGm/x6hv",
+	"WXbfHkGGWGUgHHS8KOgQjC33+sLrvdWNwVU6YyyH/+b0Bv5i2L9DUpaxFWeJH6GeFeDGgLzAG/ynTB4o",
+	"0wTcePFTDNZS6Dj46iwoEIQpFG2yERcsvebiWrFctgKzFafVg8CsSCGBhxmrvILzoWfkNIMNWwq6+Qcs",
+	"y92YK+3SWJOsQ7SgN+w6oZr1yG9CzgUoxnZtaeqzFzqkCCqHOn0x8tVf9miaa1d/5AvH7FLXXg2iFbm8",
+	"ttda2Y1P9oz12lCIQ5SfFUNTrdMXVtqhldqBWi87YqFZB7KnYTw2zc2iY4nC09N1IK86fQFLCZe6vA58",
+	"evX1SqoITBe0APid10f0ish1QvNr1JXtTBU17BpqRlmKq8LtxttbWEraL46eQhCmLEyzRhslGTVMkXxC",
+	"NTvoECsSlaAZkuhqaIIZyjPvVON2FJp9DPa6pg1Vh7HRG/KTVCRnMs/YCZnSBUkmVIzZZmU+wQiyH3eV",
+	"ASxdv+w7CPjELCoTLumUET2hOSNUW7oyiiZGHzJ7ue4hb+z9oa3p7BOBiKNQQw2foR45SKmhA5IzReyT",
+	"I77JxMjt7dzGfFf8ouLIrlBpzM2kGFp+stCGTS03kepmlMn55gQZ+DW2YvaVdqaAzT67hleWCbD7dH+q",
+	"5rpUCr+MpbMVE6R6YZbWNskPCzAsg7kHCRG45W4dYwv8k6JTNnfZpssBGwP+9soUtmyNFAJCpissmgz+",
+	"CVzmMxn5MQdhodCMB9UoXctKjLV07CTFuMgoYAnMWAZXzcAYpNoo6XRQnrRQgftDwz/a/WMPZ0wm/Qzk",
+	"eI7Ocerzq5YPRLKUuFPd7367WiL2T0jsH9SYCv4vHPdzY/SyJCEuzMvnrWi1/MqG+lnV5xDbPHzHC5ZL",
+	"za26GIloYNDtVbO5suVE11WYWYHVEKvlM6cOLWuxsRfHgcosnvrcq9FiK/FLYKkGtvyzFz/UvYPRrI2X",
+	"T4OsjX6/d/Cf9uPnr886L3+I54o7srpkxorSiAaOzPA0zyPsFu/9tI3pZpWzYtykvkbdAoEgpFxUka4o",
+	"DoN21eDOszpmptRLNClEyhThpkdOG0JOE4oBJ8h+FdU4VDEfmMQITcXjaJ7rtQGkKf3y0Y1TK2h6urEM",
+	"p16wHAEbmVp9gkhVy43WyN42lT+TK0iB4vaFyenHc3QeQoaShuz29UG3hs0qrSO3dE3bdemyFUkKF2A+",
+	"t1ulDtEQaFj4aKHlzImUN5xp4ir3K3XRjdAjZTjehSlgXPdjXM7B487TjL3jojBsaXterIcFKQf4fcLE",
+	"T0WW1avVwAa5zlQRCIzwO7BHooxWMcOEZ+/rTMuL8kJ7rPhYnG+85RKuuigyNEatVP3vQhq6TUk5XrjM",
+	"55ZotE7u0UUu5xpje0t8qPKKLlE+hFlGnFk7M0c96oQM6pMZBNFmzcyq+ljnJ5sO7oazukzvW9LbziT2",
+	"70ZMKyTwqxzGjGAwpeM2kLez/5BD3YtbXmDPngurWdgxNnug19ZWrol2XxQb1+1XObRXgWVnJrJeAtz6",
+	"+ewqYBn46eOHy6vo9u4vjdMqoheF2MlQoGYS35CJMTnuBrk0VHkomsPebVzbRpXH1dWwvtgkOO1Kpw6H",
+	"YbmEcca6yDcSJUWpCWDYAq9ESShFtiCqECByMDspnlvOp+x/SZ9l6nfx09Xr1jKgyvnp+1OISDaOIwsT",
+	"1uyuZQ3e2tpAaaBqb/SYOwXVWV7147IytWpTqmPyOX6QG8vuq+McSf7wh+LBD4Gn6P1T4VqyeVRaCLe+",
+	"YRcdT1t2yRs2zU00vwy8jtaiFoa0f7m6+gjM4AAzrFNtjxVph1z74Jg8JXlWaGeVw2oTXzS7fpnTAj1y",
+	"7/SWdl/pZ12Oly18lorzVdv5zmlVfdl2+9IJsxIVG9l5Yv0SZrZgKWEH46BEG55lZCy5GMfroNkXbl5H",
+	"nbyv44IteJfblONa7txUD1huVvxxDYLvDw8TuCoS5Xj9ax27EGXqS5tkYfLCkPaP5Df+CuMH9kUIEzPM",
+	"B9FkSvUNS0/g8vlEZuVN2tCFJlwQJF+ijVR0zBrKcNcFij2c3KuFYZuWaQuS88OdfUmYys2aAXE9MI7y",
+	"3C6BXxco7/PjkKFMFw9b74t8IFrwW6qknuEF1ZKly7TTSqhJJtdFHkdmqBcCb+EmRKKLFu5Wi9DM0fYR",
+	"na00ufsJzNbWPFjoDQWwdqPTa1mYqgD2Ws6Yymh87b1oWKFKyymO0ZNg2ZrbXmUZe4rVvAiyZyQZWNk5",
+	"WDXP+wJ5IhfdJCu0YYpcMjXjiSsUOHVxKYqhxFeMKqbI315ffHh/fXn2+uLs6qQvhLRyo+cV/WPUywbu",
+	"Y+Spvs7YPnhKx6wv2lIRLjRPmWfUdkjQ+y7/+y038JU+wITG34ohU4IZpsmvcthxqLJ98VpJ8ascWtkl",
+	"MI6aLD7KjCcLgoCKBy4l1a1UekKcSkic6OiLp2QCPiopUNAt6gFNu+SuRN0qSA3b1Ygrs0avWmvR7Kx0",
+	"/TVVpZi9+VaO37pqoNsnHWj25+rxOReJYlRzMYYYVibHKLMuL88IhMIIT7cUINqwSMYVJN4S+1uHsN64",
+	"R6AaFDQU59F0gdIOKfJM0qaicOVQBUtGblLHPUzKlKpCYFHOzb5slY/wZ6uDKRbuee7Oz/EtuYSLmuKL",
+	"l2cAsIxB2EEmxwO3oG23m6BrOsk54oJmZMAsp4Cr7CpIwT6MWsf/XM/gPW186ywTRyU0N1fKFzHu/vlb",
+	"p/UuQnVTNh1iUvda3MkSyFSvyfyq46wCCKrGZGyOAGbgak0ybl8a8mwnlkHOIcveePdZKsFZ7JL5kMY0",
+	"wUxn+wSi2JiqNGO67jNet7Afy/m/d2l2mx3KIdLmagFu7gMAoMPb9+WauIA+MfKEQKYBmTIq/OTdLZ5O",
+	"NiO6bZrjlqieDcM8GMpnp0Y+2+Q6reCtrkqQfcOChucgNsV38PsmRNbHoZP7oou7rvEt0F9xmfehLLsN",
+	"uzdluZZpF6l6dU6Jtv/vUB90sGZIk/aLL19K4yr45RpiVG09oYr1hRxV16CTkCpGXnz50iFHvd7Tgw7k",
+	"A4lkcZ2/OAIlr/z89xd90daopBx0SJIXVolUzH6YsqlUC9K2phImTZsOGVrDc6mAxc/cl/OU/8A0W51W",
+	"8Pjw099fWI0yL/BUSbWIyvH30tUNcSkc9OVeirbvkD8dmZLPo25O5mkoxrNnv6pStIqDIGxKeUYcGOMJ",
+	"GgMZTW5g7xy4NTqCHejKE43VoDuBjGwD8OFSlsvSvvVlzZF1aSyx2M8y19fyrZwzlVDNSMaMYUp3SMrH",
+	"3EXfux1CDZlKbciLZwFcYHzVmmonl0Btqq1rw65Vz3h6dODgp6zt1NYHUJrbxo3kIpFTe6jcbnb8Pwc9",
+	"clpusWIJ4zMo6/318sN7Yq2eYw+/1kaY3Y49+zKbsfSgQ2jVOKUDLv0O8eCU9jxDXh0mOdoLShbbIbVM",
+	"rg46tOyrLMGBPDs6OtoSDqROOVtSy3J6OywpZM5SQJNxCxPlE5XqFsvOCfYwXk4fFpisntCwVsG+Gdr1",
+	"FWo/hwLjE9/ihc3DH6FMMJEzprRzFypNoPAGygapq7ALc7iief2dlrDm5rpYwy66bXzfwnevL0xsD6sx",
+	"9yGKgy3cCLLZKG+XXnNlO0/DrZGjIA000D57CzrNegRxwRTDej2ASvHO/yrbDnYGUwqPq60qvwg2Usks",
+	"G9LkJrgs+Kq24x7LDUtXdXBH9U1wA7hoVVH+y1LIrvdezvILd+SPkY8HX9C6ens8pYKOmVPJyo/Rc4cz",
+	"88gKfl2AVO34FZhh/G5sQ7Pq5SiMfANr+JHaNW+o66IjwwBAM/CxuSXtkEIYnhEtpwy9WrqY1oAZAzMB",
+	"3BHvQAt5x1/VgqYI7FO5b46ePY+5Qm6DG7Mc/18B3IRsE0g0Gi7CFFBnSAdvjeCRUPkcXAcwiKQNTph+",
+	"Pf2/3zo4IVa1B+AnMmGK3c3KHIUZruuOeZUKewuYfSFT9g+mdBzHT6as94cmU/qHVCTjghEuCGT2uyV4",
+	"9rzfWpd2tQ6Nd1UsVOXRqHcD0EYlA8DpCggcXAdMfjW0vAVQVXjMlpnhtJ6bW/HCij7WJKZWF22ZKpkr",
+	"aSokxWUzN0wprGdC+qRFkVoW3PWQtZ8u3moimFWmQDUhyIOe6LDDCyVg7Ng9vemRD8KeB3dCG2q3KvYY",
+	"rwPA1D5/UY98GI02DLqcYhamk5UPi22Dcsd7faJTLtHwluYNVyzxecZLq0jNxBv8NM/D2IF9ygnpt3r9",
+	"VokRY0eLhxkxfBnneC+ePgsZ3rMfo7HDJVSDGP9SM+YDpV0sha8UIGrI4TXCnhwyMbPHFoqSAHzGTn5K",
+	"uDCScJGyL72JsfJ48x5VibxLmL2C/1kwj/jgvNAny0zU5+SSjA5Z1iOv0dPIYF6km6uug0twWAnQugMC",
+	"Tg4FAu9bAkOKJX388ONGALvmigbLOzNJNxpQv7vrmpNtSnsPVq00+1zh2Ar7WCbPUDddEdgREqnxjmXO",
+	"s5rgs97adKpDk4V5y2YBMZbZgK/lEnrtYj3RZURtDZ+/Ix/wSVy9dfnrzXOl0NvOM4+GhK+4UQATX7MH",
+	"e1H+nSZ4b44494CmGOWqBrhR5bs1iW1UNb4/FWErib9JDEck6qqwXCb8rWTXbaTVNrNxuA0N5BKDyQ8y",
+	"Nz2fhjJB55rVNzyv4IrW9F5wnRX20T7B3dKA4RKU0G+Tfzx7DeWc6VqQHJnSxRMdJkelfDRiJdoL10Eq",
+	"hBY01xNpSFtP5FxgroPrnEICg25LVBwmZpduxF+onmxy+OxWuZhzIZqSFbwjDqtbNlVTrloToyLLFqU7",
+	"r2bGZYUmKdWToaQqtfYgGobhQmLyCSSvtAOfBgwSVLZi/WuY8RcevSxj6Sua3Pyk5DSeQ40F+/9VGdkm",
+	"6D4xn0jNCFWGj2gCiGhrWoxUkAPr5SEMfYkXN0Edn0+nBVSeL1sWHYIam/NzoN7mtDh3WVdPpDJdnuKP",
+	"PfxxSrnoYpmO+z7MiGiwjPanmC1DtZU4CeUj6tjaji6r0/y5mZntQ1p7vnhv0rq+74FjCR1rgess8JfF",
+	"PEzetxItDqQVxup9VGYuve1S3eXSHOKrENTJLEPwz0kmxdhDmNjTdsNyyLEhKV3EwHSsyPkFL39DF/Vk",
+	"qB9evjjaVFr2ByT+6Vvdm8nx7W502CO3uDcq0GW0D+ZtnHe1mEKgA76IBEm8QKkKNJXMro+e/jH6Yfbj",
+	"n8+mz8XL/Ed1pJ+Z57OXX378Vxx+cjpkqmyBEKauNUjFPeiq9YSeWybR1FgEYL/8WTDXQc5OeEMBP5vm",
+	"mdPZaZZtkR9lN/nK3/Xt8/L67Kux5HK0tJxofd3qO/e5gSgb0aB3pLPve6Pj9uWmvB+7PnuRWvbw3z60",
+	"VCOrqEO4TKt1VxGKuTxQrgEJ0aABA/BhUmgjpx6Zzl7l/Z80ZWGIyYuNlM1YZl++1YGwEzaDglHikk+G",
+	"nR63q1StNmLgodSrlKRa1/OIfPm3I9VVCkAzci+5ublswv3dlPd6+3RXatblt4Zvt4fDVl+re9MUw3rf",
+	"SM6pBAwizceCcNEjp4I4tA/sT2dtTIBWAGNl5K2VGMpEiEWyY79sLmbcsBSREWq3lrTicx0244jzNPlZ",
+	"ySLftUnlyspdOTq7r1yq5iAenTKd0yQG4AY46MaZaDorxmh+NZv+1bB/7ljmXXlNN7rrN9RoxrSDuku9",
+	"euXPDTuxZ0f2Pb1a+FZNb7IP7oF5xPfFM65CUIClJDI+5aYEvwaBXO5dj5wLsoQFgV0TQEZ66S9HLkMX",
+	"7m6XsE7JhCrzpAzQ+zkcnBApCCV2Una0icxS5y201zzRRM6YUjxlukf+u6DCcOPqUMOSICENQsC1+63n",
+	"/VaH9Fsvjo6m+N+PP/N+66BHkrzwmZ0dX4eIEVmZajJkiZyyMj4A7/xEkwuG7geYbZWp2oPByk8uXxTy",
+	"S2ENe/455SXugR142sFJuGj/gcqIhu5UsAcXHjVuiT3lRd2Q+rEhtcKO+jovAojY6p6nR0fTNbehaxlm",
+	"Ub/vxdNn7/jGG6OPfPbiZfzWKf1ywfKMJzQWNZcpSRjPwBWKJBkC1LeCTutPj462sKWnzqserMXLn3mD",
+	"flI3uO0DNj7BbfHSsh39HMfLjR7MTc3BdmKEsYd80rEMfTqjhqotcyBQWm8lv1F5eCvHDQAsy46BQivv",
+	"GLjZzjGwQwe/Rr5dc0lGbZsL7+T1UY2U20umXFAjVY+8BdBJDHVA0jhTHeyCMSqyDplSwUeWC3TIhGXT",
+	"DlZAHkCuOk2tZeTb1gBepOv1pGuWkM6pg6JrRqKFqrekUNwsLqFXI9ZFsTI11G5DC3Gb/II4tePaX1WJ",
+	"nZz/xhZrWvkBQhW2oxrkWXrd6/UGBw7p6sPlFTmEH8FWws6RrePWEIpJq4dAbeW3b6AmjmRjHz+jZNbN",
+	"MypYhYsFDNTHBdAX//rtOTanKIycokAoNOv1BaQQW0lCfrm6+njpYMcOac4PZ0975C2fMYK2hyZtxMrN",
+	"5Fh3yB9yiP/1BSJl4qY5EHWIdjkETajHquIUtDAT7Lxr5ZNHYO4Ln9eDm3DSNG3sgCRItcYQGcLlc33m",
+	"en3RF6dJwjQ0pLZWandINUtJG/ugp+TZ0bOX3afPukc/HpOLV6ev/VpqMp9IklDRF+hThtxrX3pDXZMG",
+	"zUCeBzYnCmsrmfui3Zw92iE/n12R8OtS4NmHdRXLrJrdt8YHIrnpPOMGu3ZV2cbtlUTSDqknm3b6AlpG",
+	"kFNSFSch6jVk2UDuI7gXRAq20JAFhUWQHknkqC98DZFVUFwxUo+gn6CCl0XEOuNy38IMaNMXrgSPCzL4",
+	"0kVFvrpi0CPv5VCmAJ+GRX+EhiMAtFoq+5ByY3Ug12QFtSiazelCkxvGcrs5+KZIImGKao9cMJpyMe4L",
+	"6vu+YLsOromAdN7wocdOe6O17hM0KenPDqOg7XyH0CK1i9YjH11NGIGsWdw8WRjMxLKTxRl5sLgsw8V1",
+	"/v5uxmYsq9YU854mdMYIn1o9gBsIBVo71ZK1kahN9gWMPZKK6CLPpTIBSi12aWKpz3CCudpTi6U6GU+Y",
+	"wDC2Y3inP3982/2hdwTZnw6EHlmRPj48nM/nvbEoelKND929+pCO88zeAslYWORsQGJBJb49ptgSDBlt",
+	"a/YUrNWcCZrz1nHL3vkDpkZNgCcfQrlCV1nL/fBrWbvwDTlgxlAHKNfpPIWEFvv9qb+2VWFYwJDPjp7H",
+	"kmAQUftbp/X86Icmw6Mqs/rJw1DjHc833/Femp9kIVJUN+hYg6/FThLMj9XDgEjltczr8qIJ5Bs8s5oD",
+	"VqDUV+BnZta8/hGW2wvjIvo0B83S3n34h0YBiCbWJgOsegiIpqUGL7/d69q4lLLIkuRU0SkzTOnGIEB1",
+	"SfUO5ymEAXJqMMOlvqSocNZXFTT4VzJd7H9BnX77ra6gucDE4+7n0eb9fEVTb9/8xQ7Ut07r0Kokh6iR",
+	"H1rODAHk46+taLHX2ReELkeBl8iUdQhsgPtG87HockGAg5E2zTI5Z6lDPe0LCf5CjUy+Qz6cv3lNxkoW",
+	"OQHQjxk3Vv0VoGO4AWuKUa8vTr1PsnRaAq9PIT8K5XdNBXyiy0nl1rJHETaAasz/AlR6nOMAxcISZ4Fl",
+	"eU2rsHr9sIHiDN3MK73ZYbbXybgTkOSKdh4fx/ef236gz0tn5YejZzHML1yqlYXqVA1B6ouOCp8ggGCj",
+	"da9mULSO//m509LFdEqtFd36CWCuPMzth9PCTPz6twK6LcykmWqxx9sKuT5dIdfMW5BxsRBYmSs7F8sh",
+	"F/UFsSukmCmUgFxRKKtxr9Ij71wnU6sLZQiEb6U41ItENtMT6LWRrb1uIS70+j0BZMf73pJMjmWBPk6p",
+	"I7vxFn/fRju55GPBUqs/nsTIkWuSZNbiSXt1ZrjuDULDK137IpKnyWZG+BoVe5iePagdwiKs0bWzxa/O",
+	"33ibTaSEG23VepFsYKAiZJJc9MUAIV97VcxjYK0Cxz3TsoMuccW3EEvNa+r5AXYThx6ndoSukV0XZs2x",
+	"o8s6FkxO++KeWPAJoR7Qz6+mnT++UkIDE8TdbBchyrg/8DS5Fdt+ADbdiVS1WRvXVV7MeGrNONd9OAjA",
+	"xZ6OCInfhVC4hbK0WY4A8e+JWT1bOuPL0iO+JGVRQwI5rIViKfmQM3H+hrhG29WmtWmIkdYX0PlylMk5",
+	"ruLH316fOQMeTv5Bjzw/eo5bDS8KEO8meFITaf+bC7XwJPRupyGvl4UhWZH27x+7T3+kB3ukLz953ayc",
+	"MGMF8cfywjvaObHofKQPeEQHsFTn+rHHy8fsYYkWL1adGWrryXV4VtoQ4vM574HwOohky3CdZ3Thq9Sr",
+	"AMCHG0M3xmHDuzd2SnIrFLkuagmuoairQGojOJ/LQvetKmBxNWn7CsRQFu6J6MA3rQ+/wt9v64julW+t",
+	"fF9GNT7gHhwk+I47Okie7uwgeeWqWAD2bWlhD7FxmcOwvt2onVI/jjQIxseBu3ilWdoAYwlDhyQIUMVW",
+	"RROyhL1yQAi9FZlxivN+/M3/++bNf+2a2+GhK4+ZewWQn6oQZfNoRPwkI6luyMeL1tb0sgJPscXBOsTG",
+	"dvvZ/voOvYaR/3obtNtqf2Vi9i1ySqtvXPPnGsxKbCcyOdaNuttlJA53RpNJCED5RCMwJYQ6XEZej/xk",
+	"zaW+8GDdjsYq+OpMjrFJpDDE2VDWngsxKxGdikKjfKjXqsbAWKIDv5Y5Ew6Po+rVz0Sqe+SSibQvBm+p",
+	"Nl0A1uyevxmg5qaLaQXxkXLt8M1jiiICc8KOv7WrtSsntI+HpzvC3UCUhn0x2DewW+VrbkeVSyiiEfKE",
+	"H9z63VIhLDnJKx/I7ZCMz1jrkUVMOuxWIPX68Gs6fF1+XAr8LAXaM20pYipnDHOEMi5u9An8YWkFn5hJ",
+	"zVyTfsWhIgzD5FwRwb4YFztdFRoYJHoTTOd7ji3ZwzykdmJN2xeFCVrazB/WxJjWr8T+eHTtOfegSG1e",
+	"qTih/7AzoYdvshxvWnanVQkuWKSIrjKpyNXbS0SM0dighhLB5gT6wdIhz7hZEMO06ZG3S3Q/ZpgNYi/H",
+	"gPd2dI/BqJXd3n/4K3zE40TAtiW17zoItq+Tv5EZHxqXwnj3UxA1AS49ga8Qt9dysS7XSi1IT/WpDfWU",
+	"XNI2EyWL8aTsByALM7TLhl7lgxMygLyUHvguB1ahyZmAvuCoj3CDisjK0bhiegMbfPZgtHmaJCx/QEET",
+	"WPwMGnwEe0THtOaf3DNJgmC3xGhZ3Fqd4CoU8xmjMx9WsGo1wg94tVrvqAbYZ/97KAANVsgPUSukO6PY",
+	"4C8SQoDWCqU7NK2WaOuILWwwlNTb/YV/tkj2cb0Ld9qMcKXwgfeRh9M0sz2KLHxCs59u27fcOqMmttXV",
+	"a95pqw8htLWIyJQ9PbTJ3fAPeO53sFsVV4WIKnnz/pIIOQfnKaPQa8o5wkoEN+BWucyy1h5J2u6OO+36",
+	"0DKIf1C1xUk8gwu/Z7boX+q2XPHpWq7YCOBdZphykWRFylJE5y77OM+oQhHqBNRQyblmqi/aA/f1K/xm",
+	"cNAhmouEubxUB5pHxWJOFz1yKhZEmglT5RP7QgHhIBg4KkL4hCqddYCZ6CsbfqjYjNEsngvETNNu7++8",
+	"uCesUcW/I8rZ2h8SYWasWspdmNm6bMWzcMh922o4+ONYaX8porgDO4nyYHcktxORt6SqqDXmsuZJJGle",
+	"LuXpYwSZHfTI1YT7ZPm+EIy55mtUS3HiGNhccWMAEayelu79yb5koVaBsJrWDyn2AgDjWUralAxwmj1c",
+	"L+bd0ThGgJQ1kXNgudOD1bT9KV1ADSXAJouUaCwVp33hqwsAzgpqJ+wPLken5lxsDzwJuIJlu81YsQz9",
+	"3yDzycnjgxMisAKCZVCRs8J1L+Bt7ny063Fm3JDVwrmlyrmNwP5unHgQ+XviD9+l/ybwyAeiWTmtr37s",
+	"WjtwoEDQr9H0SjMYOI3/tNa4LvGarW5xQuAyaBlXweVWkAl4YgfVb9fBYwZNZvZZEPbaWam8bewuXI07",
+	"xEubrcK1b7XXcxDEDPfuN99qmfYVIzqrod2h9dhMtWHdUGNUdKlrxxONzVHQKbhKkG+5rspq9pyftBvw",
+	"QVCncUugoo3Oggeqvlne1Sbd43er5zINFYW+6BIabTuo4rDgHbETurh51kQulNBYVYpJxIAZTslHJafM",
+	"TFihYcfJiGcMugriVSOumLPRIMNWDjVTM+/gzLhhHazBk4qwL4YpQTPSRibnPw86BMFd7cMR8/MdzckA",
+	"ZxjQ6AAntZCFCuYFBZvYwwcm1RcMgCcGcGfPzjAdkLZVTNxXHhl0gFUjTh3CaKhrFqVjWgUCizxYeZPD",
+	"MdlKLXj6MOVNOKX0gdSDPZcsrWGEa/NC3soxtMCInaMnGiA4OkSwOURcoLF3ITKmdV8MMDmVS/FfI6nm",
+	"VKWDHjnFAlzXt8gXf0PJq1wdHotVyx5TQLBhWTMA5ese+d0eqabT1xe140fJW3nDDzzqLU3RmeLwLzuu",
+	"vFdmKVPETKjAk+kSE59oMlAeTbPnwSgHJ05zkaPRADPQ7bBzX1tvF6kvMP9sIrMyBhXArpx+PCdt6II+",
+	"gKrqgVv0nCmoNKdcMNWBZtGDCrxmcNAjgz8Hrp4Z73BXY2AYwF++RFNdrKwKeGs83SWKA38MPHZiGdGQ",
+	"jaRimMrTlPIMMehasvN2SImNTxdy3pjbD+3Cdn9SbKySfGsjVgD6Q5rcWKoOkCWCrxzJR6Ellt/sN8by",
+	"2O5BH9svpull/6xNrN5gLfrUDZLWASI1rQfQZXwtEEBlewiZLVKjbs/Dl/Dn9qXVdlovUNCs8Eft/QqE",
+	"zijP0KK3H302GxeEEtcg/gBHehYb6YaTlKc4ktBzBz5b2XzuzQBGwzd5DEEefv/YfXZEaln5d1DAn923",
+	"Am5f47DKe9tPWmIdL9BKjL4AhYinA2C69pw90dCy3m6MoEK61qXOZw5SKJfJ5GQ1n9B1/3LZhNz0yCua",
+	"3LCUDBcgVuzAlGfos0dJ0xe15P4OuG3s9SOZZXLuE3hWxWroie+LuqzokUuUoBm/sa+0wsqbkxt35PlY",
+	"/DFhipF2GnDgg0Z2bxdxD+z+O2GKD5fRuYx0ufeMzv1xsB24EiaM/uV4k4MLb+RLHwRDj9uIf6nwfep2",
+	"J8LEwNooQKGDYgSgV4i5DQuemZoOXGL81bnBihLcF8EFUPCrnJedzOkC8HiYSMFM/O+3PauyInTeoEOw",
+	"ClQPOr4gFNor2x+C/soD0LQHQY/lAQFMP5gg7gRLx6wv2qWSaz/jy2jsLssTorlhuuM72cF/0AKGpYTm",
+	"uT6wHDbJC/c4hJUbNK2C5YkxVb8vmizt0IA/wMgBiFWUFLAxuFd90R4gOOHATrGyrX+v1Hqw8yOzdc2z",
+	"oRgMNWMATaqKQF0vBVJoOnYr6KjLwY+FT6//0iEDd/eAWNPXYT9h8NaRmXulF0dPmyOwfhXfOareqroX",
+	"x18bGFrfET3oWL5Onf+3MyaWNRhULobMzBkTDlKrR8oZAC42xIRSPuOIvmQkoUNZGPLyyN0ALaEzZi3E",
+	"py+aV4fly/IPlfAfXz6vK+UvHlgrj1DhfoMv+xCFbma7SENAC8BabziOGMAM+E6jvh84F9dq/VbUIFsI",
+	"PJpx1X8Yilcvwr4zyer65TSX+Vqr7cJftOtkAht2k2IH5uz9WqJBp5xt0rmw8SEmmkYUqdDLFuxzuaDf",
+	"WXyl7Kyzc/b3ti5/dMhW5Q0OWRRk9lKHqQE6w6CRFDr8GFUZt8K3aiEGWKL2PHuUUayc9K200Ihz8A5C",
+	"EsWw+1pfnGE70rJi29AFoRqR+5CXzE+sXPNdzwYeY8CTXl9outDWbATRjiCGtV5n5YQjLc+gBg8SBEpw",
+	"R1oY2cX4I2SAQTPNeCtra8bGsgiqxkj7yiCAeUfbs6wkCfhLb5cn8HTfR3hjOGD30P/ty3o/gn65pCBb",
+	"9cAyjDqR7MImyibyd6g4XcMOoPMypuXvkyPEglSX9lFBYvndaZd9ybli+lw4ba7m/Xx59PzHmgP02Yu/",
+	"P6v7QH8InA9rGkvtn7ajr7GHpgzFNgDXMejoAnr0VhPZJvBcnrR6dTugQoBHzY5mFTNLXcjoZc4ENlH3",
+	"BmfZTt3hQ9ubUZlr3S6to+GYPLvbMZnTG3Z/EvOyGP5RA4zBNUlofuKUTx2gFxlqmAtnJROWkrZTgDtk",
+	"Tm8AS16RPwtWsPRgNRfid3qzPjXn2UMlsVRVTzX6sROEdsaM5fZlnCOG5jmpMnb24quCLQfn9Rp/UrZw",
+	"Dm4ItCJ+NrRUcLWZ6MBIaJYxBeDH9mnxFJQzfNZWVr590m0wvNy0WjuhdqED017mQdYUG/EvxFXScUEG",
+	"vQFps964RwaoXA0aHc3wtA2P/96shbuk9LhC//tpZrKFdYJUFVIhtERirNEycTS/q11SHZfdo0PHxPIq",
+	"cnl5RgbwzcC1J3PNVVhJgRWkYBk8EgQJNMBjdzGnoPXtQQdjSeGAfXH+pkcu6RRShCzBWPUfkNt90Koh",
+	"krQmTvP9HOJ7On0PF1rZEiMjQu4reBd3oGmHwBo2bF3vBUE01vPa9ftlQDj0p1gz5N8hqGBkicllqf00",
+	"z6FxgUAXtMOy3Kap8W68bvXNt8xj7ITvdCs25/De7JvWdmpZ/GoWkkWFjbY2RQu7ou1CIIdfw4/fDhXL",
+	"peZGKr4mbfUnYEI+obqa+BNN5Fx4WFuAi4B0RkoKzRSGODRjmsBTfOcBAflMcVUDN+oinNQ2pUzhO62N",
+	"MGzsp7yqZLymmnW50ExoDniMuhgiHfoUtnINFxCx2y6U/G+uXSxt5OIRFY2QmpwfNKSXqmdNcBpd/aIj",
+	"7Xs6mHM2nEh5EwI2L1kaIWIyGS7I4H+6vxTD7iUfC2oKxbrPXrwckPYv705fdy9/OX324mV1RE/z/Inu",
+	"C/cQV8pxcEIogemiuTVX0poqfjxUW6zdxlLy/OgpBoctdwZ9uuro0SNvmJVkGDJUjKSsmxZITDDVvhj8",
+	"TxdXr+suXQx65BcqUsAWdtpVXuhJh+RFll07z0qnTI6k6HoMP12H7OoEA5f4fJrcCDnPWDpmKWIr87GQ",
+	"DfitSJy/u+WPM5gJo2nVF/24Vb4NCv/boMs3DukXaE+jrpDI7hD2t3Ny0TTl2LX3Y8A6an0xd3FNRYJc",
+	"3vYmbZppCfXobp8dSR04sNqnm92hn4THCmbrAWsDEe5Pk2IJs1u2A2dYi9/uiHwNFDJNIXA4XLgujuis",
+	"6nJopKVOyMADjJ9CHeGAuHRkaKWDCVdwKrSDjc4WPm0YIGqwVIC8vujFYv5L3SXvs4Jo+VHbcHh3T3fO",
+	"U0DF9pP0W+NX99bI9BvKnmPLs/9ahqWnPE4h9Jbb89AlDZt22B+ObkNRA57CP+SwqwqrJKtCrMXw/VUO",
+	"L4p7he1wT9hcN/WHHN4PPoAqbgGvYmdz+PUPOdwCueNXOXy4Csu1y2R/PGYp5KNH1moNFdwzCTzY/m+w",
+	"KH6Vw226VfkF2T/z+1UOH4fhrdmExyHH+ik7tPxqrdcHGclfPPUFX2JD5stjnYho6PiiEFH28OwBJAQk",
+	"2VslWSqib3ies5TwEaGA2g2AQCRXcqyY1idEM0YG2lBT6MFBbzUZm1DotSpkGL/aTL4oPaLUi60Fmpjq",
+	"u3ttIPhubae5W1kNK20IKrW849D9MP5m9e9aSg4YrkudgVr77KaE1bi4UF1fjXv41f23FmkBSs6JNjKH",
+	"5G8olpCEmybYhPfBo17j+P/efTA3K1BJsAw7KVFBe97mNoBgBQYIOBQxYco+th1v30mVMkXkiDS3BSZt",
+	"CNBDjttB3DP7MZjTPZ7P6jFbpznaYxesQ0INzeS4BlgCqD13O0o+bn741f23hYL7sYyHbX0OTqBwPkwP",
+	"6PjkK2QglrmSsUQ/nz2OD3xw/Drc9uis06cb12uP9OUecQ/gJBtXZl+qh3uH9XDeP3GWpejs4aIMUzzR",
+	"WG7TM3KaEV9PXoHnJHI65QaLUJa8R+2Ma4O9nAduBr2Ujbhg6bm4YLkcHJxUXfKl8ECAIRSPu/6aoyc3",
+	"CvKHan5ICvu3Jtzoj2NRbEGC3zXY9905QJyfHgZJxrunrC0diiLqRNXF1BJnKhlCyLmM5uHCcl2WjU4C",
+	"dNNCT4JGaP6ADBUVyQRGWJWTl9BRTGLe/d6SRTHZOlAWysZgSzEyd+FjY6FtQd87+/mCbGX7kkSqshFL",
+	"kJnu4rEr29XagXhLkK1mUPBGAnbNS9ZZ46/wku0q5sAoa3V2aSx0ifc05tmUC/KXikRvfO2tlUVcf6y1",
+	"dfvWmG/2QL1oljhXNBLspg3IMg6db4BbOYDUxwEK7ssJdQCPPXLq+hnhoQjLOUomBqQO3TWDH33bU2gr",
+	"ylINgTUyn/CM9UW0DqRDhiyBYwmQnNoaI/qGpRieMz1ybrCOrS9WTlcJKb0yPYdsUAe9a0aSqvp27YPn",
+	"umMSS1UvVxp5szFM2R363/886v6ddkefvz4/+va3WMqSvuH5a5pMWC3bf0QzzTqx7S5TyxUrtMd1wD29",
+	"YQu76ynLmUiZSBYkAcDmWPfIJSHh3uyxC2Eau6DdoQwm0mKKelqXyuu2Qs5JWzGkq4PWA/ZPi0gM31li",
+	"rczAxg+Piv/nek/cG/jfwzVE2obbwnITSqo+NIFqYe92IAqBfghlEFxYu6cvgAJ65Cdfahc094gU23KX",
+	"ggR3dRw4r0yr7knVNJ5o8unirasFJMohZZS4vwMEX35Pp2zQF21KLs4ur7raLLJwEAKpE9C4kkNvZUzb",
+	"Y4zgLh9Af3E8Nw5A2CoPiB+MNTFzLkpACl/0AT8gN6fGHbsngDOMaA0n7r2hsrEqCqFTBuzMGanwGVai",
+	"ekhfUBjd5RYGVTmCkbksspRMeMoC5NdmMfFmeMdCrs2n5HGgBv0JfWycwbsExe61f0wTB3ZtK9YyYHfN",
+	"YzJg18Xj3hjwvlq17IH9XtR8RhOpjeU/14beMDGAQJZYhDzX8g2fVe7rsfvC3oMQ6kvjKAalWekAuBX0",
+	"7CKFQHxGRuwyECx/Rr6GK+MsTrjR40Q2M5mwTcweqkVr1XjHDdgjOuKtCEFqYyqpX5NN1PeLv26Z3soB",
+	"HlufbO5yU2N/t+ZM+2huE+E+JZJ6U5jnHwgBAFX/gCSqmCmUwHRgQC/LuDY9MnBJvQNH0DfMGnYTavpi",
+	"0GNi1nOd3AfNTl/2JYemjQjj64SwZkavgfv8B1XbOjOAH3e2L8EERLo9oMjcqUbOwfqv5q675a6NtHK8",
+	"tiow8SPdgmnvrz3MHrg27BcJQSM8B21jxqr7eGBZaZN22Q7KiB1EcKlMngRqpx/aeQ+mkaAlnvsH6Ejz",
+	"OPpec8eJv46+d9+dbNYw3EM+zaUyd44zRI/C2ReuoS0FcGFv2cD5sIw8YyNDaGatFwS3JgNL1HPFXStQ",
+	"Szs9csFKHHkcCItKUmDQBYSuIlVU5/BeFWvejwqSSsPELAKZg8M5h6oVNABqb6cVYmW+fPb0+fOI/nHD",
+	"RboFof/GEWSrXKWYB23Z79VxImd7SVPnz+6VO6Xkgsk+RHClvvRu13eRNOhrzHe9ydHUHWSan2s1VjWV",
+	"beXbQ6WOh67C7IYgP/BdfktKbj02t6pgItZZqGfhhVvpY0DNnd0RMfAs/tWCRCFK8XZJpA/aaiYUKg2k",
+	"ABmXG/J8H9VDAYnS9+WeeJCU3m1Eu11l4tJYII82yKZRrBTRw0UZXbPSOqFCSEOG1QVSEZZy+x8m16yk",
+	"xjRqtPeaY/84umxDjv1dFNm9pdr75LvDr+6/tXVBFyVO2n2jQN5HBtuDQT9elIB8G0tKwhXdSzYNF2K7",
+	"bBq88LGzaTZsdz03Bv2UhcgBUtYjWLbxVYI80tKbNKZqSMesm8gsA1yzg10g/u4eEl09XVb2TaW5BWjZ",
+	"ElE1uJa7Dn/TN1FA73DltsC5+kCV7pFza9lAbLhrdaa+KMNtiKhZQTGHEGgOasu72GBQ3UHPNMS4nNMN",
+	"YlaI3L40EY/+2Q6BPR1MkMCWojCrA1cHP+cam02swo7CQyAuRk6rBA7oJGHFEmZxxLx8H3EvGrnagwBj",
+	"uklU+RC0hEq17G6fJTWNWQmn/pFNuzSngNOqwCa/c44bvnEQXPVHuZaqs8tR9aeqwTUNBSpr1csruOIv",
+	"XURmX2H7qgIo2QlgQYYsk2IMUZY24BfBBSPEnauV8IQ8FBf2LoXna4BJrxCn6z50QTv04yiDV4id9Rd2",
+	"a67f802l6MGBPPxq/6wv06rFSu3l10KaazbNzWKAWXuk7GA9obrEf2yq4ypp6p4Ltx5rcZurT+JvfnTv",
+	"hH1XrX39iuxLZbez30Zfv2ee9DglG5u27uGKL9Zvtutb7/rTb8NbDtNht0oNW9+52N7wRFcNcXy6TpBb",
+	"pnvktWKplWk0i4Wt48WFb4avgzk8ap5jNZF/h2zH8NQ2GERjrhFhtNpPQASqqmQmUhtsNvXp4i2iCINI",
+	"kTdMEDnqi4ZEwwNAGzKIziQStch99GqJJsgpVJslE99t1UA6Prri9UQq0834jKUkl2WzUxBokOuQ08Qa",
+	"VVb51gSyAhOGZZSK6SID82eQTFhyM1iXFxhs/H1lB1aPeKwcwZC6//+RKbiukOeHVXboOOhaU+idu+Yv",
+	"bQzhS2wZDHlgFaNpVw6/FpqptfrwT5RnDnN+kFFtruVcMDXAqhZosjJ1rR9xTGigrKF03ovNHjktwDW/",
+	"Kqsu2FTOGC7dVkoy3vCdKcmbtYTb7twKeOonzRQ5f1NCotYBEuxu7opNGK3sPEXAWdxL9oUmJltAdjhA",
+	"IoAzFJseyhzxCbMFgf7DLCVG9sUg96EfPSBtOgQEcKkImFHHxOcvYcapKwWwAx70yGkK2Bi0LxxBYceu",
+	"+hoHhdFUEObTQ/CiJ0h+LukUn5FxdNtR7ftKOHgHlJ5siWQJ1WTOsqzXF+/lUKaLCgYCa7I8OAJ2ApJO",
+	"rGepaxcnMwap+hXGA5kW2hCaZWTI6oi/bSjLGow8pQ4OUDew69EX7jboyn7DWF61mZPQdwyWCI5nbf6u",
+	"f9F8IjOGXdpPCMVFY5gDhnn+GaMzRoQdaxQ/6b2+QGgMdzPXZK64MUz4/FhqTzfJ5DgKls5McLz3EnAo",
+	"SStWaDLlptwCN0FdFpTokNZOyBJdkimjQteJEw7a1gkf9qGxjOJTR5Aj3x+XTnsb27G4wR47XuJ2b6/G",
+	"2u17K52mqUfDdtTn+JCqiJtx5RkACc9/6x6tvigw0DbGX3gj8Tf2iMPSBfZ0mdHkxpoK0bRlLqCzatwO",
+	"jIAIPao5GAM1ujercAMk0b4qMDaahGdTyjMnZCiBD9jLxnNpX2vRHnx8++H/fXN9+e7q4/XpmzcXVhTA",
+	"7iMCswfLLUkhaguCYEnL7uRge1phJAszlIVIybigKiXtXPEZNSgBp8xQaLNB01Qx7WOarvrroNnMa0Kp",
+	"2r+1F3nS4xh9URr+K9t+d4XuWmGGJSbEOqPvo7/oL231ubfY0ux7MESjLdxUYZhDsVxCmEM5WOyBT6SO",
+	"wfhDzD3o0eBrT7la6V5BvG8LwPNr0PN9kcgZU9DekvhOoc3lVjCS80nZqwBbAnu0p404Jc1860HgkB6H",
+	"P62Bi/n+eVKl6eFcK1QR77505FXRX+sWSErr20nUmNmfhTR09+SZ8ATGsZPyjCaO5J0uaM+D4inT1lbD",
+	"tlhQ2iALQ0Y0yzQZWk3QKb5ea3B5+6S9BCXes6P+t529MyjxHEhFgLbco51LN1CmKyewtYIpuWCIYwhD",
+	"wTGkBDjrhdW3o6BNV/7J9xi4wvG/s7jVd4kzVp2pSweA4OgNSLuiOtKup11YFZBun3uxexz+EGEk1zYa",
+	"hyvuMx1QZmsbgN9twQNDD94VEtbKE2vY1C4a06s9w9fiaz6YlvDRjkyeQfv6pz86NoLOLbKNb6sv2kIS",
+	"phPqm89EfF3eOdwoq+0W3RMjsUM/jpSGl/p3EdFJoY2cAmVsTcShu3J7ZnH41f5ZG7FYIVro3YqZO0J6",
+	"l6lU5PTjudNS0c/t3YZ90R7Yv9dcXBeabaBRTNspafR7gme+i1F4t81rTgqKL9TRvZ+rO6fyPyhH3mzb",
+	"XqB3eA1g7co5OBWLCtJ6yFy9TINI6gsukqyA1mQBVDXhhtA0dSx/JZRR5/Z9scLuO06BbI5EhDGNvqgF",
+	"NZoiFOuOpyt6uF8R8jhJVJtI/ftTRu8mbi6YtUx84A7wY8CGgtSUvAanvkcRZAXEhkxuvOQR3eqnOYdJ",
+	"7N+XXldly4Neik575iEegf4f1xQxtBlwcW6ZsP3sW5NqelUmTFHAWEHsNbDrpeoEjVXxGx8T5gIbUGPU",
+	"qApZY6qvBjQkzVx2Fr4NVnu4aIsUCWsqJMQt2BtI0ZecK6bPxRu6gC+m9AufFtPW8Q8vX3RaUy7w09PV",
+	"nqs+H+BriBnw9OgI7io/R+ADyqqFW5arPxhyEc2yD6NGgRo5Fsuri1sbwYVlVEFsETD8sP09S0mepdc9",
+	"cjmRc1GSwProrXvA6mJ8Xqf0f9vfwamY1+FX+LtFfwVPwZtbcZiA1ndog7k5vWcmb+5hIQrN1mBC1Vs9",
+	"lp0e0eMYdnPUOUt69b6QpF3C+p9Y7cVyRoDUsAzJWsyMTn3yyoTndmzUfZzvXfv8CFCMVJAPFY/oftJ/",
+	"+Uw5WDj7Hpv8Lneo+MKUFeyaPQrdpZ0wXIElR5vcXnfthfjs21IzVMt+3M3//Gz3BE+T/fDZXqhmflsL",
+	"lbWOW4c054ezp7ArblJf/UGEnkZ2jHrn7vAr5OrBF6gVBV+4VqvBN6UnPfiuxOsIvnMYv/WrKpyH8KG+",
+	"oi74zqPAhV+ViajBl1NmFE9qX7mgZfANlKWHr418I5zaDCf1+dv/FwAA//8=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
