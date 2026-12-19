@@ -17,12 +17,13 @@
 # read-only root filesystem: everything a build writes goes to /workspace,
 # /tmp or the project's /cache volume.
 
-ARG NODE_IMAGE=node:24-slim
+# Base images are pinned by digest so a release rebuilds bit for bit (WP-34).
+ARG NODE_IMAGE=node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 ARG BUILDKIT_VERSION=v0.35.1
 
 FROM moby/buildkit:${BUILDKIT_VERSION} AS buildkit
 
-FROM rust:1-bookworm AS sync
+FROM rust:1-bookworm@sha256:348bbd81d9ca743b08e1093f830fb4c0460cedbf34e99689bb8f68872a33efd8 AS sync
 WORKDIR /src
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates ./crates
@@ -31,7 +32,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked -p ployd-sync && \
     install -D target/release/ployd-sync /out/ployd-sync
 
-FROM golang:1.26 AS agent
+FROM golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f AS agent
 ARG VERSION=dev
 ARG COMMIT=unknown
 WORKDIR /src
