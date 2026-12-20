@@ -159,7 +159,7 @@ func TestAlertRulesCRUD(t *testing.T) {
 		t.Fatalf("delete: %d %s", code, b)
 	}
 	// The stored target is sealed.
-	if n := e.count(`SELECT count(*) FROM notification_channels WHERE convert_from(target, 'UTF8') LIKE '%hooks.example.com%'`); n != 0 {
+	if n := e.count(`SELECT count(*) FROM notification_channels WHERE position(convert_to('hooks.example.com', 'UTF8') in target) > 0`); n != 0 {
 		t.Fatal("a channel target is stored in plain text")
 	}
 }
