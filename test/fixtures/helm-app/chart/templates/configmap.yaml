@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# The name carries a hash of the message, so another message is another
+# ConfigMap: the old one is pruned.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-banner-{{ .Values.message | sha256sum | trunc 8 }}
+data:
+  message: {{ .Values.message | quote }}

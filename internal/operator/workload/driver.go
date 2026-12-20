@@ -49,6 +49,14 @@ type Driver interface {
 	Endpoints(in Input) []Endpoint
 }
 
+// Pruner is implemented by drivers whose objects have names of their own
+// (manifests, helm), so the operator cannot find the ones a newer release
+// dropped by name: it deletes objects of these kinds that carry the
+// environment and bundle labels and are not in the new render.
+type Pruner interface {
+	PruneKinds() []client.Object
+}
+
 // Sleeper is implemented by drivers that can scale to zero (previews).
 // Sleep and Wake transform rendered objects; they never add or remove an
 // object kind the driver does not list in Kinds.
@@ -81,6 +89,9 @@ type Input struct {
 	RolloutTimeoutSeconds int32
 	// Features are per-release switches later packages turn on.
 	Features Features
+	// Bundle is the release's manifest bundle (workload types manifests and
+	// helm), read from object storage by the operator.
+	Bundle []byte
 }
 
 // Scaling is the replica policy. Production uses an HPA between Min and Max;

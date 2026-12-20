@@ -17,6 +17,8 @@ import (
 //go:embed next-isr/package.json next-isr/package-lock.json next-isr/ployd.toml next-isr/next.config.mjs next-isr/tsconfig.json next-isr/app next-isr/public
 //go:embed worker-app/package.json worker-app/package-lock.json worker-app/ployd.toml worker-app/worker.js
 //go:embed image-app/ployd.toml
+//go:embed manifests-app/ployd.toml manifests-app/k8s
+//go:embed helm-app/ployd.toml helm-app/values.yaml helm-app/chart
 var files embed.FS
 
 // Repo is a fixture repository the fake GitHub serves.
@@ -35,6 +37,8 @@ func Repos() []Repo {
 		{Owner: "acme", Name: "sqlite-app", Files: sub("sqlite-app")},
 		{Owner: "acme", Name: "worker-app", Files: sub("worker-app")},
 		{Owner: "acme", Name: "image-app", Files: sub("image-app")},
+		{Owner: "acme", Name: "manifests-app", Files: sub("manifests-app")},
+		{Owner: "acme", Name: "helm-app", Files: sub("helm-app")},
 	}, BenchRepos()...)
 }
 
@@ -67,6 +71,16 @@ func ImageApp() fs.FS { return sub("image-app") }
 
 // ImageAppText is a sentence of the image's home page.
 const ImageAppText = "Welcome to nginx!"
+
+// ManifestsApp is test/fixtures/manifests-app (WP-29), served as
+// acme/manifests-app: a Kustomize directory (nginx Deployment and Service,
+// a generated ConfigMap) deployed as a manifests workload.
+func ManifestsApp() fs.FS { return sub("manifests-app") }
+
+// HelmApp is test/fixtures/helm-app (WP-29), served as acme/helm-app: a
+// small chart (nginx Deployment, Service, a ConfigMap named after its
+// message, and a hook that must not run) deployed as a helm workload.
+func HelmApp() fs.FS { return sub("helm-app") }
 
 // NextISR is test/fixtures/next-isr (WP-15), served as acme/next-isr: a
 // Next.js server with an ISR page and revalidatePath, whose config the

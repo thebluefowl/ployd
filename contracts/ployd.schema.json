@@ -71,6 +71,28 @@
         "ref": { "type": "string", "pattern": "^[^/]+/[^@]+(:[^:@/]+)?(@sha256:[0-9a-f]{64})?$", "description": "<registry-host>/<repository>:<tag> or @sha256:<digest>. A tag is resolved to its digest at each deploy; latest is refused." }
       }
     },
+    "manifests": {
+      "type": "object",
+      "description": "Deploy Kubernetes YAML or a Kustomize directory from the repo. The build renders it into a bundle the operator applies to the team namespace (production only). Objects must be in the team namespace (or name none) and of an allowed kind: Deployment, StatefulSet, Service (ClusterIP), ConfigMap, ServiceAccount, HorizontalPodAutoscaler, PodDisruptionBudget, Job, CronJob. Pods may not use hostPath, host namespaces, privileged mode or added capabilities. Ployd sets its labels on every object and adds the environment's variables to every container. Objects a later release no longer has are deleted. Replaces [server].",
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "description": "Directory with a kustomization.yaml, or with the YAML files (relative to the project root). Default: the root." },
+        "expose": { "$ref": "#/$defs/expose" }
+      }
+    },
+    "helm": {
+      "type": "object",
+      "description": "Deploy a Helm chart, rendered at build time like [manifests] (same guardrails, prune and rollback). Helm hooks are not run (skipped with a warning); chart CRDs are not installed.",
+      "required": ["chart"],
+      "additionalProperties": false,
+      "properties": {
+        "chart": { "type": "string", "description": "A chart directory in the repo, or oci://<registry-host>/<repository> (the registry must be on the install's ployd.chartRegistries)." },
+        "version": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$", "description": "The chart version; required for an oci:// chart, not allowed for one in the repo." },
+        "values": { "type": "array", "items": { "type": "string" }, "description": "Values files in the repo, merged in order (later wins)." },
+        "name": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 53, "description": "The Helm release name (.Release.Name). Default: the project's slug." },
+        "expose": { "$ref": "#/$defs/expose" }
+      }
+    },
     "deploy": {
       "type": "object",
       "additionalProperties": false,
@@ -149,6 +171,16 @@
     }
   },
   "$defs": {
+    "expose": {
+      "type": "object",
+      "description": "The Service of the bundle that takes HTTP traffic; Ployd routes the environment's hostnames to it.",
+      "required": ["service", "port"],
+      "additionalProperties": false,
+      "properties": {
+        "service": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "One of the Service's ports." }
+      }
+    },
     "duration": {
       "type": "string",
       "description": "Go duration: \"90s\", \"10m\", \"1h30m\".",

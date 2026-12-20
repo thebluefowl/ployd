@@ -28,6 +28,14 @@ import (
 //     outside ployd.imageRegistries is refused, and a rollback runs the
 //     first digest again.
 //
+//   - manifests (acme/manifests-app) and helm (acme/helm-app): a Kustomize
+//     directory and a chart in the repo, rendered at build time into a
+//     bundle and applied to the team namespace. Each serves nginx through
+//     the Gateway; a second push changes a generated ConfigMap's name, so
+//     the old one is pruned; a rollback applies the first bundle again and
+//     prunes the second's. A bundle with a Secret is refused at build, and
+//     the chart's Helm hook never runs.
+//
 // Runs only with PLOYD_E2E_WORKLOADS=1 (CI job e2e-workloads): a server
 // build and two image pulls from Docker Hub do not fit the main e2e job.
 
@@ -246,4 +254,159 @@ func TestImageDeploysAndRollsBack(t *testing.T) {
 		t.Fatalf("after the rollback the pod image is %q, want %q", got, nginxImage)
 	}
 	waitForPage(t, client, "https://"+host+"/", fixtures.ImageAppText)
+}
+
+// bundleObjects lists the names of a project's bundle objects of one kind.
+func bundleObjects(t *testing.T, ns, projectID, kind string) []string {
+	t.Helper()
+	out, err := runE(30*time.Second, "kubectl", "-n", ns, "get", kind, "-l", "ployd.dev/project="+projectID+",ployd.dev/bundle=true",
+		"-o", `jsonpath={range .items[*]}{.metadata.name}{"\n"}{end}`)
+	if err != nil {
+		t.Fatalf("get %s: %v %s", kind, err, out)
+	}
+	return strings.Fields(out)
+}
+
+// onlyBundleObject waits for a bundle to hold exactly one object of kind
+// whose name starts with prefix, and returns the name.
+func onlyBundleObject(t *testing.T, ns, projectID, kind, prefix, not string) string {
+	t.Helper()
+	var name string
+	waitFor(t, probeTimeout, "one "+kind+" "+prefix+"*", func() error {
+		names := bundleObjects(t, ns, projectID, kind)
+		if len(names) != 1 || !strings.HasPrefix(names[0], prefix) || names[0] == not {
+			return fmt.Errorf("%s %v", kind, names)
+		}
+		name = names[0]
+		return nil
+	})
+	return name
+}
+
+func waitForFailedBuild(t *testing.T, api *apiClient, projectID, sha, want string) {
+	t.Helper()
+	waitFor(t, buildTimeout, "the build of "+sha[:12]+" to fail", func() error {
+		var list struct {
+			Items []build `json:"items"`
+		}
+		api.must(t, http.StatusOK, http.MethodGet, "/api/v1/projects/"+projectID+"/builds?branch=main&limit=50", nil, &list)
+		for _, b := range list.Items {
+			if b.CommitSHA == sha && b.Status == "failed" {
+				if log := api.buildLog(b.ID); !strings.Contains(log, want) {
+					t.Fatalf("build log %q does not say %q", log, want)
+				}
+				return nil
+			}
+		}
+		return fmt.Errorf("no failed build of %s yet", sha[:12])
+	})
+}
+
+// deployBundleApp is the shared body of the manifests and helm tests: the
+// first release serves and owns one ConfigMap (kind cm, name prefix), a
+// second push that changes it replaces the ConfigMap (the old one is
+// pruned), and a rollback brings the first one back.
+func deployBundleApp(t *testing.T, repo, slug, cmPrefix, file, from, to string, fsys fs.FS, secret map[string]string, check func(ns, projectID string)) {
+	api, gh, team := workloadsE2E(t)
+	p := ensureProject(t, api, gh, team, repo, slug)
+	ns := teamNamespace(t, team)
+	host := slug + "." + env("PLOYD_E2E_MAIN_DOMAIN", "ployd.test")
+	t.Cleanup(func() {
+		if t.Failed() {
+			out, _ := runE(30*time.Second, "kubectl", "-n", ns, "get", "deploy,rs,pods,svc,cm,httproute,penv,prel", "-o", "wide")
+			desc, _ := runE(30*time.Second, "kubectl", "-n", ns, "describe", "deploy,pods")
+			dumpDiagnostics(t, "workload-"+slug, out, desc)
+		}
+	})
+	releaseOf := func(deploy string) string {
+		out, _ := runE(30*time.Second, "kubectl", "-n", ns, "get", "deploy", deploy, "-o", `jsonpath={.metadata.labels.ployd\.dev/release}`)
+		return strings.TrimSpace(out)
+	}
+
+	sha := fakePush(t, gh, map[string]any{"repo": repo, "branch": "main"})
+	waitForBuild(t, api, p.ID, sha)
+	_, first, firstID := runningRelease(t, ns, p.ID, "the first release to run", "")
+	client := edgeClient(t)
+	waitForPage(t, client, "https://"+host+"/", fixtures.ImageAppText)
+	cm1 := onlyBundleObject(t, ns, p.ID, "cm", cmPrefix, "")
+	check(ns, p.ID)
+
+	// A Secret is not an allowed kind: the build fails and the release keeps serving.
+	shaBad := fakePush(t, gh, map[string]any{"repo": repo, "branch": "main", "message": "A Secret",
+		"files": secret})
+	waitForFailedBuild(t, api, p.ID, shaBad, "Secret")
+	if _, _, cur := productionState(t, ns, p.ID); cur != first {
+		t.Fatalf("current release moved to %s after a refused bundle", cur)
+	}
+
+	// Second push: the generated ConfigMap has another name, the old one is pruned.
+	src, err := fs.ReadFile(fsys, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha2 := fakePush(t, gh, map[string]any{"repo": repo, "branch": "main", "message": "Second generation",
+		"files": map[string]string{file: strings.Replace(string(src), from, to, 1)}})
+	waitForBuild(t, api, p.ID, sha2)
+	envID, second, _ := runningRelease(t, ns, p.ID, "the second release to run", first)
+	cm2 := onlyBundleObject(t, ns, p.ID, "cm", cmPrefix, cm1)
+	waitFor(t, probeTimeout, "the Deployment to run the second release", func() error {
+		if got := releaseOf(deployName(t, ns, p.ID)); got != strings.Replace(second, "-", "_", 1) {
+			return fmt.Errorf("release label %q", got)
+		}
+		return nil
+	})
+
+	// Rollback: the first bundle is applied again, the second's ConfigMap pruned.
+	rollbackTo(t, api, envID, firstID)
+	_, third, _ := runningRelease(t, ns, p.ID, "the rollback to run", second)
+	if got := onlyBundleObject(t, ns, p.ID, "cm", cmPrefix, cm2); got != cm1 {
+		t.Fatalf("after the rollback the ConfigMap is %s, want %s", got, cm1)
+	}
+	waitFor(t, probeTimeout, "the Deployment to run the rollback", func() error {
+		if got := releaseOf(deployName(t, ns, p.ID)); got != strings.Replace(third, "-", "_", 1) {
+			return fmt.Errorf("release label %q", got)
+		}
+		return nil
+	})
+	waitForPage(t, client, "https://"+host+"/", fixtures.ImageAppText)
+}
+
+func deployName(t *testing.T, ns, projectID string) string {
+	t.Helper()
+	names := bundleObjects(t, ns, projectID, "deploy")
+	if len(names) != 1 {
+		t.Fatalf("deployments %v", names)
+	}
+	return names[0]
+}
+
+func TestManifestsDeploysAndRollsBack(t *testing.T) {
+	kust, err := fs.ReadFile(fixtures.ManifestsApp(), "k8s/kustomization.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := map[string]string{"k8s/kustomization.yaml": string(kust) + "secretGenerator:\n  - name: s\n    literals: [a=b]\n"}
+	deployBundleApp(t, "acme/manifests-app", "manifests-app", "banner-", "k8s/kustomization.yaml", "text=v1", "text=v2",
+		fixtures.ManifestsApp(), secret, func(ns, projectID string) {
+			if got := bundleObjects(t, ns, projectID, "svc"); len(got) != 1 || got[0] != "web" {
+				t.Fatalf("services %v", got)
+			}
+			if got := deployName(t, ns, projectID); got != "web" {
+				t.Fatalf("deployment %s", got)
+			}
+		})
+}
+
+func TestHelmDeploysAndRollsBack(t *testing.T) {
+	secret := map[string]string{"chart/templates/secret.yaml": "apiVersion: v1\nkind: Secret\nmetadata: {name: s}\n"}
+	deployBundleApp(t, "acme/helm-app", "helm-app", "hello-banner-", "values.yaml", "message: v1", "message: v2",
+		fixtures.HelmApp(), secret, func(ns, projectID string) {
+			if got := deployName(t, ns, projectID); got != "hello-web" {
+				t.Fatalf("deployment %s", got)
+			}
+			// The chart's pre-install hook Job is never run.
+			if out, _ := runE(30*time.Second, "kubectl", "-n", ns, "get", "jobs", "-o", "name"); strings.Contains(out, "hello-hook") {
+				t.Fatalf("the Helm hook ran: %s", out)
+			}
+		})
 }

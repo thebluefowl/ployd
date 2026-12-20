@@ -29,13 +29,18 @@ import (
 	"sync"
 	"time"
 
+	"helm.sh/helm/v3/pkg/chart"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
 	"github.com/thebluefowl/ployd/internal/build"
 	"github.com/thebluefowl/ployd/internal/build/logs"
 	"github.com/thebluefowl/ployd/internal/build/objstore"
 	"github.com/thebluefowl/ployd/internal/build/plan"
 	"github.com/thebluefowl/ployd/internal/build/pods"
+	"github.com/thebluefowl/ployd/internal/build/render"
 	"github.com/thebluefowl/ployd/internal/build/source"
 	"github.com/thebluefowl/ployd/internal/build/turbocache"
+	"github.com/thebluefowl/ployd/internal/bundle"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/jobs"
 	"github.com/thebluefowl/ployd/internal/previews"
@@ -92,6 +97,12 @@ type Config struct {
 	// or host/path prefix) an image project may deploy from (WP-29); empty
 	// refuses image projects.
 	ImageRegistries []string
+	// ChartRegistries is the platform admin's allowlist of OCI registries
+	// (host, or host/path prefix) a helm project may pull a chart from
+	// (WP-29); empty refuses chart references, not charts in the repo.
+	ChartRegistries []string
+	// PullChart fetches an oci:// chart (default render.PullOCI).
+	PullChart func(ctx context.Context, ref plan.ChartRef, version string) (*chart.Chart, error)
 	// ResolveImage turns a tag into its digest (default ResolveDigest).
 	ResolveImage func(context.Context, plan.ImageRef) (string, error)
 }
@@ -340,6 +351,9 @@ type prepared struct {
 	production bool
 	// imageRepo is <registry>/<team>/<project> for server builds.
 	imageRepo string
+	// bundleKey and bundleDigest are a manifests or helm project's rendered
+	// bundle, already in object storage.
+	bundleKey, bundleDigest string
 	// imageRef is an image project's <repo>@sha256:..., resolved and
 	// checked against the allowlist before anything else runs.
 	imageRef string
@@ -378,6 +392,9 @@ func (s *Scheduler) execute(ctx context.Context, j db.BuildJob, adopted bool) {
 		say("Image %s: nothing to build", prep.imageRef)
 		_, d, _ := strings.Cut(prep.imageRef, "@")
 		err = s.publish(ctx, j, prep, started, "", *j.ReleaseID, nil, &serverImage{ref: prep.imageRef, digest: d})
+	} else if err == nil && prep.bundleKey != "" {
+		say("Bundle %s: nothing to build", prep.bundleDigest)
+		err = s.publish(ctx, j, prep, started, "", *j.ReleaseID, nil, nil)
 	} else if err == nil {
 		var st pods.State
 		st, err = s.runPods(ctx, j, prep, buf)
@@ -455,6 +472,10 @@ func (s *Scheduler) prepare(ctx context.Context, j db.BuildJob, buf *logs.Buffer
 		if err := s.resolveImage(ctx, p); err != nil {
 			return nil, err
 		}
+	case plan.WorkloadManifests, plan.WorkloadHelm:
+		if err := s.renderBundle(ctx, p, snap, j, buf); err != nil {
+			return nil, err
+		}
 	case plan.WorkloadNodeServer, plan.WorkloadWorker:
 		if s.cfg.Registry == "" {
 			return nil, fail(pods.ReasonError, "%s is a server app and this install has no image registry (values registry)", p.plan.Framework)
@@ -509,7 +530,7 @@ func (s *Scheduler) prepare(ctx context.Context, j db.BuildJob, buf *logs.Buffer
 			}
 		}
 	}
-	if !ok && p.plan.Workload != plan.WorkloadImage {
+	if !ok && p.plan.Workload != plan.WorkloadImage && p.bundleKey == "" {
 		return nil, fail(pods.ReasonError, "Node.js %s is not available in the builder (available: %s)",
 			p.plan.Node, strings.Join(keys(s.cfg.Images), ", "))
 	}
@@ -927,6 +948,13 @@ const maxStaticPaths = 63
 func (s *Scheduler) finishReused(ctx context.Context, j db.BuildJob, p *prepared, started time.Time) error {
 	old := p.reusable
 	var img *serverImage
+	if p.bundleKey != "" {
+		// A bundle is addressed by digest: the release only names it.
+		if p.env == nil || old.EnvironmentID == p.env.ID {
+			return s.publish(ctx, j, p, started, "", old.ID, &old.ID, nil)
+		}
+		return s.publish(ctx, j, p, started, "", *j.ReleaseID, &old.ID, nil)
+	}
 	if plan.IsServerImage(old.Workload) || old.Workload == plan.WorkloadImage {
 		if old.ImageRef == nil {
 			return fmt.Errorf("release %s has no image to reuse", old.ID)
@@ -1045,6 +1073,9 @@ func (s *Scheduler) publish(ctx context.Context, j db.BuildJob, p *prepared, sta
 						cfg["staticManifestKey"] = k
 						cfg["staticPaths"] = img.staticPaths
 					}
+				} else if p.bundleKey != "" {
+					rel.Workload = p.plan.Workload
+					cfg["bundleKey"], cfg["bundleDigest"] = p.bundleKey, p.bundleDigest
 				} else {
 					cfg["manifestKey"] = manifestKey
 				}
@@ -1204,4 +1235,52 @@ func (s *Scheduler) resolveImage(ctx context.Context, p *prepared) error {
 	p.plan.Image.Digest = ref.Digest
 	p.imageRef = ref.Repo() + "@" + ref.Digest
 	return nil
+}
+
+// renderBundle renders a manifests or helm project into its bundle, checks
+// it against the guardrails for the team's namespace and stores it by
+// content. The digest goes into the plan, so a chart that changed under a
+// version is a new build key.
+func (s *Scheduler) renderBundle(ctx context.Context, p *prepared, snap *source.Snapshot, j db.BuildJob, buf *logs.Buffer) error {
+	if s.Objects == nil {
+		return fail(pods.ReasonError, "%s projects need object storage for the rendered bundle", p.plan.Workload)
+	}
+	if !p.production {
+		return fail(pods.ReasonError, "%s projects deploy production only: their objects keep the names the repository gives them, so a preview would collide with production", p.plan.Workload)
+	}
+	team, err := s.Store.Teams.Get(ctx, p.project.TeamID)
+	if err != nil {
+		return err
+	}
+	var objs []*unstructured.Unstructured
+	var expose *plan.Expose
+	if m := p.plan.Manifests; m != nil {
+		expose = m.Expose
+		objs, err = render.Manifests(snap, p.plan.Root, *m)
+	} else {
+		h := p.plan.Helm
+		expose = h.Expose
+		var res render.Result
+		res, err = render.Helm(ctx, snap, *h, render.HelmConfig{Namespace: team.Namespace, Name: p.project.Slug,
+			ChartRegistries: s.cfg.ChartRegistries, Pull: s.cfg.PullChart})
+		for _, w := range res.Warnings {
+			_, _ = fmt.Fprintf(buf, "warning: %s\n", w)
+		}
+		objs = res.Objects
+	}
+	if err != nil {
+		return fail(pods.ReasonError, "%v", err)
+	}
+	data, digest, err := render.Bundle(objs, team.Namespace, expose)
+	if err != nil {
+		return fail(pods.ReasonError, "%v", err)
+	}
+	p.bundleDigest, p.bundleKey = digest, bundle.Key(digest)
+	if p.plan.Manifests != nil {
+		p.plan.Manifests.Digest = digest
+	} else {
+		p.plan.Helm.Digest = digest
+	}
+	_, _ = fmt.Fprintf(buf, "==> %s: %d objects, bundle %s\n", p.plan.Workload, len(objs), digest)
+	return s.Objects.Put(ctx, p.bundleKey, data, "application/yaml")
 }

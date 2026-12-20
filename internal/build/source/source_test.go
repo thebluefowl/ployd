@@ -236,3 +236,21 @@ func TestTreeHashWatch(t *testing.T) {
 		t.Error("watch docs reacted to packages/other")
 	}
 }
+
+// WP-29: the YAML, template and values files a manifests or helm render
+// reads are kept; dependencies and big files are not.
+func TestSnapshotKeepsBundleFiles(t *testing.T) {
+	s, err := source.ReadSnapshot(bytes.NewReader(buildtest.TarGz(t, map[string]string{
+		"k8s/a.yaml": "a: 1", "chart/templates/_helpers.tpl": "x", "values.json": "{}", "src/main.go": "package main",
+		"node_modules/x/c.yaml": "c: 1", "k8s/big.yaml": strings.Repeat("a", 300<<10),
+	})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]bool{"k8s/a.yaml": true, "chart/templates/_helpers.tpl": true, "values.json": true,
+		"src/main.go": false, "node_modules/x/c.yaml": false, "k8s/big.yaml": false} {
+		if _, err := s.Read(p); (err == nil) != want {
+			t.Errorf("%s kept = %v, want %v", p, err == nil, want)
+		}
+	}
+}

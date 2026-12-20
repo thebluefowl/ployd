@@ -244,6 +244,15 @@ func TestUnknownWorkloadTypeRejected(t *testing.T) {
 	r = nodeRelease()
 	r.Spec.Workload.Type = v1alpha1.WorkloadImage
 	mustReject(t, "image without image", k8sClient.Create(ctx, r), "image is required")
+	for _, typ := range []v1alpha1.WorkloadType{v1alpha1.WorkloadManifests, v1alpha1.WorkloadHelm} {
+		r = nodeRelease()
+		r.Spec.Workload.Type = typ
+		mustReject(t, string(typ)+" without its member", k8sClient.Create(ctx, r), string(typ)+" is required")
+	}
+	r = spaRelease()
+	r.Spec.Workload = v1alpha1.Workload{Type: v1alpha1.WorkloadManifests, Manifests: &v1alpha1.BundleWorkload{
+		BundleKey: "bundles/not-a-digest.yaml", Digest: "sha256:" + strings.Repeat("0", 64)}}
+	mustReject(t, "bundle key", k8sClient.Create(ctx, r), "spec.workload.manifests.bundleKey")
 }
 
 func TestBadHostnameRejected(t *testing.T) {

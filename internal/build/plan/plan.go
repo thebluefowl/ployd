@@ -40,6 +40,8 @@ const (
 	WorkloadNodeServer = "node-server"
 	WorkloadWorker     = "worker"
 	WorkloadImage      = "image"
+	WorkloadManifests  = "manifests"
+	WorkloadHelm       = "helm"
 )
 
 // IsServerImage says whether a workload runs an image the build pod makes
@@ -112,6 +114,10 @@ type Plan struct {
 	Worker *Worker `json:"worker,omitempty"`
 	// Image is set for image workloads: nothing is built.
 	Image *Image `json:"image,omitempty"`
+	// Manifests and Helm are set for those workloads: the build renders a
+	// bundle of Kubernetes objects.
+	Manifests *Manifests `json:"manifests,omitempty"`
+	Helm      *Helm      `json:"helm,omitempty"`
 	// Next is set for Next.js apps (WP-15).
 	Next *Next `json:"next,omitempty"`
 	// Jobs are ployd.toml's [[jobs]] (jobs.go), imported by ployd-api from
@@ -173,8 +179,12 @@ type tomlFile struct {
 	Server tomlServer  `toml:"server"`
 	Worker *tomlWorker `toml:"worker"`
 	Image  *tomlImage  `toml:"image"`
-	Jobs   []Job       `toml:"jobs"`
-	Deploy tomlDeploy  `toml:"deploy"`
+	// [manifests] and [helm] (WP-29): render Kubernetes YAML, Kustomize or
+	// a Helm chart into a bundle the operator applies.
+	Manifests *tomlManifests `toml:"manifests"`
+	Helm      *tomlHelm      `toml:"helm"`
+	Jobs      []Job          `toml:"jobs"`
+	Deploy    tomlDeploy     `toml:"deploy"`
 }
 
 type packageJSON struct {
@@ -229,8 +239,17 @@ func Resolve(files Files, proj Project) (Plan, error) {
 		return Plan{}, err
 	}
 	p := Plan{Root: root, Watch: cfg.Build.Watch}
-	if cfg.Worker != nil && cfg.Image != nil {
-		return Plan{}, errors.New("plan: ployd.toml has both [worker] and [image]: a project is one workload")
+	n := 0
+	for _, set := range []bool{cfg.Worker != nil, cfg.Image != nil, cfg.Manifests != nil, cfg.Helm != nil} {
+		if set {
+			n++
+		}
+	}
+	if n > 1 {
+		return Plan{}, errors.New("plan: ployd.toml has more than one of [worker], [image], [manifests] and [helm]: a project is one workload")
+	}
+	if cfg.Manifests != nil || cfg.Helm != nil {
+		return resolveBundle(p, cfg)
 	}
 	if cfg.Image != nil {
 		return resolveImage(p, cfg)

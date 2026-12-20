@@ -1613,7 +1613,7 @@ export interface components {
          * @description The Release workload discriminator. Later types (stateful, manifests, helm) are added without changing these.
          * @enum {string}
          */
-        WorkloadType: "spa" | "node-server" | "worker" | "image";
+        WorkloadType: "spa" | "node-server" | "worker" | "image" | "manifests" | "helm";
         /** @enum {string} */
         PreviewMode: "none" | "pr" | "branch";
         Repo: {

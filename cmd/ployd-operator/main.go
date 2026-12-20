@@ -100,6 +100,7 @@ func main() {
 	// without PLOYD_S3_ENDPOINT only its end is kept, in the event.
 	if s3, ok := objstore.FromEnv(); ok {
 		pre.Logs = s3
+		wl.Bundles = s3
 		sq := &wl.NodeServer.SQLite
 		sq.Endpoint, sq.Bucket, sq.Region, sq.AccessKey, sq.SecretKey = s3.Endpoint, s3.Bucket, s3.Region, s3.AccessKey, s3.SecretKey
 	}

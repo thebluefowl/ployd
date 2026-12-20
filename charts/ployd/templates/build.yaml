@@ -171,6 +171,10 @@ spec:
             # deploy from; the same list is PloydConfig spec.imageRegistries.
             - name: PLOYD_IMAGE_REGISTRIES
               value: {{ compact (.Values.ployd.imageRegistries | default list) | join "," | quote }}
+            # WP-29: OCI registries a helm project (ployd.toml [helm]) may
+            # pull a chart from; the same list is PloydConfig spec.chartRegistries.
+            - name: PLOYD_CHART_REGISTRIES
+              value: {{ compact (.Values.ployd.chartRegistries | default list) | join "," | quote }}
             - name: PLOYD_BUILDKIT_IMAGE
               value: {{ .Values.build.serverImages.buildkitImage | quote }}
             - name: PLOYD_RAILPACK_FRONTEND

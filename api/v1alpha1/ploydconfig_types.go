@@ -33,6 +33,11 @@ type PloydConfigSpec struct {
 	// change it.
 	// +optional
 	ImageRegistries []string `json:"imageRegistries,omitempty"`
+	// ChartRegistries are the OCI registries (host, or host/path prefix) a
+	// helm project may pull a chart from. Empty refuses chart references;
+	// charts inside the repo need no entry.
+	// +optional
+	ChartRegistries []string `json:"chartRegistries,omitempty"`
 	// MaxPreviews caps running server-app previews install-wide.
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:default=10

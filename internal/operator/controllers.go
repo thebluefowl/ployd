@@ -23,6 +23,8 @@ import (
 
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
 	"github.com/thebluefowl/ployd/internal/operator/workload"
+	"github.com/thebluefowl/ployd/internal/operator/workload/helm"
+	"github.com/thebluefowl/ployd/internal/operator/workload/manifests"
 )
 
 // PloydConfigName is the one install-wide PloydConfig.
@@ -111,6 +113,8 @@ func (r *ReleaseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		status, reason, msg = metav1.ConditionTrue, "ImageRecorded", w.Worker.Image
 	case w.Image != nil && w.Image.Image != "":
 		status, reason, msg = metav1.ConditionTrue, "ImageRecorded", w.Image.Image
+	case bundleOf(&rel) != nil:
+		status, reason, msg = metav1.ConditionTrue, "BundleRecorded", bundleOf(&rel).BundleKey
 	}
 	return ctrl.Result{}, setReady(ctx, r.Client, &rel, &rel.Status.Conditions, nil, status, reason, msg)
 }
@@ -262,6 +266,8 @@ func setupControllers(mgr ctrl.Manager, store *Store, p *Projector, cfg Config) 
 		workload.Worker{DefaultGraceSeconds: nodeServer.DefaultGraceSeconds, CPURequest: nodeServer.CPURequest,
 			CrashLoopRestarts: nodeServer.CrashLoopRestarts},
 		workload.Image{NodeServer: nodeServer},
+		manifests.Driver{CrashLoopRestarts: nodeServer.CrashLoopRestarts},
+		helm.New(nodeServer.CrashLoopRestarts),
 	)
 	if err != nil {
 		return err
