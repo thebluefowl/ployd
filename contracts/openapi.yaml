@@ -64,6 +64,8 @@ tags:
   - name: releases
   - name: domains
   - name: databases
+  - name: metrics
+  - name: alerts
   - name: jobs
   - name: tokens
   - name: events
@@ -1723,6 +1725,197 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  # --------------------------------------------------- metrics and alerts
+  /environments/{environment}/metrics:
+    parameters:
+      - $ref: "#/components/parameters/EnvironmentId"
+    get:
+      tags: [metrics]
+      operationId: getEnvironmentMetrics
+      summary: One metric series of an environment (WP-20 b)
+      description: |
+        One of a fixed set of named series over a time range. The query is
+        built server-side from the environment's team, project and
+        environment; there is no way to send PromQL. `requests`, `errors`,
+        `error_rate`, `latency_p50` and `latency_p95` come from ployd-edge
+        (what the edge serves: static sites, previews, protected apps);
+        `cpu` and `memory` from the environment's pods. With observability
+        lite, full or external (a Prometheus) the answer is a time series
+        (`source` prometheus). With `off` only `cpu` and `memory` are
+        offered: one point with the current usage from metrics-server
+        (`source` metrics-server, `current` true); the other series answer 501.
+      x-ployd-phase: 2
+      x-ployd-permission: view
+      parameters:
+        - name: series
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/MetricSeries" }
+        - { name: start, in: query, description: "Default: one hour before `end`.", schema: { type: string, format: date-time } }
+        - { name: end, in: query, description: "Default: now.", schema: { type: string, format: date-time } }
+        - name: step
+          in: query
+          description: "Seconds between points. Default: the range divided into about 60 points, at least 15."
+          schema: { type: integer, minimum: 15, maximum: 86400 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvironmentMetrics" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "501": { description: "Metrics are not available (not running in a cluster, or the series needs Prometheus)" }
+        "502": { description: "Prometheus did not answer" }
+  /environments/{environment}/alert-rules:
+    parameters:
+      - $ref: "#/components/parameters/EnvironmentId"
+    get:
+      tags: [alerts]
+      operationId: listAlertRules
+      description: The environment's alert rules.
+      x-ployd-phase: 2
+      x-ployd-permission: view
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AlertRule" }
+    post:
+      tags: [alerts]
+      operationId: createAlertRule
+      description: |
+        Watches one named series of the environment. ployd-operator turns the
+        rules into a Prometheus rule file, so rules fire only with
+        observability lite, full or external (with `external`, load the
+        ConfigMap `ployd-alert-rules` into your Prometheus). A firing rule
+        emits `alert.fired` (and `alert.resolved`) and notifies its channels.
+      x-ployd-phase: 2
+      x-ployd-permission: project:admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AlertRuleCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlertRule" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /alert-rules/{alertRule}:
+    parameters:
+      - $ref: "#/components/parameters/AlertRuleId"
+    get:
+      tags: [alerts]
+      operationId: getAlertRule
+      x-ployd-phase: 2
+      x-ployd-permission: view
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlertRule" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [alerts]
+      operationId: updateAlertRule
+      x-ployd-phase: 2
+      x-ployd-permission: project:admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AlertRuleUpdate" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlertRule" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [alerts]
+      operationId: deleteAlertRule
+      x-ployd-phase: 2
+      x-ployd-permission: project:admin
+      responses:
+        "204": { description: "Deleted" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /teams/{team}/notification-channels:
+    parameters:
+      - $ref: "#/components/parameters/TeamId"
+    get:
+      tags: [alerts]
+      operationId: listNotificationChannels
+      description: The team's notification channels. Webhook and Slack URLs are never returned in full.
+      x-ployd-phase: 2
+      x-ployd-permission: view
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/NotificationChannel" }
+    post:
+      tags: [alerts]
+      operationId: createNotificationChannel
+      description: |
+        Email needs a mail server on the install (`PLOYD_SMTP_ADDR`). Slack
+        and webhook URLs are stored encrypted and called through Ployd's
+        outbound guard (private and metadata addresses are refused).
+      x-ployd-phase: 2
+      x-ployd-permission: project:admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotificationChannelCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationChannel" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /notification-channels/{channel}:
+    parameters:
+      - name: channel
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      tags: [alerts]
+      operationId: deleteNotificationChannel
+      description: Rules stop sending to it.
+      x-ployd-phase: 2
+      x-ployd-permission: project:admin
+      responses:
+        "204": { description: "Deleted" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   # ---------------------------------------------------------------- jobs
   /projects/{project}/jobs:
     parameters:
@@ -2004,6 +2197,11 @@ components:
       in: path
       required: true
       description: External database connection ID.
+      schema: { type: string }
+    AlertRuleId:
+      name: alertRule
+      in: path
+      required: true
       schema: { type: string }
     BuildId:
       name: build
@@ -2648,6 +2846,91 @@ components:
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/RuntimeLogLine" } }
         nextCursor: { type: string }
+
+    MetricSeries:
+      type: string
+      description: |
+        requests (requests/s), errors (5xx responses/s), error_rate (share
+        of responses that are 5xx, 0..1), latency_p50 and latency_p95
+        (seconds), cpu (cores), memory (working set, bytes).
+      enum: [requests, errors, error_rate, latency_p50, latency_p95, cpu, memory]
+    EnvironmentMetrics:
+      type: object
+      required: [series, unit, source, current, points]
+      properties:
+        series: { $ref: "#/components/schemas/MetricSeries" }
+        unit: { type: string }
+        source: { type: string, enum: [prometheus, metrics-server] }
+        current: { type: boolean, description: "True: one point with the usage now, no history." }
+        points:
+          type: array
+          items:
+            type: object
+            required: [at, value]
+            properties:
+              at: { type: string, format: date-time }
+              value: { type: number, format: double }
+    AlertRule:
+      type: object
+      required: [id, environmentId, name, series, op, threshold, forSeconds, severity, channelIds, enabled, state, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        environmentId: { type: string }
+        name: { type: string }
+        series: { $ref: "#/components/schemas/MetricSeries" }
+        op: { type: string, enum: [gt, lt], description: "Fires while the series is above (gt) or below (lt) the threshold." }
+        threshold: { type: number, format: double }
+        forSeconds: { type: integer, minimum: 0, maximum: 86400 }
+        severity: { type: string, enum: [info, warning, critical] }
+        channelIds: { type: array, items: { type: string } }
+        enabled: { type: boolean }
+        state: { type: string, enum: [ok, firing] }
+        firingSince: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    AlertRuleCreate:
+      type: object
+      required: [name, series, threshold]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        series: { $ref: "#/components/schemas/MetricSeries" }
+        op: { type: string, enum: [gt, lt], default: gt }
+        threshold: { type: number, format: double }
+        forSeconds: { type: integer, minimum: 0, maximum: 86400, default: 60 }
+        severity: { type: string, enum: [info, warning, critical], default: warning }
+        channelIds: { type: array, maxItems: 20, items: { type: string }, description: "Channels of the environment's team." }
+        enabled: { type: boolean, default: true }
+    AlertRuleUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        series: { $ref: "#/components/schemas/MetricSeries" }
+        op: { type: string, enum: [gt, lt] }
+        threshold: { type: number, format: double }
+        forSeconds: { type: integer, minimum: 0, maximum: 86400 }
+        severity: { type: string, enum: [info, warning, critical] }
+        channelIds: { type: array, maxItems: 20, items: { type: string } }
+        enabled: { type: boolean }
+    NotificationChannelKind:
+      type: string
+      enum: [email, slack, webhook]
+    NotificationChannel:
+      type: object
+      required: [id, teamId, name, kind, target, createdAt]
+      properties:
+        id: { type: string }
+        teamId: { type: string }
+        name: { type: string }
+        kind: { $ref: "#/components/schemas/NotificationChannelKind" }
+        target: { type: string, description: "The addresses of an email channel; for Slack and webhook only the URL's host." }
+        createdAt: { type: string, format: date-time }
+    NotificationChannelCreate:
+      type: object
+      required: [name, kind, target]
+      properties:
+        name: { type: string, description: "Lowercase letters, digits and -, at most 52 characters." }
+        kind: { $ref: "#/components/schemas/NotificationChannelKind" }
+        target: { type: string, maxLength: 2000, description: "Comma-separated addresses (email, at most 10) or an http(s) URL (Slack incoming webhook, webhook). A webhook receives a JSON POST: status (firing, resolved), alertRuleId, name, severity, message, teamId, projectId, environmentId, value, at." }
 
     ReleaseSource:
       type: string
