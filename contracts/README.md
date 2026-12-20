@@ -100,7 +100,7 @@ each such use is recorded in the audit log.
 | `members:manage` | `updateTeam`, `setMember` (changing an existing member's role or projects also needs `roles:manage`), `removeMember` |
 | `roles:manage` | `createRole`, `updateRole`, `deleteRole` |
 | `break-glass` | `revealEnvVar`: platform admins, and members holding `secrets:<the var's scope>` on its project; a reason is required, the read is audited and emits `secret.revealed` |
-| `workflows:edit` | no operation yet (workflows are added with their package) |
+| `workflows:edit` | `createWorkflow`, `updateWorkflow`, `deleteWorkflow`, `runWorkflow` |
 
 `contracts_test.go` fails if an operation lacks either extension, names a permission `permissions.yaml` does not have,
 or gets `x-ployd-scope` wrong; if the `PermissionName` or `RoleTemplate` enums or the examples drift from

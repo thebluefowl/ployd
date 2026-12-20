@@ -257,21 +257,28 @@ type Workflow struct {
 	Enabled   bool           `db:"enabled"`
 	CreatedAt time.Time      `db:"created_at"`
 	UpdatedAt time.Time      `db:"updated_at"`
+	Version   int            `db:"version"`
 }
 
-// WorkflowRun is one run of a workflow.
+// WorkflowRun is one run of a workflow. Definition is the workflow's
+// graph and trigger as they were when the run started (WP-25a).
 type WorkflowRun struct {
-	ID         string         `db:"id"`
-	WorkflowID string         `db:"workflow_id"`
-	Status     string         `db:"status"`
-	Input      map[string]any `db:"input"`
-	Output     map[string]any `db:"output"`
-	StartedAt  time.Time      `db:"started_at"`
-	FinishedAt *time.Time     `db:"finished_at"`
+	ID          string         `db:"id"`
+	WorkflowID  string         `db:"workflow_id"`
+	Status      string         `db:"status"`
+	Input       map[string]any `db:"input"`
+	Output      map[string]any `db:"output"`
+	StartedAt   time.Time      `db:"started_at"`
+	FinishedAt  *time.Time     `db:"finished_at"`
+	Version     int            `db:"version"`
+	Definition  map[string]any `db:"definition"`
+	TriggerKind string         `db:"trigger_kind"`
+	DedupeKey   *string        `db:"dedupe_key"`
+	Error       *string        `db:"error"`
 }
 
-// WorkflowRepo stores workflows and runs. Minimal: the workflow engine
-// (Phase 4) extends it.
+// WorkflowRepo stores workflows and runs (workflows.go has the engine's
+// queries).
 type WorkflowRepo struct{ base }
 
 func emptyIfNil(m map[string]any) map[string]any {
@@ -297,8 +304,16 @@ func (r *WorkflowRepo) CreateRun(ctx context.Context, run WorkflowRun) (Workflow
 	if run.Status == "" {
 		run.Status = "running"
 	}
-	return one[WorkflowRun](ctx, r.db, insertSQL("workflow_runs", []string{"id", "workflow_id", "status", "input"},
-		colsOf[WorkflowRun]()), idOr(run.ID, PrefixWorkflowRun), run.WorkflowID, run.Status, emptyIfNil(run.Input))
+	if run.TriggerKind == "" {
+		run.TriggerKind = "manual"
+	}
+	if run.Version == 0 {
+		run.Version = 1
+	}
+	return one[WorkflowRun](ctx, r.db, insertSQL("workflow_runs", []string{"id", "workflow_id", "status", "input",
+		"version", "definition", "trigger_kind", "dedupe_key"}, colsOf[WorkflowRun]()),
+		idOr(run.ID, PrefixWorkflowRun), run.WorkflowID, run.Status, emptyIfNil(run.Input), run.Version,
+		emptyIfNil(run.Definition), run.TriggerKind, run.DedupeKey)
 }
 
 // GetRun returns the run with id.
