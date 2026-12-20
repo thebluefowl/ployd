@@ -8,7 +8,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/thebluefowl/ployd/internal/vercelimport"
 	"io"
 	"net/http"
 	"net/url"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
+	"github.com/thebluefowl/ployd/internal/vercelimport"
 )
 
 func short(sha string) string {
