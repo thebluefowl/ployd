@@ -546,10 +546,11 @@ func TestExternalEnvVars(t *testing.T) {
 	if code, b := alice.do("PATCH", "/env-vars/"+v.Id, apiv1.EnvVarUpdate{External: ref("other", "x")}, nil); code != http.StatusBadRequest {
 		t.Fatalf("patch to an unallowed store: %d %s", code, b)
 	}
-	if code, b := alice.do("PATCH", "/env-vars/"+v.Id, apiv1.EnvVarUpdate{Value: new("plain")}, &v); code != http.StatusOK || v.External != nil {
+	var back, again apiv1.EnvVar // a decode keeps fields the reply omits
+	if code, b := alice.do("PATCH", "/env-vars/"+v.Id, apiv1.EnvVarUpdate{Value: new("plain")}, &back); code != http.StatusOK || back.External != nil {
 		t.Fatalf("back to a value: %d %s", code, b)
 	}
-	if code, b := alice.do("PATCH", "/env-vars/"+v.Id, apiv1.EnvVarUpdate{External: ref("vault", "kv/db2")}, &v); code != http.StatusOK || v.External == nil || v.External.Key != "kv/db2" {
+	if code, b := alice.do("PATCH", "/env-vars/"+v.Id, apiv1.EnvVarUpdate{External: ref("vault", "kv/db2")}, &again); code != http.StatusOK || again.External == nil || again.External.Key != "kv/db2" {
 		t.Fatalf("to external: %d %s", code, b)
 	}
 	var in apiv1.InstallSettings

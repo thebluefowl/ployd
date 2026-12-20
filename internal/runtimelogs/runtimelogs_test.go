@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -229,14 +230,18 @@ func TestNoSourceOutsideACluster(t *testing.T) {
 
 // An external Loki behind a bearer token gets it on queries and on the tail.
 func TestLokiAuth(t *testing.T) {
-	var seen []string
+	var (
+		mu   sync.Mutex
+		seen []string
+	)
+	add := func(v string) { mu.Lock(); seen = append(seen, v); mu.Unlock() }
 	mux := http.NewServeMux()
 	mux.HandleFunc("/loki/api/v1/query_range", func(w http.ResponseWriter, r *http.Request) {
-		seen = append(seen, r.Header.Get("Authorization"))
+		add(r.Header.Get("Authorization"))
 		_, _ = w.Write([]byte(`{"data":{"result":[]}}`))
 	})
 	mux.Handle("/loki/api/v1/tail", websocket.Handler(func(c *websocket.Conn) {
-		seen = append(seen, c.Request().Header.Get("Authorization"))
+		add(c.Request().Header.Get("Authorization"))
 	}))
 	loki := httptest.NewServer(mux)
 	defer loki.Close()
@@ -247,6 +252,8 @@ func TestLokiAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = src.Tail(context.Background(), scope, time.Unix(0, 5), "", func(runtimelogs.Line) error { return nil })
+	mu.Lock()
+	defer mu.Unlock()
 	if len(seen) != 2 || seen[0] != "Bearer tok" || seen[1] != "Bearer tok" {
 		t.Fatalf("Authorization headers: %q", seen)
 	}
