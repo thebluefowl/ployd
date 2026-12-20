@@ -43,7 +43,7 @@ func (s *Server) envToAPI(ctx context.Context, e db.Environment) apiv1.Environme
 	if e.Kind != "preview" || e.Asleep || e.State == "deleted" || e.CurrentReleaseID == nil {
 		return out
 	}
-	if rel, err := s.store.Releases.Get(ctx, *e.CurrentReleaseID); err == nil && rel.Workload == "node-server" {
+	if rel, err := s.store.Releases.Get(ctx, *e.CurrentReleaseID); err == nil && (rel.Workload == "node-server" || rel.Workload == "image") {
 		out.CountsTowardCap = new(true)
 	}
 	return out

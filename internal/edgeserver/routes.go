@@ -75,7 +75,7 @@ FROM environments e
 JOIN projects p ON p.id = e.project_id
 JOIN teams t ON t.id = p.team_id
 JOIN releases r ON r.id = e.current_release_id
-WHERE e.state <> 'deleted' AND r.workload = 'node-server'
+WHERE e.state <> 'deleted' AND r.workload IN ('node-server', 'image')
   AND (r.static_manifest_key IS NOT NULL OR e.kind = 'preview' OR p.protect_production)`
 
 // ServerState is what the edge does with a server-app preview's request

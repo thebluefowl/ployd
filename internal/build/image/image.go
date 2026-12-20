@@ -206,7 +206,7 @@ func ReadDigest(path string) (string, error) {
 // BuildImage prepares the Railpack plan for srcDir/<root>, builds it and
 // pushes it to imageRef (repository:tag); it returns the digest.
 func (b *BuildKit) BuildImage(ctx context.Context, p plan.Plan, srcDir string, imageRef string) (string, error) {
-	if p.Workload != plan.WorkloadNodeServer {
+	if !plan.IsServerImage(p.Workload) {
 		return "", fmt.Errorf("image: %s is not a server workload", p.Workload)
 	}
 	if imageRef == "" {
