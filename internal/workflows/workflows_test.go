@@ -174,15 +174,15 @@ func TestFilterAndDelaySteps(t *testing.T) {
 		{"hello world", "contains", "lo w", true}, {float64(5), "gt", "3", true}, {"2", "lt", float64(1), false},
 		{"x", "exists", nil, true}, {"", "exists", nil, false},
 	} {
-		res, err := filterStep(ctx, map[string]any{"left": c.left, "op": c.op, "right": c.right})
+		res, err := filterStep{}.Run(ctx, map[string]any{"left": c.left, "op": c.op, "right": c.right})
 		if err != nil || res.Stop == c.pass || res.Output["pass"] != c.pass {
 			t.Errorf("%v %s %v: %+v %v", c.left, c.op, c.right, res, err)
 		}
 	}
-	if _, err := filterStep(ctx, map[string]any{"left": "a", "op": "gt", "right": "1"}); !IsPermanent(err) {
+	if _, err := (filterStep{}).Run(ctx, map[string]any{"left": "a", "op": "gt", "right": "1"}); !IsPermanent(err) {
 		t.Errorf("gt on text: %v", err)
 	}
-	if _, err := filterStep(ctx, map[string]any{"op": "like"}); !IsPermanent(err) {
+	if _, err := (filterStep{}).Run(ctx, map[string]any{"op": "like"}); !IsPermanent(err) {
 		t.Errorf("unknown op: %v", err)
 	}
 	res, err := delayStep(ctx, map[string]any{"seconds": float64(90000)})

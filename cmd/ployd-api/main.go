@@ -100,15 +100,17 @@ func run(addr string) error {
 	}
 	var runner *jobs.Runner
 	var wfEngine *workflows.Engine
+	var wfRegistry *workflows.Registry
+	wfHTTP := egress.NewHTTPClient(egress.New(egress.Policy{}), egress.ClientOptions{})
 	if !cfg.JobsOff {
 		if err := jobs.Migrate(ctx, store); err != nil {
 			return fmt.Errorf("river migrations: %w", err)
 		}
 		runner = &jobs.Runner{Store: store, Target: jobs.ServiceTargets(store, nil), Log: log.With("component", "jobs")}
 		// Workflows (WP-25 a) run on the jobs scheduler's River client; the
-		// http step goes through the egress guard.
-		wfEngine = workflows.New(workflows.Config{Store: store, Log: log.With("component", "workflows"),
-			Registry: workflows.NewRegistry(egress.NewHTTPClient(egress.New(egress.Policy{}), egress.ClientOptions{}))})
+		// http and slack steps go through the egress guard.
+		wfRegistry = workflows.NewRegistry(wfHTTP)
+		wfEngine = workflows.New(workflows.Config{Store: store, Log: log.With("component", "workflows"), Registry: wfRegistry})
 	}
 	deps := streamDeps{Store: store, Install: install, Logger: log, GRPCAddr: cfg.GRPCAddr,
 		EdgeToken: cfg.EdgeToken, BuilderURL: cfg.BuilderURL, S3: cfg.S3, PublicURL: cfg.PublicURL}
@@ -161,6 +163,11 @@ func run(addr string) error {
 		return err
 	}
 	deps.PreviewSettings = api.PreviewSettings
+	if wfRegistry != nil {
+		wfRegistry.Configure(workflows.Integrations{
+			Notifier: &alerting.Notifier{HTTP: wfHTTP, SMTP: cfg.SMTP},
+			Platform: api.WorkflowPlatform(), GitHub: api.WorkflowGitHub()})
+	}
 	if cfg.BootstrapToken != "" {
 		if err := api.Bootstrap(ctx, cfg.BootstrapToken, cfg.BootstrapLogin); err != nil {
 			return fmt.Errorf("dev bootstrap: %w", err)

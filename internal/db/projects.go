@@ -87,6 +87,14 @@ func (r *ProjectRepo) ListByTeam(ctx context.Context, teamID string, p Page) ([]
 	return items, next(items, l, func(v Project) string { return v.ID }), err
 }
 
+// ByTeamRepo returns the team's project built from owner/name (ErrNotFound
+// when it has none).
+func (r *ProjectRepo) ByTeamRepo(ctx context.Context, teamID, owner, name string) (Project, error) {
+	return one[Project](ctx, r.db, `SELECT `+colsOf[Project]()+` FROM projects
+		WHERE team_id = $1 AND lower(repo_owner) = lower($2) AND lower(repo_name) = lower($3) ORDER BY id LIMIT 1`,
+		teamID, owner, name)
+}
+
 // ListByRepo lists the projects built from a repo (webhook routing).
 func (r *ProjectRepo) ListByRepo(ctx context.Context, installationID int64, owner, name string) ([]Project, error) {
 	return many[Project](ctx, r.db, `SELECT `+colsOf[Project]()+` FROM projects

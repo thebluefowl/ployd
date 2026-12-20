@@ -4,6 +4,7 @@
 package apiserver
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"regexp"
@@ -50,34 +51,38 @@ func (s *Server) CreateBuild(w http.ResponseWriter, r *http.Request, _ apiv1.Pro
 		s.fail(w, r, errBadRequest("only the production branch ("+p.ProductionBranch+") can be built in this release"))
 		return
 	}
-	sha := deref(in.CommitSha)
-	if sha == "" {
-		head, err := s.gh.BranchHead(ctx, p.RepoInstallationID, p.RepoOwner, p.RepoName, in.Branch)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		sha = head
-	}
-	if !shaRE.MatchString(sha) {
-		s.fail(w, r, errBadRequest("commitSha must be 40 lowercase hex characters"))
-		return
-	}
-	var b db.Build
-	err := s.store.WithTx(ctx, func(rp *db.Repos) error {
-		var err error
-		b, err = rp.Builds.Create(ctx, db.Build{ProjectID: p.ID, CommitSHA: sha, Branch: in.Branch,
-			Trigger: "manual", TriggeredBy: optString(c.ActorID())})
-		if err != nil {
-			return err
-		}
-		return s.auditTx(ctx, rp, c, p.TeamID, "build.create", "build", b.ID, map[string]any{"branch": in.Branch, "sha": sha})
-	})
+	b, err := s.createBuild(ctx, c, p, in.Branch, deref(in.CommitSha))
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, buildToAPI(b))
+}
+
+// createBuild queues a manual build of branch at sha (the branch's head
+// when empty) and audits it as c.
+func (s *Server) createBuild(ctx context.Context, c *Caller, p db.Project, branch, sha string) (db.Build, error) {
+	if sha == "" {
+		head, err := s.gh.BranchHead(ctx, p.RepoInstallationID, p.RepoOwner, p.RepoName, branch)
+		if err != nil {
+			return db.Build{}, err
+		}
+		sha = head
+	}
+	if !shaRE.MatchString(sha) {
+		return db.Build{}, errBadRequest("commitSha must be 40 lowercase hex characters")
+	}
+	var b db.Build
+	err := s.store.WithTx(ctx, func(rp *db.Repos) error {
+		var err error
+		b, err = rp.Builds.Create(ctx, db.Build{ProjectID: p.ID, CommitSHA: sha, Branch: branch,
+			Trigger: "manual", TriggeredBy: optString(c.ActorID())})
+		if err != nil {
+			return err
+		}
+		return s.auditTx(ctx, rp, c, p.TeamID, "build.create", "build", b.ID, map[string]any{"branch": branch, "sha": sha})
+	})
+	return b, err
 }
 
 // GetBuild implements GET /builds/{build}.
