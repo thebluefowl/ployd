@@ -39,6 +39,8 @@ import (
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/jobs"
 	"github.com/thebluefowl/ployd/internal/previews"
+	"github.com/thebluefowl/ployd/internal/teamquota"
+	"github.com/thebluefowl/ployd/internal/usage"
 )
 
 // MaxAttempts is how many pods a build may use: the first and one retry on
@@ -225,6 +227,9 @@ func (s *Scheduler) Tick(ctx context.Context) (int, error) {
 		s.start(ctx, j, false)
 		started++
 	}
+	if err := s.gate(ctx); err != nil {
+		return started, err
+	}
 	return started, nil
 }
 
@@ -288,8 +293,15 @@ func (s *Scheduler) claim(ctx context.Context) (db.BuildJob, error) {
 		if running >= s.cfg.MaxConcurrent {
 			return db.ErrNotFound
 		}
-		var err error
-		job, err = r.Builds.ClaimNext(ctx, s.cfg.Owner, db.NewID(db.PrefixRelease))
+		_, blocked, err := s.evaluate(ctx, r)
+		if err != nil {
+			return err
+		}
+		ids := make([]string, 0, len(blocked))
+		for id := range blocked {
+			ids = append(ids, id)
+		}
+		job, err = r.Builds.ClaimNext(ctx, s.cfg.Owner, db.NewID(db.PrefixRelease), ids)
 		if err != nil {
 			return err
 		}
@@ -1204,4 +1216,65 @@ func (s *Scheduler) resolveImage(ctx context.Context, p *prepared) error {
 	p.plan.Image.Digest = ref.Digest
 	p.imageRef = ref.Repo() + "@" + ref.Digest
 	return nil
+}
+
+// evaluate judges every team with an active build against its build limits
+// (WP-22) and returns the team's usage and the reason each blocked team's
+// queued builds wait.
+func (s *Scheduler) evaluate(ctx context.Context, r *db.Repos) ([]db.TeamBuildUsage, map[string]string, error) {
+	now := time.Now()
+	start, end, _ := usage.Period(now)
+	us, err := r.Builds.BuildUsage(ctx, start, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	blocked := map[string]string{}
+	for _, u := range us {
+		if reason := usage.QueueReason(teamquota.FromMap(u.Quota), u.Seconds, u.Running, end); reason != "" {
+			blocked[u.TeamID] = reason
+		}
+	}
+	return us, blocked, nil
+}
+
+// gate records why queued builds wait (builds.queue_reason) and announces
+// usage.warning once per threshold and month. It runs at the end of a tick;
+// the claim itself re-evaluates the limits under its lock.
+func (s *Scheduler) gate(ctx context.Context) error {
+	return s.Store.WithTx(ctx, func(r *db.Repos) error {
+		us, blocked, err := s.evaluate(ctx, r)
+		if err != nil {
+			return err
+		}
+		if err := r.Builds.SetQueueReasons(ctx, blocked); err != nil {
+			return err
+		}
+		_, end, period := usage.Period(time.Now())
+		for _, u := range us {
+			q := teamquota.FromMap(u.Quota)
+			if q.BuildMinutes <= 0 {
+				continue
+			}
+			pct := usage.Percent(u.Seconds, float64(q.BuildMinutes)*60)
+			for _, th := range []int{usage.WarnPercent, usage.FullPercent} {
+				if pct < th {
+					continue
+				}
+				first, err := r.UsageWarnings.Mark(ctx, u.TeamID, period, "build_minutes", th)
+				if err != nil || !first {
+					if err != nil {
+						return err
+					}
+					continue
+				}
+				if _, err := r.Events.Insert(ctx, db.Event{Type: "usage.warning", TeamID: u.TeamID,
+					Actor: db.EventActor{Type: "system", Name: "ployd-build"},
+					Data: map[string]any{"metric": "build_minutes", "threshold": th, "used": int(u.Seconds / 60),
+						"limit": q.BuildMinutes, "period": period, "resetsAt": end.Format(time.RFC3339)}}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
 }

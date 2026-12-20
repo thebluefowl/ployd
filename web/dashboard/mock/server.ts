@@ -91,6 +91,8 @@ export function createMockHandler(store: MockStore) {
   route("PATCH", "/install", (ctx) => admin.updateInstall(body(ctx)));
   route("GET", "/users", ({ query }) => page(admin.users(), query));
   route("PUT", "/teams/{team}/quota", (ctx) => admin.setQuota(ctx.params.team, body(ctx)));
+  route("GET", "/teams/{team}/usage", () => admin.usage());
+  route("GET", "/admin/audit", ({ query }) => admin.audit(query));
   route("GET", "/teams", () => ({ items: admin.teams() }));
 
   // github
