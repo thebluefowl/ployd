@@ -1,0 +1,4 @@
+exit: 1
+--- stdout ---
+--- stderr ---
+ployd: not_found: environment not found (HTTP 404)

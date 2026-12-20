@@ -1,0 +1,4 @@
+exit: 1
+--- stdout ---
+--- stderr ---
+ployd: forbidden: missing permission secrets:preview (HTTP 403)

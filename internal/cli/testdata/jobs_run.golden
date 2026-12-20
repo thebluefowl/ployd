@@ -1,0 +1,7 @@
+exit: 0
+--- stdout ---
+Run run1 of nightly: succeeded
+Duration: 1500ms
+Exit code: 0
+done
+--- stderr ---

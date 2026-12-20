@@ -1,0 +1,6 @@
+exit: 1
+--- stdout ---
+Build b2 of web on boom (bbbbbbb) queued
+npm ERR!
+--- stderr ---
+ployd: build b2 failed: exit status 1

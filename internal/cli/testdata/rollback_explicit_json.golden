@@ -1,0 +1,14 @@
+exit: 0
+--- stdout ---
+{
+  "createdAt": "2026-01-01T00:00:00Z",
+  "current": true,
+  "envChanged": true,
+  "environmentId": "e1",
+  "id": "r5",
+  "pinned": false,
+  "rolledBackFrom": "r1",
+  "source": "rollback",
+  "workload": "static"
+}
+--- stderr ---

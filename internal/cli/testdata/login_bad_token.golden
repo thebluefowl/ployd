@@ -1,0 +1,4 @@
+exit: 1
+--- stdout ---
+--- stderr ---
+ployd: login failed: unauthorized: invalid token (HTTP 401); run 'ployd login'
