@@ -153,9 +153,18 @@ func TestUpgradeFromPrevious(t *testing.T) {
 	})
 	// The fake GitHub's pod may have been replaced: its port-forward died.
 	gh = portForward(t, namespace, "svc/ployd-fake-github", 80)
-	waitForBuild(t, api, p.ID, fakePush(t, gh, map[string]any{
+	// The upgraded chart ships its own fake GitHub, whose installation IDs
+	// may differ from the old pod's, so the first project's webhooks would
+	// match nothing: deploy a new project against the new fake.
+	const slug2 = "vite-spa-upgraded"
+	var p2 project
+	api.must(t, http.StatusCreated, http.MethodPost, "/api/v1/teams/"+teams.Items[0].ID+"/projects", map[string]any{
+		"name": slug2, "slug": slug2,
+		"repo": map[string]any{"owner": owner, "name": name, "installationId": fakeInstallation(t, gh, fixtureRepo)},
+	}, &p2)
+	waitForBuild(t, api, p2.ID, fakePush(t, gh, map[string]any{
 		"repo": fixtureRepo, "branch": "main", "message": "After the upgrade",
 		"files": map[string]string{"index.html": strings.Replace(index, fixtures.ViteSPAText, second, 1)},
 	}))
-	waitForPage(t, client, "https://"+host+"/", second)
+	waitForPage(t, client, "https://"+slug2+"."+strings.TrimPrefix(host, projectSlug+"."), second)
 }

@@ -110,6 +110,7 @@ Put these in `my-install.yaml` (or pass them with `--set`):
 | ----- | ---------- |
 | `ployd.mainDomain` | Projects get `<project>.<mainDomain>`; point a wildcard DNS record at the Envoy Service. Empty: custom domains only, no previews. |
 | `ployd.previewDomain` | Optional separate domain for previews. |
+| `ployd.imageRegistries` | Registries (host, or host/path prefix) projects may deploy prebuilt images from (`[image]` in ployd.toml). Empty refuses image projects. |
 | `ployd.platformAdmins` | Emails or GitHub logins of the install's admins (required). |
 | `ployd.maxPreviews` | The preview cap (small 5, standard 20). |
 | `gateway.acme.enabled`, `.email` | Let's Encrypt with DNS-01 on Cloudflare (on in standard). |

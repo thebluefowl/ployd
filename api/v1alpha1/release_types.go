@@ -8,15 +8,17 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// WorkloadType is the Release workload discriminator. v1 has spa and
-// node-server; worker, stateful, manifests, helm and image are reserved and
-// are added without changing deploy, rollback, promote or routing.
-// +kubebuilder:validation:Enum=spa;node-server
+// WorkloadType is the Release workload discriminator. v1 has spa,
+// node-server, worker and image; stateful, manifests and helm are reserved
+// and are added without changing deploy, rollback, promote or routing.
+// +kubebuilder:validation:Enum=spa;node-server;worker;image
 type WorkloadType string
 
 const (
 	WorkloadSPA        WorkloadType = "spa"
 	WorkloadNodeServer WorkloadType = "node-server"
+	WorkloadWorker     WorkloadType = "worker"
+	WorkloadImage      WorkloadType = "image"
 )
 
 // ReleaseSource says how a Release came about.
@@ -62,6 +64,45 @@ type NodeServerWorkload struct {
 	StaticMounts []StaticMount `json:"staticMounts,omitempty"`
 }
 
+// WorkerWorkload is a long-running process with no HTTP port (a queue
+// consumer): a Deployment with no Service or route.
+type WorkerWorkload struct {
+	// Image by digest.
+	// +kubebuilder:validation:Pattern=`@sha256:[0-9a-f]{64}$`
+	Image string `json:"image"`
+	// +optional
+	Command []string `json:"command,omitempty"`
+	// Replicas overrides the environment's replica count (ployd.toml
+	// [worker] replicas); 0 keeps it.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	Replicas int32 `json:"replicas,omitempty"`
+	// +optional
+	TerminationGracePeriodSeconds *int64 `json:"terminationGracePeriodSeconds,omitempty"`
+}
+
+// ImageWorkload is a prebuilt container image run as a server.
+type ImageWorkload struct {
+	// Image by digest: a tag in ployd.toml is resolved to its digest when
+	// the release is made.
+	// +kubebuilder:validation:Pattern=`@sha256:[0-9a-f]{64}$`
+	Image string `json:"image"`
+	// +optional
+	Command []string `json:"command,omitempty"`
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	// +kubebuilder:default=3000
+	Port int32 `json:"port,omitempty"`
+	// HealthPath for readiness; empty means a TCP check.
+	// +optional
+	HealthPath string `json:"healthPath,omitempty"`
+	// +optional
+	TerminationGracePeriodSeconds *int64 `json:"terminationGracePeriodSeconds,omitempty"`
+	// RouteTimeoutSeconds for the Gateway and the edge.
+	// +optional
+	RouteTimeoutSeconds int32 `json:"routeTimeoutSeconds,omitempty"`
+}
+
 // StaticMount maps a path prefix to a manifest of files.
 type StaticMount struct {
 	PathPrefix  string `json:"pathPrefix"`
@@ -73,12 +114,18 @@ type StaticMount struct {
 //
 // +kubebuilder:validation:XValidation:rule="(self.type == 'spa') == has(self.spa)",message="spa is required when type is spa and forbidden otherwise"
 // +kubebuilder:validation:XValidation:rule="(self.type == 'node-server') == has(self.nodeServer)",message="nodeServer is required when type is node-server and forbidden otherwise"
+// +kubebuilder:validation:XValidation:rule="(self.type == 'worker') == has(self.worker)",message="worker is required when type is worker and forbidden otherwise"
+// +kubebuilder:validation:XValidation:rule="(self.type == 'image') == has(self.image)",message="image is required when type is image and forbidden otherwise"
 type Workload struct {
 	Type WorkloadType `json:"type"`
 	// +optional
 	SPA *SPAWorkload `json:"spa,omitempty"`
 	// +optional
 	NodeServer *NodeServerWorkload `json:"nodeServer,omitempty"`
+	// +optional
+	Worker *WorkerWorkload `json:"worker,omitempty"`
+	// +optional
+	Image *ImageWorkload `json:"image,omitempty"`
 }
 
 // ReleaseSpec is immutable once created: every deploy makes a new Release.

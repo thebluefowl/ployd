@@ -22,6 +22,10 @@ spec:
   previewDomain: {{ . | lower | quote }}
   {{- end }}
   maxPreviews: {{ .Values.ployd.maxPreviews }}
+  {{- with compact (.Values.ployd.imageRegistries | default list) }}
+  imageRegistries:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   {{- with .Values.ployd.teamQuota }}
   # WP-18: the default quota of every team namespace (the operator renders
   # it as each namespace's ResourceQuota and LimitRange).
