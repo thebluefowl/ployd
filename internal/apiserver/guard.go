@@ -140,6 +140,9 @@ type Target struct {
 	// Workflow and WorkflowRun: workflows (WP-25 a); a run's workflow is Workflow.
 	Workflow    *db.Workflow
 	WorkflowRun *db.WorkflowRun
+	// AlertRule and Channel: alerts (WP-20 b).
+	AlertRule *db.AlertRule
+	Channel   *db.NotificationChannel
 	// DBConnection and DBLink: external databases (WP-23).
 	DBConnection *db.DBConnection
 	DBLink       *db.ProjectDBLink
@@ -423,6 +426,32 @@ func (s *Server) resolve(ctx context.Context, op opInfo, r *http.Request) (*Targ
 		if err := setProject(d.ProjectID); err != nil {
 			return nil, err
 		}
+	case r.PathValue("alertRule") != "":
+		a, err := st.Alerts.GetRule(ctx, r.PathValue("alertRule"))
+		if err != nil {
+			return nil, notFound(err)
+		}
+		t.AlertRule = &a
+		if a.ProjectID == nil || a.EnvironmentID == nil {
+			return nil, errNotFound("not found")
+		}
+		if t.Env, err = s.envOf(ctx, *a.EnvironmentID); err != nil {
+			return nil, err
+		}
+		if err := setProject(*a.ProjectID); err != nil {
+			return nil, err
+		}
+	case r.PathValue("channel") != "":
+		ch, err := st.Alerts.GetChannelMeta(ctx, r.PathValue("channel"))
+		if err != nil {
+			return nil, notFound(err)
+		}
+		t.Channel = &ch
+		tm, err := st.Teams.Get(ctx, ch.TeamID)
+		if err != nil {
+			return nil, err
+		}
+		t.Team = &tm
 	case r.PathValue("dbConnection") != "":
 		c, err := st.DBConnections.Get(ctx, r.PathValue("dbConnection"))
 		if err != nil {

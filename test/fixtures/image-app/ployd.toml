@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# No build: the release runs this image, pinned by digest. The registry must
+# be on the install's ployd.imageRegistries allowlist.
+[image]
+ref = "docker.io/nginxinc/nginx-unprivileged:1.27-alpine@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0"
+
+[server]
+port = 8080
+health_path = "/"

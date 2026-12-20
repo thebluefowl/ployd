@@ -37,6 +37,8 @@ type fixture struct {
 	dbLink  db.ProjectDBLink
 	wf      db.Workflow
 	wfRun   db.WorkflowRun
+	rule    db.AlertRule
+	channel db.NotificationChannel
 }
 
 var fixtureN int
@@ -92,6 +94,12 @@ func (e *env) fixture() fixture {
 	f.wf, err = e.store.Workflows.Create(e.ctx, db.Workflow{TeamID: f.team.ID, Name: "w"})
 	must(err)
 	f.wfRun, err = e.store.Workflows.CreateRun(e.ctx, db.WorkflowRun{WorkflowID: f.wf.ID})
+	must(err)
+	f.rule, err = e.store.Alerts.CreateRule(e.ctx, db.AlertRule{TeamID: f.team.ID, ProjectID: &f.project.ID,
+		EnvironmentID: &f.env.ID, Name: "5xx", Expression: "error_rate", Threshold: new(0.05), Enabled: true})
+	must(err)
+	f.channel, err = e.store.Alerts.CreateChannel(e.ctx, db.NotificationChannel{TeamID: f.team.ID, Name: "ops",
+		Kind: "webhook", Target: "https://hooks.example.com/x"})
 	must(err)
 	return f
 }
@@ -173,7 +181,10 @@ func TestEveryOperationEnforcesTheRoleTable(t *testing.T) {
 				"{envVar}": f.envVar.ID, "{job}": f.job.ID, "{run}": f.run.ID, "{role}": f.spare.ID,
 				"{user}": f.user.ID, "{installation}": itoa(int(f.inst)), "{domain}": f.domain.ID,
 				"{dbConnection}": f.dbConn.ID, "{dbLink}": f.dbLink.ID,
-				"{workflow}": f.wf.ID, "{workflowRun}": f.wfRun.ID} {
+				"{workflow}": f.wf.ID, "{workflowRun}": f.wfRun.ID,
+				"{alertRule}": f.rule.ID,
+				"{channel}": f.channel.ID} {
+
 				p = strings.ReplaceAll(p, k, v)
 			}
 			if strings.Contains(p, "{") {

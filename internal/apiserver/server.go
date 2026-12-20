@@ -24,9 +24,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/thebluefowl/ployd/internal/alerting"
 	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/domains"
+	"github.com/thebluefowl/ployd/internal/metricsq"
 	"github.com/thebluefowl/ployd/internal/oidc"
 	"github.com/thebluefowl/ployd/internal/previews"
 	"github.com/thebluefowl/ployd/internal/runtimelogs"
@@ -53,6 +55,12 @@ type Config struct {
 	Streams Streams
 	// Logs reads an environment's runtime logs (WP-20 a); nil answers 501.
 	Logs runtimelogs.Source
+	// Metrics reads an environment's metrics (WP-20 b); nil answers 501.
+	Metrics metricsq.Source
+	// Alerts receives Prometheus's alerts at alerting.ReceiverPath; nil
+	// leaves the path unserved. EmailChannels: the install has a mail server.
+	Alerts        http.Handler
+	EmailChannels bool
 	// Jobs runs a job now (runJob); nil answers 501. The scheduler itself
 	// runs beside the server (cmd/ployd-api, internal/jobs).
 	Jobs JobRunner
@@ -143,6 +151,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+HookPath+"{id}", func(w http.ResponseWriter, r *http.Request) {
 		s.ReceiveWorkflowHook(w, r, r.PathValue("id"))
 	})
+	if s.cfg.Alerts != nil {
+		// Prometheus's Alertmanager client (WP-20 b); it checks its own token.
+		mux.Handle("POST "+alerting.ReceiverPath, s.cfg.Alerts)
+	}
 	return apiv1.HandlerWithOptions(s, apiv1.StdHTTPServerOptions{
 		BaseURL:    BasePath,
 		BaseRouter: &guardedMux{mux: mux, s: s},

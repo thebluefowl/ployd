@@ -4,6 +4,7 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -320,18 +321,26 @@ func (r *WorkflowRepo) GetRun(ctx context.Context, id string) (WorkflowRun, erro
 	return one[WorkflowRun](ctx, r.db, `SELECT `+colsOf[WorkflowRun]()+` FROM workflow_runs WHERE id = $1`, id)
 }
 
-// AlertRule fires when Expression crosses Threshold (Phase 3; minimal).
+// AlertRule fires when the series named by Expression (internal/metricsq)
+// of the rule's environment is above (Op "gt") or below ("lt") Threshold
+// for ForSeconds (WP-20 b; Channel is unused).
 type AlertRule struct {
-	ID         string         `db:"id"`
-	TeamID     string         `db:"team_id"`
-	ProjectID  *string        `db:"project_id"`
-	Name       string         `db:"name"`
-	Expression string         `db:"expression"`
-	Threshold  *float64       `db:"threshold"`
-	Channel    map[string]any `db:"channel"`
-	Enabled    bool           `db:"enabled"`
-	CreatedAt  time.Time      `db:"created_at"`
-	UpdatedAt  time.Time      `db:"updated_at"`
+	ID            string         `db:"id"`
+	TeamID        string         `db:"team_id"`
+	ProjectID     *string        `db:"project_id"`
+	Name          string         `db:"name"`
+	Expression    string         `db:"expression"`
+	Threshold     *float64       `db:"threshold"`
+	Channel       map[string]any `db:"channel"`
+	Enabled       bool           `db:"enabled"`
+	CreatedAt     time.Time      `db:"created_at"`
+	UpdatedAt     time.Time      `db:"updated_at"`
+	EnvironmentID *string        `db:"environment_id"`
+	Op            string         `db:"op"`
+	ForSeconds    int            `db:"for_seconds"`
+	Severity      string         `db:"severity"`
+	ChannelIDs    []string       `db:"channel_ids"`
+	FiringSince   *time.Time     `db:"firing_since"`
 }
 
 // AlertEvent is one firing of a rule.
@@ -350,8 +359,10 @@ type AlertRepo struct{ base }
 // CreateRule inserts a rule.
 func (r *AlertRepo) CreateRule(ctx context.Context, a AlertRule) (AlertRule, error) {
 	return one[AlertRule](ctx, r.db, insertSQL("alert_rules", []string{"id", "team_id", "project_id", "name", "expression",
-		"threshold", "channel", "enabled"}, colsOf[AlertRule]()), idOr(a.ID, PrefixAlertRule), a.TeamID, a.ProjectID,
-		a.Name, a.Expression, a.Threshold, emptyIfNil(a.Channel), a.Enabled)
+		"threshold", "channel", "enabled", "environment_id", "op", "for_seconds", "severity", "channel_ids"},
+		colsOf[AlertRule]()), idOr(a.ID, PrefixAlertRule), a.TeamID, a.ProjectID,
+		a.Name, a.Expression, a.Threshold, emptyIfNil(a.Channel), a.Enabled, a.EnvironmentID,
+		cmp.Or(a.Op, "gt"), a.ForSeconds, cmp.Or(a.Severity, "warning"), nonNil(a.ChannelIDs))
 }
 
 // GetRule returns the rule with id.

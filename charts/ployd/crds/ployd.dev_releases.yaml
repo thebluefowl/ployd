@@ -121,6 +121,39 @@ spec:
                   Workload is a discriminated union on Type: exactly the member named by
                   Type is set.
                 properties:
+                  image:
+                    description: ImageWorkload is a prebuilt container image run as
+                      a server.
+                    properties:
+                      command:
+                        items:
+                          type: string
+                        type: array
+                      healthPath:
+                        description: HealthPath for readiness; empty means a TCP check.
+                        type: string
+                      image:
+                        description: |-
+                          Image by digest: a tag in ployd.toml is resolved to its digest when
+                          the release is made.
+                        pattern: '@sha256:[0-9a-f]{64}$'
+                        type: string
+                      port:
+                        default: 3000
+                        format: int32
+                        maximum: 65535
+                        minimum: 1
+                        type: integer
+                      routeTimeoutSeconds:
+                        description: RouteTimeoutSeconds for the Gateway and the edge.
+                        format: int32
+                        type: integer
+                      terminationGracePeriodSeconds:
+                        format: int64
+                        type: integer
+                    required:
+                    - image
+                    type: object
                   nodeServer:
                     description: NodeServerWorkload is a Node.js server run as a Deployment.
                     properties:
@@ -183,13 +216,41 @@ spec:
                     type: object
                   type:
                     description: |-
-                      WorkloadType is the Release workload discriminator. v1 has spa and
-                      node-server; worker, stateful, manifests, helm and image are reserved and
-                      are added without changing deploy, rollback, promote or routing.
+                      WorkloadType is the Release workload discriminator. v1 has spa,
+                      node-server, worker and image; stateful, manifests and helm are reserved
+                      and are added without changing deploy, rollback, promote or routing.
                     enum:
                     - spa
                     - node-server
+                    - worker
+                    - image
                     type: string
+                  worker:
+                    description: |-
+                      WorkerWorkload is a long-running process with no HTTP port (a queue
+                      consumer): a Deployment with no Service or route.
+                    properties:
+                      command:
+                        items:
+                          type: string
+                        type: array
+                      image:
+                        description: Image by digest.
+                        pattern: '@sha256:[0-9a-f]{64}$'
+                        type: string
+                      replicas:
+                        description: |-
+                          Replicas overrides the environment's replica count (ployd.toml
+                          [worker] replicas); 0 keeps it.
+                        format: int32
+                        minimum: 0
+                        type: integer
+                      terminationGracePeriodSeconds:
+                        format: int64
+                        type: integer
+                    required:
+                    - image
+                    type: object
                 required:
                 - type
                 type: object
@@ -199,6 +260,10 @@ spec:
                 - message: nodeServer is required when type is node-server and forbidden
                     otherwise
                   rule: (self.type == 'node-server') == has(self.nodeServer)
+                - message: worker is required when type is worker and forbidden otherwise
+                  rule: (self.type == 'worker') == has(self.worker)
+                - message: image is required when type is image and forbidden otherwise
+                  rule: (self.type == 'image') == has(self.image)
             required:
             - environmentRef
             - id

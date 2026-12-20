@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/thebluefowl/ployd/internal/alerting"
 	"github.com/thebluefowl/ployd/internal/apiserver"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/domains"
@@ -114,6 +115,20 @@ func run(addr string) error {
 	}
 	if apiCfg.Logs, err = cfg.logs(); err != nil {
 		return err
+	}
+	if apiCfg.Metrics, err = cfg.metrics(); err != nil {
+		return err
+	}
+	// Alert notifications go through the outbound guard: webhook and Slack
+	// URLs are what users typed (WP-20 b).
+	apiCfg.EmailChannels = cfg.SMTP.Addr != ""
+	if cfg.AlertToken != "" {
+		apiCfg.Alerts = &alerting.Receiver{Store: store, Token: cfg.AlertToken, Log: log.With("component", "alerts"),
+			Notify: &alerting.Notifier{
+				HTTP: egress.NewHTTPClient(egress.New(egress.Policy{}), egress.ClientOptions{MaxRedirects: -1, Timeout: 15 * time.Second}),
+				SMTP: cfg.SMTP}}
+	} else {
+		log.Info("PLOYD_ALERT_TOKEN is not set: the alert receiver is off")
 	}
 	if cfg.OIDC != nil {
 		if apiCfg.OIDC, err = oidc.New(*cfg.OIDC); err != nil {
@@ -277,6 +292,8 @@ func handler(api http.Handler, ready func(context.Context) error) http.Handler {
 	if api != nil {
 		m.Handle(apiserver.BasePath+"/", api)
 		m.Handle("POST "+apiserver.HookPath, api) // hooks.<main domain>/w/<id>
+		// Prometheus's alerts (WP-20 b); the API serves it only with a token.
+		m.Handle("POST "+alerting.ReceiverPath, api)
 	}
 	return m
 }
