@@ -107,3 +107,26 @@ func TestNewPicksTheSource(t *testing.T) {
 		t.Error("off outside a cluster is not nil")
 	}
 }
+
+func TestTotalsAreScopedAndRead(t *testing.T) {
+	cpu, mem, req, err := TotalExprs("ployd-t-acme", []string{"env_01jf3v9a2b4c6d8e0f2g4h6j8k"}, 48*time.Hour)
+	if err != nil || !strings.Contains(cpu, `namespace="ployd-t-acme"`) || !strings.Contains(mem, "172800s") ||
+		!strings.Contains(req, `environment=~"env_01jf3v9a2b4c6d8e0f2g4h6j8k"`) {
+		t.Fatalf("%q %q %q %v", cpu, mem, req, err)
+	}
+	if _, _, _, err := TotalExprs(`x"} or vector(1) #`, nil, time.Hour); err == nil {
+		t.Fatal("namespace not checked")
+	}
+	if _, _, _, err := TotalExprs("ployd-t-acme", []string{`env_x"|.*`}, time.Hour); err == nil {
+		t.Fatal("environment not checked")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"success","data":{"result":[{"value":[1,"7.5"]}]}}`))
+	}))
+	defer srv.Close()
+	p := &Prometheus{URL: srv.URL, Client: srv.Client()}
+	got, err := p.Totals(context.Background(), "ployd-t-acme", nil, time.Hour)
+	if err != nil || got.CPUHours != 7.5 || got.MemoryGiBHours != 7.5 || got.Requests != 7.5 {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -260,4 +262,30 @@ func (c config) metrics() (metricsq.Source, error) {
 		}
 	}
 	return metricsq.New(c.ObservabilityLevel, c.PrometheusURL, kube, nil), nil
+}
+
+// quotaUsed reads what a team namespace's ResourceQuotas report in use (the
+// usage page's storage and pods); nil outside a cluster.
+func (c config) quotaUsed() (func(context.Context, string) (map[string]string, error), error) {
+	rc, err := rest.InClusterConfig()
+	if err != nil {
+		return nil, nil //nolint:nilerr // not in a cluster: the usage page says so
+	}
+	kube, err := kubernetes.NewForConfig(rc)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, namespace string) (map[string]string, error) {
+		list, err := kube.CoreV1().ResourceQuotas(namespace).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return nil, err
+		}
+		used := map[string]string{}
+		for _, q := range list.Items {
+			for name, v := range q.Status.Used {
+				used[string(name)] = v.String()
+			}
+		}
+		return used, nil
+	}, nil
 }

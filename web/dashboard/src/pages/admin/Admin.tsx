@@ -9,6 +9,7 @@ import { NavLink, Outlet, Route, Routes } from "react-router";
 
 import { useMe } from "../../App.tsx";
 import { Loading } from "../../components/ui.tsx";
+import { AdminAudit } from "./AdminAudit.tsx";
 import { AdminSettings } from "./AdminSettings.tsx";
 import { AdminAdmins, AdminTeams, AdminUsers } from "./AdminLists.tsx";
 
@@ -20,6 +21,7 @@ export function AdminRoutes() {
         <Route path="users" element={<AdminUsers />} />
         <Route path="teams" element={<AdminTeams />} />
         <Route path="admins" element={<AdminAdmins />} />
+        <Route path="audit" element={<AdminAudit />} />
       </Route>
     </Routes>
   );
@@ -43,6 +45,7 @@ function AdminLayout() {
         <NavLink to="/admin/users">Users</NavLink>
         <NavLink to="/admin/teams">Teams</NavLink>
         <NavLink to="/admin/admins">Platform admins</NavLink>
+        <NavLink to="/admin/audit">Audit log</NavLink>
       </nav>
       <Outlet />
     </div>

@@ -7,14 +7,18 @@
 #
 #   hack/e2e-upgrade.sh [PREV_REF]
 #
-# PREV_REF is a git ref: the latest v* tag when there is one, else
-# origin/main (so a PR upgrades from main's chart and images).
+# PREV_REF is a git ref: the latest v* tag when there is one, else the
+# main this build contains (its merge base with origin/main; its parent on
+# main itself). Not origin/main: main moving on during a PR's run would be
+# a "previous" release with migrations the build does not have.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 repo=${PLOYD_IMAGE_REPO:-ployd.local}
 cluster=${KIND_CLUSTER:-ployd}
-ref=${1:-$(git describe --tags --abbrev=0 --match 'v*' origin/main 2>/dev/null || echo origin/main)}
+base=$(git merge-base HEAD origin/main)
+[ "$base" = "$(git rev-parse HEAD)" ] && base=$(git rev-parse HEAD^1)
+ref=${1:-$(git describe --tags --abbrev=0 --match 'v*' "$base" 2>/dev/null || echo "$base")}
 work=$(mktemp -d)
 trap 'git worktree remove --force "$work/prev" 2>/dev/null || true; rm -rf "$work"' EXIT
 

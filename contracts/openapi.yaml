@@ -256,6 +256,56 @@ paths:
               schema: { $ref: "#/components/schemas/AdminUserList" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  # --------------------------------------------------------------- usage and audit
+  /teams/{team}/usage:
+    parameters:
+      - $ref: "#/components/parameters/TeamId"
+    get:
+      tags: [teams]
+      operationId: getTeamUsage
+      summary: The team's usage this calendar month (UTC) against its limits
+      description: >-
+        Build minutes and concurrent builds come from the builds table and are
+        always present. CPU hours, memory hours and requests come from
+        Prometheus (observability lite, full or external); with none they are
+        listed with `unavailableReason`. Storage is the requests.storage the
+        team namespace's ResourceQuota reports in use. A metric at 80% or more
+        of its limit has `warning` set. Builds waiting for a limit are in
+        `queuedBuilds` with the reason.
+      x-ployd-phase: 2
+      x-ployd-permission: view
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamUsage" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/audit:
+    get:
+      tags: [install]
+      operationId: listAuditLog
+      summary: The audit log, newest first (platform admin area)
+      x-ployd-phase: 2
+      x-ployd-permission: platform-admin
+      parameters:
+        - { name: team, in: query, description: Team ID., schema: { type: string } }
+        - { name: actor, in: query, description: User or token ID., schema: { type: string } }
+        - { name: action, in: query, description: "Exact action, e.g. `secret.reveal`.", schema: { type: string } }
+        - { name: from, in: query, description: Entries at or after this time., schema: { type: string, format: date-time } }
+        - { name: to, in: query, description: Entries before this time., schema: { type: string, format: date-time } }
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditLog" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   # --------------------------------------------------------------- teams
   /teams:
     get:
@@ -2620,9 +2670,56 @@ components:
         storage: { type: string, example: 50Gi }
         pods: { type: integer, minimum: 1, maximum: 10000 }
         maxReplicas: { type: integer, minimum: 1, maximum: 1000, description: Pod ceiling of one environment. }
+        buildMinutes: { type: integer, minimum: 1, description: "Build minutes per calendar month (UTC); at the limit new builds queue. Team override only." }
+        concurrentBuilds: { type: integer, minimum: 1, maximum: 1000, description: "Builds of the team running at once; the rest queue. Team override only." }
         defaultCpuRequest: { type: string, example: 100m }
         defaultMemoryRequest: { type: string, example: 256Mi }
         defaultMemoryLimit: { type: string, example: 512Mi }
+    TeamUsage:
+      type: object
+      required: [periodStart, periodEnd, items, queuedBuilds]
+      properties:
+        periodStart: { type: string, format: date-time }
+        periodEnd: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/UsageItem" }
+        queuedBuilds:
+          type: array
+          items: { $ref: "#/components/schemas/Build" }
+    UsageItem:
+      type: object
+      required: [key, label, unit, warning]
+      properties:
+        key: { type: string, enum: [build_minutes, concurrent_builds, cpu_hours, memory_hours, requests, storage, pods] }
+        label: { type: string }
+        unit: { type: string, description: "minutes, builds, hours, GiB-hours, requests, GiB or pods." }
+        used: { type: number, description: Absent when `unavailableReason` is set. }
+        limit: { type: number, description: Absent when the metric has no limit. }
+        percent: { type: integer, description: Absent without a limit. }
+        warning: { type: boolean, description: 80% or more of the limit. }
+        unavailableReason: { type: string }
+    AuditEntry:
+      type: object
+      required: [id, at, actorType, action, targetType, targetId, details]
+      properties:
+        id: { type: integer, format: int64 }
+        at: { type: string, format: date-time }
+        actorType: { type: string, enum: [user, token, platform_admin, github, system, workflow] }
+        actorId: { type: string }
+        teamId: { type: string }
+        action: { type: string }
+        targetType: { type: string }
+        targetId: { type: string }
+        details: { type: object, additionalProperties: true }
+    AuditLog:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEntry" }
+        nextCursor: { type: string }
     Retention:
       type: object
       description: How long history is kept, in days.
@@ -2956,6 +3053,7 @@ components:
         buildKey: { type: string, description: "Hash that decides whether an identical build can be reused." }
         reusedReleaseId: { type: string, description: "Set when status is skipped because the build key matched." }
         failureReason: { type: string }
+        queueReason: { type: string, description: "Why a queued build waits: the team is at a build limit." }
         createdAt: { type: string, format: date-time }
         startedAt: { type: string, format: date-time }
         finishedAt: { type: string, format: date-time }
@@ -3384,11 +3482,26 @@ components:
       required: [id, type]
       properties:
         id: { type: string, pattern: "^[a-z][a-z0-9_]{0,31}$" }
-        type: { type: string, description: "A registered step type; the engine ships http, filter and delay." }
+        type:
+          type: string
+          description: |
+            A registered step type. Input by type (checked when the workflow is saved; 400 names the step and the problem):
+            - http: url, method, headers, body. Refuses private, loopback, link-local and metadata addresses (checked when it connects); response body capped at 64 KiB.
+            - slack: url (a Slack incoming webhook, usually {{secrets.NAME}}), text.
+            - email: to (address, comma list or list), subject, body. Needs the install's mail server.
+            - github: action (create_issue, comment, commit_status), repo ("owner/name" of one of the team's projects), then title, body, labels | number, body | sha, state, context, description, targetUrl.
+            - ployd: action (deploy, rollback, run_job), then projectId | environmentId, releaseId | jobId. Only the workflow's own team; audited with actor type workflow.
+            - filter: condition (JSONata over trigger, steps), or left, op, right. False ends the run as filtered.
+            - branch: condition (JSONata), then and else (lists of steps; else optional).
+            - for_each: items (a list, at most 100) and steps, run in order for each item with {{item}} and {{index}}.
+            - delay: seconds (at most 24 h); held in the queue, no worker waits.
+            - transform: expression (JSONata over trigger, steps); output result.
+            - javascript: code (a function body returning a JSON value), input; runs in QuickJS (WebAssembly) for at most 2 s, with no network or filesystem; output result.
+            Steps inside branch and for_each are `{id, type, input}` objects, at most 10, with no retries of their own and no delay, branch or for_each.
         input:
           type: object
           additionalProperties: true
-          description: "String values may use {{trigger.body.x}}, {{steps.<id>.output.x}} and {{secrets.NAME}}."
+          description: "String values may use {{trigger.body.x}}, {{steps.<id>.output.x}}, {{secrets.NAME}} and, in nested steps, {{item}} and {{index}}. JSONata expressions (condition, expression) and javascript code are not templates: they read trigger and steps directly (never secrets)."
         retries: { type: integer, minimum: 0, maximum: 5, description: "Default 3, with 5 s, 10 s, 20 s ... backoff." }
     Workflow:
       type: object

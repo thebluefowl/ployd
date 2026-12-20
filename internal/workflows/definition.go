@@ -158,23 +158,76 @@ func (d Definition) Validate(reg *Registry, secrets []string) error {
 		if earlier[s.ID] {
 			return fmt.Errorf("step id %q is used twice", s.ID)
 		}
-		if _, ok := reg.Get(s.Type); !ok {
-			return fmt.Errorf("step %q: unknown type %q", s.ID, s.Type)
-		}
 		if s.Retries != nil && (*s.Retries < 0 || *s.Retries > MaxRetries) {
 			return fmt.Errorf("step %q: retries must be 0 to %d", s.ID, MaxRetries)
 		}
-		for _, ref := range refs(s.Input) {
+		if err := validateStep(reg, s, have, earlier, false); err != nil {
+			return err
+		}
+		earlier[s.ID] = true
+	}
+	return nil
+}
+
+// validateStep checks one step's type, input and template references;
+// earlier holds the ids it may read. nested steps (inside a branch or
+// for_each) may also read item and index, and are not themselves
+// composite or delayed.
+func validateStep(reg *Registry, s Step, have, earlier map[string]bool, nested bool) error {
+	typ, ok := reg.Get(s.Type)
+	if !ok {
+		return fmt.Errorf("step %q: unknown type %q", s.ID, s.Type)
+	}
+	if nested && (s.Type == "delay" || s.Type == "branch" || s.Type == "for_each") {
+		return fmt.Errorf("step %q: a %s step cannot be nested", s.ID, s.Type)
+	}
+	if v, ok := typ.(Validator); ok {
+		if err := v.Validate(s.Input); err != nil {
+			return fmt.Errorf("step %q: %w", s.ID, err)
+		}
+	}
+	plain := lazyOut(typ, s.Input)
+	check := func(in map[string]any, scope map[string]bool) error {
+		for _, ref := range refs(in) {
 			parts := strings.Split(ref, ".")
 			switch {
 			case parts[0] == "trigger":
 			case parts[0] == "secrets" && len(parts) == 2 && have[parts[1]]:
-			case parts[0] == "steps" && len(parts) >= 3 && parts[2] == "output" && earlier[parts[1]]:
+			case parts[0] == "steps" && len(parts) >= 3 && parts[2] == "output" && scope[parts[1]]:
+			case nested && (parts[0] == "item" || parts[0] == "index"):
 			default:
 				return fmt.Errorf("step %q: {{%s}} refers to nothing it can use (trigger.*, secrets.NAME or steps.<earlier id>.output.*)", s.ID, ref)
 			}
 		}
-		earlier[s.ID] = true
+		return nil
+	}
+	if err := check(plain, earlier); err != nil {
+		return err
+	}
+	for _, k := range nestedKeys {
+		if _, ok := typ.(Lazy); !ok || s.Input[k] == nil {
+			continue
+		}
+		inner, err := stepList(s.Input, k)
+		if err != nil {
+			return fmt.Errorf("step %q: %w", s.ID, err)
+		}
+		if len(inner) == 0 || len(inner) > MaxNestedSteps {
+			return fmt.Errorf("step %q: %s needs 1 to %d steps", s.ID, k, MaxNestedSteps)
+		}
+		seen := map[string]bool{s.ID: true}
+		for id := range earlier {
+			seen[id] = true
+		}
+		for _, n := range inner {
+			if !stepIDRE.MatchString(n.ID) || seen[n.ID] {
+				return fmt.Errorf("step %q: nested step id %q is invalid or already used", s.ID, n.ID)
+			}
+			if err := validateStep(reg, n, have, seen, true); err != nil {
+				return err
+			}
+			seen[n.ID] = true
+		}
 	}
 	return nil
 }

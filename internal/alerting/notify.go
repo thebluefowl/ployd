@@ -141,17 +141,31 @@ func (n *Notifier) post(ctx context.Context, target string, body any) error {
 	return nil
 }
 
-func (n *Notifier) email(target string, m Message) error {
+// ErrNoMailServer is what email returns on an install without SMTP.
+var ErrNoMailServer = errors.New("no mail server configured")
+
+// Slack posts text to a Slack incoming-webhook URL (workflow steps).
+func (n *Notifier) Slack(ctx context.Context, url, msg string) error {
+	return n.post(ctx, url, map[string]string{"text": msg})
+}
+
+// Mail sends a plain-text mail to a comma-separated list of addresses
+// (workflow steps).
+func (n *Notifier) Mail(target, subject, body string) error { return n.mail(target, subject, body) }
+
+func (n *Notifier) email(target string, m Message) error { return n.mail(target, text(m), text(m)) }
+
+func (n *Notifier) mail(target, subject, body string) error {
 	if n.SMTP.Addr == "" {
-		return errors.New("no mail server configured")
+		return ErrNoMailServer
 	}
 	var to []string
 	for _, a := range strings.Split(target, ",") {
 		to = append(to, strings.TrimSpace(a))
 	}
-	subject := strings.NewReplacer("\r", " ", "\n", " ").Replace(text(m))
+	subject = strings.NewReplacer("\r", " ", "\n", " ").Replace(subject)
 	msg := "From: " + n.SMTP.From + "\r\nTo: " + strings.Join(to, ", ") + "\r\nSubject: " + subject +
-		"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + text(m) + "\r\n"
+		"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + body + "\r\n"
 	var auth smtp.Auth
 	if n.SMTP.Username != "" {
 		host, _, _ := strings.Cut(n.SMTP.Addr, ":")
