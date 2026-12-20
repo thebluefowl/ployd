@@ -20,6 +20,10 @@ import (
 // VolumeName is the volumeClaimTemplate (and mount) of a stateful app.
 const VolumeName = "data"
 
+// ErrOverStorageQuota means the volumes asked for do not fit the team's
+// storage quota; the environment reports it as RenderFailed.
+var ErrOverStorageQuota = errors.New("workload: stateful storage")
+
 // ErrStatefulSQLite means a stateful release in an environment that also
 // asked for a SQLite database: both own the pod's storage.
 var ErrStatefulSQLite = errors.New("workload: a stateful app cannot also use the managed SQLite database")
@@ -31,7 +35,7 @@ var ErrStatefulSQLite = errors.New("workload: a stateful app cannot also use the
 //   - Identity and order: a headless Service names the pods (<env>-0, ...)
 //     and they roll out one at a time (OrderedReady, RollingUpdate).
 //   - Volumes: one PVC per replica from a volumeClaimTemplate, sized by
-//     ployd.toml and never above the team's storage quota, in the install's
+//     ployd.toml and refused when all replicas' volumes exceed the team's storage quota, in the install's
 //     StorageClass. They hold the data across releases, so a rollback is a
 //     release switch.
 //   - Retention: a preview's PVCs are deleted with the StatefulSet (and so
@@ -77,8 +81,9 @@ func (d Stateful) Render(in Input) ([]client.Object, error) {
 	n := max(w.Replicas, 1)
 	if q, err := resource.ParseQuantity(in.Storage.Quota); in.Storage.Quota != "" && err == nil {
 		// Every replica has its own volume, and the quota counts them all.
-		if per := resource.NewQuantity(q.Value()/int64(n), resource.BinarySI); size.Cmp(*per) > 0 {
-			size = *per
+		if total := size.Value() * int64(n); total > q.Value() {
+			return nil, fmt.Errorf("%w: volume %s × %d replicas exceeds the team storage quota %s",
+				ErrOverStorageQuota, w.Size, n, in.Storage.Quota)
 		}
 	}
 	rel := in.Release.DeepCopy()

@@ -5,6 +5,7 @@ package workload_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -146,23 +147,26 @@ func TestStatefulPVCRetention(t *testing.T) {
 	}
 }
 
-func TestStatefulQuotaCap(t *testing.T) {
-	size := func(in workload.Input) resource.Quantity {
-		return statefulSet(t, in).Spec.VolumeClaimTemplates[0].Spec.Resources.Requests[corev1.ResourceStorage]
-	}
+func TestStatefulQuotaRefusal(t *testing.T) {
 	in := statefulInput()
 	in.Storage.Quota = "50Gi"
-	if q := size(in); q.Cmp(resource.MustParse("5Gi")) != 0 {
-		t.Fatalf("a size under the quota is kept: %s", q.String())
+	if _, err := (workload.Stateful{}).Render(in); err != nil {
+		t.Fatalf("a size under the quota: %v", err)
 	}
 	in.Storage.Quota = "2Gi"
-	if q := size(in); q.Cmp(resource.MustParse("2Gi")) != 0 {
-		t.Fatalf("size %s, want the 2Gi quota", q.String())
+	_, err := workload.Stateful{}.Render(in)
+	if !errors.Is(err, workload.ErrOverStorageQuota) || !strings.Contains(err.Error(), "5Gi × 1 replicas exceeds the team storage quota 2Gi") {
+		t.Fatalf("err %v", err)
 	}
-	// The quota counts every replica's volume.
-	in.Release.Spec.Workload.Stateful.Replicas = 4
-	if q := size(in); q.Cmp(resource.MustParse("512Mi")) != 0 {
-		t.Fatalf("size %s, want a quarter of the quota", q.String())
+	// The quota counts every replica's volume: 3 × 5Gi > 12Gi, 2 × 5Gi fits.
+	in.Storage.Quota = "12Gi"
+	in.Release.Spec.Workload.Stateful.Replicas = 3
+	if _, err := (workload.Stateful{}).Render(in); !errors.Is(err, workload.ErrOverStorageQuota) {
+		t.Fatalf("err %v", err)
+	}
+	in.Release.Spec.Workload.Stateful.Replicas = 2
+	if _, err := (workload.Stateful{}).Render(in); err != nil {
+		t.Fatal(err)
 	}
 }
 
