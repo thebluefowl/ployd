@@ -49,6 +49,7 @@ func Merge(base, over v1alpha1.TeamQuotaSpec) v1alpha1.TeamQuotaSpec {
 	return v1alpha1.TeamQuotaSpec{
 		CPU: str(base.CPU, over.CPU), Memory: str(base.Memory, over.Memory), Storage: str(base.Storage, over.Storage),
 		Pods: num(base.Pods, over.Pods), MaxReplicas: num(base.MaxReplicas, over.MaxReplicas),
+		BuildMinutes: num(base.BuildMinutes, over.BuildMinutes), ConcurrentBuilds: num(base.ConcurrentBuilds, over.ConcurrentBuilds),
 		DefaultCPURequest:    str(base.DefaultCPURequest, over.DefaultCPURequest),
 		DefaultMemoryRequest: str(base.DefaultMemoryRequest, over.DefaultMemoryRequest),
 		DefaultMemoryLimit:   str(base.DefaultMemoryLimit, over.DefaultMemoryLimit),
@@ -113,6 +114,9 @@ func Validate(q v1alpha1.TeamQuotaSpec) error {
 	if q.Pods < 0 || q.Pods > 10000 {
 		errs = append(errs, errors.New("pods must be 1..10000"))
 	}
+	if q.BuildMinutes < 0 || q.ConcurrentBuilds < 0 || q.ConcurrentBuilds > 1000 {
+		errs = append(errs, errors.New("buildMinutes must be 1.. and concurrentBuilds 1..1000"))
+	}
 	if q.MaxReplicas < 0 || q.MaxReplicas > 1000 {
 		errs = append(errs, errors.New("maxReplicas must be 1..1000"))
 	}
@@ -142,6 +146,7 @@ func ValidateRetention(r v1alpha1.RetentionSpec) error {
 const (
 	keyCPU, keyMemory, keyStorage, keyPods, keyMaxReplicas = "cpu", "memory", "storage", "pods", "maxReplicas"
 	keyDefCPUReq, keyDefMemReq, keyDefMemLim               = "defaultCpuRequest", "defaultMemoryRequest", "defaultMemoryLimit"
+	keyBuildMinutes, keyConcurrentBuilds                   = "buildMinutes", "concurrentBuilds"
 )
 
 // FromMap reads teams.quota; unknown keys and wrong types are ignored.
@@ -171,6 +176,7 @@ func FromMap(m map[string]any) v1alpha1.TeamQuotaSpec {
 	}
 	return v1alpha1.TeamQuotaSpec{
 		CPU: s(keyCPU), Memory: s(keyMemory), Storage: s(keyStorage), Pods: n(keyPods), MaxReplicas: n(keyMaxReplicas),
+		BuildMinutes: n(keyBuildMinutes), ConcurrentBuilds: n(keyConcurrentBuilds),
 		DefaultCPURequest: s(keyDefCPUReq), DefaultMemoryRequest: s(keyDefMemReq), DefaultMemoryLimit: s(keyDefMemLim),
 	}
 }
@@ -189,6 +195,12 @@ func ToMap(q v1alpha1.TeamQuotaSpec) map[string]any {
 	}
 	if q.MaxReplicas > 0 {
 		m[keyMaxReplicas] = q.MaxReplicas
+	}
+	if q.BuildMinutes > 0 {
+		m[keyBuildMinutes] = q.BuildMinutes
+	}
+	if q.ConcurrentBuilds > 0 {
+		m[keyConcurrentBuilds] = q.ConcurrentBuilds
 	}
 	return m
 }

@@ -85,6 +85,17 @@ type TeamQuotaSpec struct {
 	// +optional
 	// +kubebuilder:validation:Minimum=0
 	MaxReplicas int32 `json:"maxReplicas,omitempty"`
+	// BuildMinutes is the most build minutes a team may use in a calendar
+	// month (UTC); at the limit new builds queue. Enforced by ployd-build
+	// from the team's own override only (0: unlimited).
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	BuildMinutes int32 `json:"buildMinutes,omitempty"`
+	// ConcurrentBuilds is the most builds of the team running at once; the
+	// rest queue (0: unlimited). Team override only, like BuildMinutes.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	ConcurrentBuilds int32 `json:"concurrentBuilds,omitempty"`
 	// DefaultCPURequest, DefaultMemoryRequest and DefaultMemoryLimit are
 	// the LimitRange defaults of a container that names none.
 	// +optional

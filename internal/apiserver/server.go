@@ -18,6 +18,7 @@
 package apiserver
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -57,6 +58,10 @@ type Config struct {
 	Logs runtimelogs.Source
 	// Metrics reads an environment's metrics (WP-20 b); nil answers 501.
 	Metrics metricsq.Source
+	// QuotaUsed returns the status.used of a team namespace's
+	// ResourceQuotas (requests.storage, pods) for the usage page (WP-22);
+	// nil leaves storage and pods unavailable.
+	QuotaUsed func(ctx context.Context, namespace string) (map[string]string, error)
 	// Alerts receives Prometheus's alerts at alerting.ReceiverPath; nil
 	// leaves the path unserved. EmailChannels: the install has a mail server.
 	Alerts        http.Handler

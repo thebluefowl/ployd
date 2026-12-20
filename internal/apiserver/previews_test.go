@@ -186,7 +186,7 @@ func TestForkPullRequestWaitsForApproval(t *testing.T) {
 	if b.Status != "awaiting_approval" || !b.FromFork {
 		t.Fatalf("fork build: %+v", b)
 	}
-	if _, err := e.store.Builds.ClaimNext(e.ctx, "test", db.NewID(db.PrefixRelease)); err == nil {
+	if _, err := e.store.Builds.ClaimNext(e.ctx, "test", db.NewID(db.PrefixRelease), nil); err == nil {
 		t.Fatal("an unapproved fork build was claimed")
 	}
 	// A Viewer-less check: bob (Developer) holds deploy:preview.
@@ -197,7 +197,7 @@ func TestForkPullRequestWaitsForApproval(t *testing.T) {
 	if code, body := e.bob.do("POST", "/builds/"+b.ID+"/approve", nil, nil); code != http.StatusConflict {
 		t.Fatalf("approve twice: %d %s", code, body)
 	}
-	job, err := e.store.Builds.ClaimNext(e.ctx, "test", db.NewID(db.PrefixRelease))
+	job, err := e.store.Builds.ClaimNext(e.ctx, "test", db.NewID(db.PrefixRelease), nil)
 	if err != nil || job.ID != b.ID || !job.FromFork || job.Approval != "approved" {
 		t.Fatalf("approved fork build not runnable: %+v %v", job, err)
 	}
