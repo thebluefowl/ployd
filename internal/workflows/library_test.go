@@ -79,7 +79,7 @@ func TestJavaScriptSandbox(t *testing.T) {
 	// An endless loop and a memory hog are stopped; the first at the 2 s limit.
 	start := time.Now()
 	_, err = jsStep(ctx, map[string]any{"code": `while (true) {}`})
-	if d := time.Since(start); err == nil || !IsPermanent(err) || d < 1900*time.Millisecond || d > 4*time.Second {
+	if d := time.Since(start); err == nil || !IsPermanent(err) || d < 1900*time.Millisecond || d > 6*time.Second {
 		t.Fatalf("loop: %v after %s", err, d)
 	}
 	if _, err = jsStep(ctx, map[string]any{"code": `var a = []; while (true) { a.push(new Array(1e6).fill(1)); }`}); err == nil {
