@@ -7,6 +7,7 @@ import { useTeam } from "../App.tsx";
 import { ErrorNote, Loading } from "../components/ui.tsx";
 import { useProject } from "../hooks.ts";
 import { PermissionsProvider, permissionsFor } from "../permissions.tsx";
+import { PageHeader, teamCrumb } from "../components/PageHeader.tsx";
 
 export function useProjectContext(): Project {
   return useOutletContext<Project>();
@@ -21,17 +22,18 @@ export function ProjectLayout() {
   const p = q.data;
   return (
     <PermissionsProvider permissions={permissionsFor(me, p.teamId, p.id)}>
-      <div className="page-head project-head">
-        <div>
-          <h1>{p.name}</h1>
-          <div className="small muted">
+      <PageHeader
+        crumbs={[...teamCrumb(me, p.teamId), { label: "Projects", to: "/" }, { label: p.name }]}
+        title={p.name}
+        description={
+          <span className="small muted">
             <span className="mono">
               {p.repo.owner}/{p.repo.name}
             </span>{" "}
             · {p.framework ?? "detecting"} · branch <span className="mono">{p.productionBranch}</span>
-          </div>
-        </div>
-      </div>
+          </span>
+        }
+      />
       <nav className="tabs" aria-label="Project">
         <NavLink to={`/projects/${p.id}`} end>
           Deployments
