@@ -288,5 +288,11 @@ func (s *Server) workflowToAPI(ctx context.Context, wf db.Workflow) (apiv1.Workf
 	out := apiv1.Workflow{Id: wf.ID, TeamId: wf.TeamID, Name: wf.Name, Enabled: wf.Enabled, Version: wf.Version,
 		SecretNames: names, CreatedAt: wf.CreatedAt, UpdatedAt: wf.UpdatedAt}
 	raw, _ := json.Marshal(def)
-	return out, json.Unmarshal(raw, &out) // fills trigger and steps
+	if err := json.Unmarshal(raw, &out); err != nil { // fills trigger and steps
+		return apiv1.Workflow{}, err
+	}
+	if out.Steps == nil {
+		out.Steps = []apiv1.WorkflowStep{} // the contract's steps is a list, never null
+	}
+	return out, nil
 }
