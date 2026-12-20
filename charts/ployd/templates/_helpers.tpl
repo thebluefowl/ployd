@@ -162,6 +162,23 @@ app.kubernetes.io/component: {{ .component }}
   value: {{ include "ployd.observability.lokiURL" . | quote }}
 - name: PLOYD_PROMETHEUS_URL
   value: {{ include "ployd.observability.prometheusURL" . | quote }}
+{{- $a := .Values.observability.auth }}
+{{- if and $a.secretName (eq $a.type "bearer") }}
+- name: PLOYD_OBSERVABILITY_TOKEN
+  valueFrom:
+    secretKeyRef: { name: {{ $a.secretName | quote }}, key: token }
+{{- else if and $a.secretName (eq $a.type "basic") }}
+- name: PLOYD_OBSERVABILITY_USERNAME
+  valueFrom:
+    secretKeyRef: { name: {{ $a.secretName | quote }}, key: username }
+- name: PLOYD_OBSERVABILITY_PASSWORD
+  valueFrom:
+    secretKeyRef: { name: {{ $a.secretName | quote }}, key: password }
+{{- end }}
+{{- if and $a.secretName $a.ca }}
+- name: PLOYD_OBSERVABILITY_CA_FILE
+  value: /var/run/ployd/observability-ca/ca.crt
+{{- end }}
 {{- end -}}
 
 {{- define "ployd.env.s3" -}}

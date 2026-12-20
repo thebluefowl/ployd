@@ -45,10 +45,35 @@ processors:
       log_record:
         - 'resource.attributes["ployd.team"] == nil'
   batch: {}
+{{- $a := .Values.observability.auth }}
+{{- $auth := and $a.secretName (has $a.type (list "bearer" "basic")) }}
+{{- if $auth }}
+extensions:
+  {{- if eq $a.type "bearer" }}
+  bearertokenauth:
+    token: ${env:PLOYD_OBSERVABILITY_TOKEN}
+  {{- else }}
+  basicauth/client:
+    client_auth:
+      username: ${env:PLOYD_OBSERVABILITY_USERNAME}
+      password: ${env:PLOYD_OBSERVABILITY_PASSWORD}
+  {{- end }}
+{{- end }}
 exporters:
   otlphttp/loki:
     endpoint: {{ include "ployd.observability.lokiURL" . }}/otlp
+    {{- if $auth }}
+    auth:
+      authenticator: {{ ternary "bearertokenauth" "basicauth/client" (eq $a.type "bearer") }}
+    {{- end }}
+    {{- if and $a.secretName $a.ca }}
+    tls:
+      ca_file: /etc/ployd/observability-ca/ca.crt
+    {{- end }}
 service:
+  {{- if $auth }}
+  extensions: [{{ ternary "bearertokenauth" "basicauth/client" (eq $a.type "bearer") }}]
+  {{- end }}
   telemetry:
     metrics:
       level: none
@@ -149,6 +174,20 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            {{- with .Values.observability.auth }}
+            {{- if and .secretName (eq .type "bearer") }}
+            - name: PLOYD_OBSERVABILITY_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ .secretName | quote }}, key: token }
+            {{- else if and .secretName (eq .type "basic") }}
+            - name: PLOYD_OBSERVABILITY_USERNAME
+              valueFrom:
+                secretKeyRef: { name: {{ .secretName | quote }}, key: username }
+            - name: PLOYD_OBSERVABILITY_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .secretName | quote }}, key: password }
+            {{- end }}
+            {{- end }}
           volumeMounts:
             - name: config
               mountPath: /etc/otelcol
@@ -156,6 +195,11 @@ spec:
             - name: pod-logs
               mountPath: /var/log/pods
               readOnly: true
+            {{- if and .Values.observability.auth.secretName .Values.observability.auth.ca }}
+            - name: observability-ca
+              mountPath: /etc/ployd/observability-ca
+              readOnly: true
+            {{- end }}
           securityContext:
             # Root reads the node's log files; nothing else is allowed.
             runAsUser: 0
@@ -172,6 +216,12 @@ spec:
         - name: pod-logs
           hostPath:
             path: /var/log/pods
+        {{- if and .Values.observability.auth.secretName .Values.observability.auth.ca }}
+        - name: observability-ca
+          secret:
+            secretName: {{ .Values.observability.auth.secretName | quote }}
+            items: [{ key: ca.crt, path: ca.crt }]
+        {{- end }}
       {{- with $c.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}

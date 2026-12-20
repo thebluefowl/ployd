@@ -21,7 +21,20 @@ type EnvVar struct {
 	UpdatedAt time.Time `db:"updated_at"`
 	UpdatedBy *string   `db:"updated_by"`
 	Value     string    `db:"-"`
+	// Source is SourceValue, or SourceExternal: the variable is a reference
+	// to a remote secret that External Secrets Operator reads (WP-28), and
+	// Value is empty.
+	Source      string  `db:"source"`
+	ExtStore    *string `db:"ext_store"`
+	ExtKey      *string `db:"ext_key"`
+	ExtProperty *string `db:"ext_property"`
 }
+
+// Env var sources.
+const (
+	SourceValue    = "value"
+	SourceExternal = "external"
+)
 
 // EnvVarRepo stores env vars, sealing values with the Store's Envelope.
 type EnvVarRepo struct{ base }
@@ -36,8 +49,12 @@ func (r *EnvVarRepo) Create(ctx context.Context, v EnvVar) (EnvVar, error) {
 	if err != nil {
 		return EnvVar{}, err
 	}
+	if v.Source == "" {
+		v.Source = SourceValue
+	}
 	out, err := one[EnvVar](ctx, r.db, insertSQL("env_vars", []string{"id", "project_id", "key", "value_encrypted", "kind",
-		"scope", "updated_by"}, colsOf[EnvVar]()), v.ID, v.ProjectID, v.Key, sealed, v.Kind, v.Scope, v.UpdatedBy)
+		"scope", "updated_by", "source", "ext_store", "ext_key", "ext_property"}, colsOf[EnvVar]()), v.ID, v.ProjectID, v.Key,
+		sealed, v.Kind, v.Scope, v.UpdatedBy, v.Source, v.ExtStore, v.ExtKey, v.ExtProperty)
 	out.Value = v.Value
 	return out, err
 }
@@ -96,16 +113,30 @@ func (r *EnvVarRepo) ListWithValues(ctx context.Context, projectID string) ([]En
 	return out, nil
 }
 
-// Update replaces a variable's value and kind.
+// Update replaces a variable's value and kind; the variable is a plain value
+// afterwards, even if it referenced a remote secret.
 func (r *EnvVarRepo) Update(ctx context.Context, id, value, kind string, updatedBy *string) (EnvVar, error) {
 	sealed, err := r.seal(ctx, value, envVarAAD(id))
 	if err != nil {
 		return EnvVar{}, err
 	}
 	out, err := one[EnvVar](ctx, r.db, `UPDATE env_vars SET value_encrypted = $2, kind = $3, updated_by = $4,
-		updated_at = now() WHERE id = $1 RETURNING `+colsOf[EnvVar](), id, sealed, kind, updatedBy)
+		updated_at = now(), source = 'value', ext_store = NULL, ext_key = NULL, ext_property = NULL
+		WHERE id = $1 RETURNING `+colsOf[EnvVar](), id, sealed, kind, updatedBy)
 	out.Value = value
 	return out, err
+}
+
+// UpdateExternal makes a variable a reference to the remote secret ext (its
+// Ext* fields), keeping its key and scope.
+func (r *EnvVarRepo) UpdateExternal(ctx context.Context, id string, ext EnvVar, updatedBy *string) (EnvVar, error) {
+	sealed, err := r.seal(ctx, "", envVarAAD(id))
+	if err != nil {
+		return EnvVar{}, err
+	}
+	return one[EnvVar](ctx, r.db, `UPDATE env_vars SET value_encrypted = $2, kind = $3, updated_by = $4,
+		updated_at = now(), source = 'external', ext_store = $5, ext_key = $6, ext_property = $7
+		WHERE id = $1 RETURNING `+colsOf[EnvVar](), id, sealed, ext.Kind, updatedBy, ext.ExtStore, ext.ExtKey, ext.ExtProperty)
 }
 
 // Delete removes a variable.
