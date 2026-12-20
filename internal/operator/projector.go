@@ -227,6 +227,17 @@ func releaseCR(prj ProjectRow, env EnvironmentRow, rel ReleaseRow) (*v1alpha1.Re
 		spec.Workload.SPA = &v1alpha1.SPAWorkload{ManifestKey: ManifestKey(rel.ID)}
 	case v1alpha1.WorkloadNodeServer:
 		spec.Workload.NodeServer = nodeServerSpec(prj, rel)
+	case v1alpha1.WorkloadWorker:
+		ns := nodeServerSpec(prj, rel)
+		w := &v1alpha1.WorkerWorkload{Image: ns.Image, Command: ns.Command, TerminationGracePeriodSeconds: ns.TerminationGracePeriodSeconds}
+		if n, ok := number(rel.ResolvedConfig, "worker", "replicas"); ok && n > 0 && n <= 1000 {
+			w.Replicas = int32(n)
+		}
+		spec.Workload.Worker = w
+	case v1alpha1.WorkloadImage:
+		ns := nodeServerSpec(prj, rel)
+		spec.Workload.Image = &v1alpha1.ImageWorkload{Image: ns.Image, Command: ns.Command, Port: ns.Port, HealthPath: ns.HealthPath,
+			TerminationGracePeriodSeconds: ns.TerminationGracePeriodSeconds, RouteTimeoutSeconds: ns.RouteTimeoutSeconds}
 	}
 	if len(rel.ResolvedConfig) > 0 {
 		b, err := json.Marshal(rel.ResolvedConfig)

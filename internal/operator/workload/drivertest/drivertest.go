@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The Ployd Authors
 
 // Package drivertest is the conformance suite every workload driver runs
-// (spa and node-server today; worker, stateful and the rest later): call
+// (spa, node-server, worker and image today; stateful and the rest later): call
 // Run from the driver's own test with an Input that renders.
 package drivertest
 
@@ -23,6 +23,9 @@ type Case struct {
 	Driver workload.Driver
 	// Input must render (a release of the driver's type, with a Route).
 	Input workload.Input
+	// Headless is a driver that takes no traffic (worker): it renders no
+	// Service or HTTPRoute even with a Route, and has no Endpoints.
+	Headless bool
 }
 
 // Run checks the driver contract:
@@ -99,6 +102,17 @@ func Run(t *testing.T, c Case) {
 	t.Run("endpoints", func(t *testing.T) {
 		objs, _ := d.Render(in)
 		eps := d.Endpoints(in)
+		if c.Headless {
+			for _, o := range objs {
+				if k := kindOf(o); k == "Service" || k == workload.HTTPRouteGVK.Kind {
+					t.Errorf("headless driver rendered %s %s", k, o.GetName())
+				}
+			}
+			if len(eps) != 0 {
+				t.Fatalf("headless driver has endpoints %v", eps)
+			}
+			return
+		}
 		if len(eps) == 0 {
 			t.Fatal("no endpoints")
 		}

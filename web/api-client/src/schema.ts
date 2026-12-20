@@ -1608,12 +1608,12 @@ export interface components {
          * @description Detected from the repo unless set in ployd.toml `[build] framework`.
          * @enum {string}
          */
-        Framework: "vite" | "create-react-app" | "angular" | "svelte" | "vue" | "astro" | "static" | "nextjs" | "nestjs" | "node";
+        Framework: "vite" | "create-react-app" | "angular" | "svelte" | "vue" | "astro" | "static" | "nextjs" | "nestjs" | "node" | "image";
         /**
-         * @description The Release workload discriminator. Later types (worker, stateful, manifests, helm, image) are added without changing these.
+         * @description The Release workload discriminator. Later types (stateful, manifests, helm) are added without changing these.
          * @enum {string}
          */
-        WorkloadType: "spa" | "node-server";
+        WorkloadType: "spa" | "node-server" | "worker" | "image";
         /** @enum {string} */
         PreviewMode: "none" | "pr" | "branch";
         Repo: {

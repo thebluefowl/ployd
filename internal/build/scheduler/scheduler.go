@@ -88,11 +88,20 @@ type Config struct {
 	// leaves it off.
 	TurboURL string
 	TurboKey []byte
+	// ImageRegistries is the platform admin's allowlist of registries (host,
+	// or host/path prefix) an image project may deploy from (WP-29); empty
+	// refuses image projects.
+	ImageRegistries []string
+	// ResolveImage turns a tag into its digest (default ResolveDigest).
+	ResolveImage func(context.Context, plan.ImageRef) (string, error)
 }
 
 func (c Config) withDefaults() Config {
 	if c.Images == nil {
 		c.Images = map[string]string{}
+	}
+	if c.ResolveImage == nil {
+		c.ResolveImage = ResolveDigest
 	}
 	if c.CPU == "" {
 		c.CPU = "1"
@@ -331,6 +340,9 @@ type prepared struct {
 	production bool
 	// imageRepo is <registry>/<team>/<project> for server builds.
 	imageRepo string
+	// imageRef is an image project's <repo>@sha256:..., resolved and
+	// checked against the allowlist before anything else runs.
+	imageRef string
 }
 
 // failure is a build that ends as failed with an events.schema.json reason.
@@ -362,6 +374,10 @@ func (s *Scheduler) execute(ctx context.Context, j db.BuildJob, adopted bool) {
 	if err == nil && prep.reusable != nil {
 		say("Build key %s matches release %s: reusing it, no build needed", prep.key, prep.reusable.ID)
 		err = s.finishReused(ctx, j, prep, started)
+	} else if err == nil && prep.imageRef != "" {
+		say("Image %s: nothing to build", prep.imageRef)
+		_, d, _ := strings.Cut(prep.imageRef, "@")
+		err = s.publish(ctx, j, prep, started, "", *j.ReleaseID, nil, &serverImage{ref: prep.imageRef, digest: d})
 	} else if err == nil {
 		var st pods.State
 		st, err = s.runPods(ctx, j, prep, buf)
@@ -435,7 +451,11 @@ func (s *Scheduler) prepare(ctx context.Context, j db.BuildJob, buf *logs.Buffer
 	}
 	switch p.plan.Workload {
 	case plan.WorkloadSPA:
-	case plan.WorkloadNodeServer:
+	case plan.WorkloadImage:
+		if err := s.resolveImage(ctx, p); err != nil {
+			return nil, err
+		}
+	case plan.WorkloadNodeServer, plan.WorkloadWorker:
 		if s.cfg.Registry == "" {
 			return nil, fail(pods.ReasonError, "%s is a server app and this install has no image registry (values registry)", p.plan.Framework)
 		}
@@ -479,7 +499,7 @@ func (s *Scheduler) prepare(ctx context.Context, j db.BuildJob, buf *logs.Buffer
 	}
 
 	var ok bool
-	if p.image, ok = s.cfg.Images[p.plan.Node]; !ok && p.plan.Workload == plan.WorkloadNodeServer {
+	if p.image, ok = s.cfg.Images[p.plan.Node]; !ok && plan.IsServerImage(p.plan.Workload) {
 		// A server image's Node.js comes from its base image (Railpack's
 		// or image.NodeBaseImage), not from the builder pod's: any
 		// builder will do (WP-15).
@@ -489,7 +509,7 @@ func (s *Scheduler) prepare(ctx context.Context, j db.BuildJob, buf *logs.Buffer
 			}
 		}
 	}
-	if !ok {
+	if !ok && p.plan.Workload != plan.WorkloadImage {
 		return nil, fail(pods.ReasonError, "Node.js %s is not available in the builder (available: %s)",
 			p.plan.Node, strings.Join(keys(s.cfg.Images), ", "))
 	}
@@ -907,7 +927,7 @@ const maxStaticPaths = 63
 func (s *Scheduler) finishReused(ctx context.Context, j db.BuildJob, p *prepared, started time.Time) error {
 	old := p.reusable
 	var img *serverImage
-	if old.Workload == plan.WorkloadNodeServer {
+	if plan.IsServerImage(old.Workload) || old.Workload == plan.WorkloadImage {
 		if old.ImageRef == nil {
 			return fmt.Errorf("release %s has no image to reuse", old.ID)
 		}
@@ -1006,7 +1026,7 @@ func (s *Scheduler) publish(ctx context.Context, j db.BuildJob, p *prepared, sta
 					rel.Framework = &fw
 				}
 				if img != nil {
-					rel.Workload = plan.WorkloadNodeServer
+					rel.Workload = p.plan.Workload
 					rel.ImageRef = &img.ref
 					cfg["imageRef"] = img.ref
 					if sv := p.plan.Server; sv != nil {
@@ -1163,4 +1183,25 @@ func (s *Scheduler) ReadLog(ctx context.Context, id string) (io.Reader, error) {
 		return nil, err
 	}
 	return bytes.NewReader(b), nil
+}
+
+// resolveImage checks an image project's registry against the allowlist and
+// pins its tag to a digest. The digest goes into the plan, so a moved tag is
+// a new build key.
+func (s *Scheduler) resolveImage(ctx context.Context, p *prepared) error {
+	ref, err := plan.ParseImageRef(p.plan.Image.Ref)
+	if err != nil {
+		return fail(pods.ReasonError, "%v", err)
+	}
+	if !ref.Allowed(s.cfg.ImageRegistries) {
+		return fail(pods.ReasonError, "image registry %s is not allowed on this install (ask a platform admin to add it to ployd.imageRegistries)", ref.Host)
+	}
+	if ref.Digest == "" {
+		if ref.Digest, err = s.cfg.ResolveImage(ctx, ref); err != nil {
+			return fail(pods.ReasonError, "%v", err)
+		}
+	}
+	p.plan.Image.Digest = ref.Digest
+	p.imageRef = ref.Repo() + "@" + ref.Digest
+	return nil
 }
