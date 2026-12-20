@@ -120,7 +120,7 @@ describe("Workflows list", () => {
     wrap(<Workflows />);
     const row = (await screen.findByText("Notify on failure")).closest("tr")!;
     expect(row.textContent).toContain("event: deploy.failed");
-    expect(await within(row).findByText("failed")).toBeTruthy();
+    expect(await within(row).findByText("Failed")).toBeTruthy();
     expect(screen.getByText(/cron: 0 3 \* \* \* \(every day at 03:00\)/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "New workflow" })).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Enable Nightly"));
@@ -222,8 +222,8 @@ describe("RunDetail", () => {
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows.map((r) => r.getAttribute("data-step"))).toEqual(["notify", "notify"]);
     expect(rows[0].textContent).toContain("503");
-    expect(rows[0].textContent).toContain("failed");
-    expect(rows[1].textContent).toContain("succeeded");
+    expect(rows[0].textContent).toContain("Failed");
+    expect(rows[1].textContent).toContain("Succeeded");
     expect(rows[1].textContent).toContain("[redacted]");
   });
 });
