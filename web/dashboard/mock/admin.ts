@@ -80,6 +80,30 @@ export class AdminMock {
     return this.team(m.team);
   }
 
+  usage(): Schemas["TeamUsage"] {
+    const unavailableReason = "needs Prometheus (observability lite, full or external)";
+    return {
+      periodStart: "2026-12-01T00:00:00Z",
+      periodEnd: "2027-01-01T00:00:00Z",
+      items: [
+        { key: "build_minutes", label: "Build minutes", unit: "minutes", used: 96, limit: 120, percent: 80, warning: true },
+        { key: "concurrent_builds", label: "Concurrent builds", unit: "builds", used: 1, limit: 2, percent: 50, warning: false },
+        { key: "cpu_hours", label: "CPU hours", unit: "hours", warning: false, unavailableReason },
+        { key: "storage", label: "Storage", unit: "GiB", used: 12, limit: 50, percent: 24, warning: false },
+      ],
+      queuedBuilds: [],
+    };
+  }
+
+  audit(query: URLSearchParams): Schemas["AuditLog"] {
+    const all: Schemas["AuditLog"]["items"] = [
+      { id: 2, at: "2026-12-18T10:00:00Z", actorType: "platform_admin", actorId: "usr_1", teamId: "team_1", action: "team.quota.update", targetType: "team", targetId: "team_1", details: {} },
+      { id: 1, at: "2026-12-17T10:00:00Z", actorType: "user", actorId: "usr_1", action: "token.create", targetType: "token", targetId: "tok_1", details: { name: "ci" } },
+    ];
+    const action = query.get("action");
+    return { items: all.filter((e) => !action || e.action === action) };
+  }
+
   users(): AdminUser[] {
     const me = this.store.me;
     const admin = (email?: string, login?: string) => this.settings.platformAdmins.some((a) => a === email || a === login);

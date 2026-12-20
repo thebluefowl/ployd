@@ -82,6 +82,7 @@ type Repos struct {
 	Alerts        *AlertRepo
 	Events        *EventRepo
 	Audit         *AuditRepo
+	UsageWarnings *UsageWarningRepo
 	Outbox        *OutboxRepo
 }
 
@@ -103,7 +104,7 @@ func newRepos(db DBTX, env *envelope.Envelope) *Repos {
 		Releases: &ReleaseRepo{b}, EnvVars: &EnvVarRepo{b}, Domains: &DomainRepo{b},
 		DeployHooks: &DeployHookRepo{b}, ShareLinks: &ShareLinkRepo{b}, Jobs: &JobRepo{b},
 		JobRuns: &JobRunRepo{b}, DBConnections: &DBConnectionRepo{b}, Workflows: &WorkflowRepo{b},
-		Alerts: &AlertRepo{b}, Events: &EventRepo{b}, Audit: &AuditRepo{b}, Outbox: &OutboxRepo{b},
+		Alerts: &AlertRepo{b}, Events: &EventRepo{b}, Audit: &AuditRepo{b}, UsageWarnings: &UsageWarningRepo{b}, Outbox: &OutboxRepo{b},
 	}
 }
 

@@ -149,3 +149,41 @@ func New(level, prometheusURL string, kube kubernetes.Interface, hc *http.Client
 	}
 	return &Kube{Client: kube}
 }
+
+// Totals is a team's consumption over a period (WP-22 usage page).
+type Totals struct {
+	CPUHours       float64
+	MemoryGiBHours float64
+	Requests       float64
+}
+
+// Totaler is a Source that can total a whole team's namespace and
+// environments over a period; only Prometheus can (metrics-server has no
+// history).
+type Totaler interface {
+	Totals(ctx context.Context, namespace string, envs []string, window time.Duration) (Totals, error)
+}
+
+// TotalExprs are the PromQL of Totals for a team namespace and its
+// environments, over the last window: CPU core-hours, memory GiB-hours
+// (sampled every 5 minutes) and requests answered by ployd-edge. Like Expr,
+// every value is checked first.
+func TotalExprs(namespace string, envs []string, window time.Duration) (cpu, mem, req string, err error) {
+	if !nsRE.MatchString(namespace) {
+		return "", "", "", errors.New("metricsq: invalid scope")
+	}
+	for _, e := range envs {
+		if !envRE.MatchString(e) {
+			return "", "", "", errors.New("metricsq: invalid scope")
+		}
+	}
+	w := fmt.Sprintf("%ds", max(int(window/time.Second), 60))
+	sel := fmt.Sprintf(`namespace=%q, container!=""`, namespace)
+	cpu = fmt.Sprintf(`sum(increase(container_cpu_usage_seconds_total{%s}[%s])) / 3600`, sel, w)
+	mem = fmt.Sprintf(`sum_over_time(sum(container_memory_working_set_bytes{%s})[%s:5m]) * 300 / 3600 / 1073741824`, sel, w)
+	req = `vector(0)`
+	if len(envs) > 0 {
+		req = fmt.Sprintf(`sum(increase(ployd_edge_environment_responses_total{environment=~%q}[%s]))`, strings.Join(envs, "|"), w)
+	}
+	return cpu, mem, req, nil
+}

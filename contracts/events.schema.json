@@ -38,7 +38,8 @@
         "secret.revealed",
         "domain.verified",
         "domain.activated",
-        "domain.failed"
+        "domain.failed",
+        "usage.warning"
       ]
     },
     "occurredAt": {
@@ -955,6 +956,57 @@
               }
             },
             "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "usage.warning"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "metric",
+              "threshold",
+              "used",
+              "limit",
+              "period"
+            ],
+            "properties": {
+              "metric": {
+                "enum": [
+                  "build_minutes"
+                ]
+              },
+              "threshold": {
+                "type": "integer",
+                "description": "Percent of the limit crossed (80 or 100)."
+              },
+              "used": {
+                "type": "number"
+              },
+              "limit": {
+                "type": "number"
+              },
+              "period": {
+                "type": "string",
+                "description": "Calendar month (UTC), e.g. 2026-12."
+              },
+              "resetsAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
           }
         }
       }

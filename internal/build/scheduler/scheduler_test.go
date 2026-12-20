@@ -457,7 +457,7 @@ func TestClaimSkipsLockedRows(t *testing.T) {
 	if _, err := tx.Exec(ctx, `SELECT id FROM builds WHERE id = $1 FOR UPDATE`, a.ID); err != nil {
 		t.Fatal(err)
 	}
-	got, err := f.store.Builds.ClaimNext(ctx, "me", db.NewID(db.PrefixRelease))
+	got, err := f.store.Builds.ClaimNext(ctx, "me", db.NewID(db.PrefixRelease), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -824,7 +824,7 @@ func TestAdoptsStaleRunningBuild(t *testing.T) {
 	ctx := context.Background()
 	b := f.queue("main", nil, 1, viteTree(t, "1"), false)
 	// A replica that died after claiming.
-	if _, err := f.store.Builds.ClaimNext(ctx, "dead:8080", db.NewID(db.PrefixRelease)); err != nil {
+	if _, err := f.store.Builds.ClaimNext(ctx, "dead:8080", db.NewID(db.PrefixRelease), nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.store.Pool.Exec(ctx, `UPDATE builds SET heartbeat_at = now() - interval '1 hour', attempts = 1 WHERE id = $1`, b.ID); err != nil {
@@ -1208,5 +1208,77 @@ func TestWorkerBuildPublishesWorkerRelease(t *testing.T) {
 	}
 	if w, _ := rel.ResolvedConfig["worker"].(map[string]any); w["replicas"] != float64(2) {
 		t.Fatalf("resolved config %v", rel.ResolvedConfig["worker"])
+	}
+}
+
+func (f *fx) setQuota(q map[string]any) {
+	f.t.Helper()
+	f.team.Quota = q
+	team, err := f.store.Teams.Update(context.Background(), f.team)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.team = team
+}
+
+func (f *fx) countEvents(typ string) (n int) {
+	for _, e := range f.events() {
+		if e.Type == typ {
+			n++
+		}
+	}
+	return n
+}
+
+// WP-22: a team at its build-minute limit queues builds with a reason, they
+// start once the limit is raised, and the 80% and 100% warnings are sent once.
+func TestBuildMinuteLimitQueuesWithReasonThenStarts(t *testing.T) {
+	f := newFx(t)
+	ctx := context.Background()
+	used := f.queue("old", nil, 1, viteTree(t, "1"), false)
+	if _, err := f.store.Pool.Exec(ctx, `UPDATE builds SET status = 'succeeded',
+		started_at = now() - interval '3 minutes', finished_at = now() - interval '1 minute' WHERE id = $1`, used.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.setQuota(map[string]any{"buildMinutes": 2}) // 2 minutes used of 2
+	b := f.queue("main", nil, 2, viteTree(t, "2"), false)
+	f.tick()
+	f.tick()
+	j := f.job(b.ID)
+	if j.Status != "queued" || j.QueueReason == nil || !strings.Contains(*j.QueueReason, "build-minute limit") {
+		t.Fatalf("want queued with a build-minute reason, got %s %v", j.Status, j.QueueReason)
+	}
+	if n := len(f.runner.started()); n != 0 {
+		t.Fatalf("%d builds started at the limit", n)
+	}
+	if got := f.countEvents("usage.warning"); got != 2 { // 80% and 100%, once each
+		t.Fatalf("%d usage.warning events, want 2", got)
+	}
+	f.setQuota(map[string]any{"buildMinutes": 60})
+	f.tick()
+	j = f.job(b.ID)
+	if j.Status == "queued" || j.QueueReason != nil {
+		t.Fatalf("after raising the limit: %s %v", j.Status, j.QueueReason)
+	}
+}
+
+// WP-22: the concurrent-build limit holds a team's other builds back.
+func TestConcurrentBuildLimitQueues(t *testing.T) {
+	f := newFx(t)
+	f.setQuota(map[string]any{"concurrentBuilds": 1})
+	f.runner.block = make(chan struct{})
+	a := f.queue("a", nil, 1, viteTree(t, "1"), false)
+	b := f.queue("b", nil, 2, viteTree(t, "2"), false)
+	if n, err := f.sched.Tick(context.Background()); err != nil || n != 1 {
+		t.Fatalf("started %d, %v", n, err)
+	}
+	if j := f.job(b.ID); j.Status != "queued" || j.QueueReason == nil || !strings.Contains(*j.QueueReason, "concurrent build limit") {
+		t.Fatalf("second build: %s %v", j.Status, j.QueueReason)
+	}
+	close(f.runner.block)
+	f.sched.Wait()
+	f.tick()
+	if j := f.job(b.ID); j.Status == "queued" || f.job(a.ID).Status != "succeeded" {
+		t.Fatalf("after the first finished: %s", j.Status)
 	}
 }

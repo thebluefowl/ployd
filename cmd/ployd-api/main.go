@@ -137,6 +137,9 @@ func run(addr string) error {
 	if apiCfg.Metrics, err = cfg.metrics(); err != nil {
 		return err
 	}
+	if apiCfg.QuotaUsed, err = cfg.quotaUsed(); err != nil {
+		return err
+	}
 	// Alert notifications go through the outbound guard: webhook and Slack
 	// URLs are what users typed (WP-20 b).
 	apiCfg.EmailChannels = cfg.SMTP.Addr != ""
