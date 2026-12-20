@@ -265,7 +265,7 @@ func cmdEnv(a *app, args []string) error {
 			err = a.do(a.ctx, http.MethodPatch, "/env-vars/"+cur.Id, nil, body, &v)
 		} else {
 			err = a.do(a.ctx, http.MethodPost, "/projects/"+p.Id+"/env-vars", nil,
-				apiv1.EnvVarCreate{Key: pos[0], Value: val, Kind: apiv1.EnvKind(kind), Scope: scope}, &v)
+				apiv1.EnvVarCreate{Key: pos[0], Value: &val, Kind: apiv1.EnvKind(kind), Scope: scope}, &v)
 		}
 		if err != nil {
 			return err

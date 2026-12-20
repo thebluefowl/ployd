@@ -86,6 +86,8 @@ func TestOperatorClusterRoleCoversWhatItWatches(t *testing.T) {
 		"gateway.networking.k8s.io/referencegrants": all,
 		"gateway.networking.k8s.io/listenersets":    all,
 		"cert-manager.io/certificates":              all,
+		// Env vars backed by External Secrets Operator (WP-28).
+		"external-secrets.io/externalsecrets": all,
 	} {
 		want[res] = vs
 	}

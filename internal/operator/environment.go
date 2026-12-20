@@ -209,6 +209,11 @@ func (r *EnvironmentReconciler) serve(ctx context.Context, env *v1alpha1.Environ
 	drv workload.Driver, row EnvironmentRow) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
 	in, err := r.input(ctx, env, rel, drv, row)
+	var ext *externalPending
+	if errors.As(err, &ext) {
+		meta.SetStatusCondition(&env.Status.Conditions, cond(metav1.ConditionFalse, ext.Reason, ext.Message, env.Generation))
+		return ctrl.Result{RequeueAfter: externalWait}, nil
+	}
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -263,9 +268,16 @@ func (r *EnvironmentReconciler) serve(ctx context.Context, env *v1alpha1.Environ
 	rd := drv.Ready(in, live)
 	env.Status.ReadyReplicas = rd.ReadyReplicas
 	var requeue time.Duration
+	if in.ExternalSecret != "" {
+		requeue = externalRecheck // a rotated value rolls the pods
+	}
 	if in.Features.SQLite && rd.Ready && !asleep {
-		if requeue, err = r.sqliteServing(ctx, env, row); err != nil {
+		after, err := r.sqliteServing(ctx, env, row)
+		if err != nil {
 			return ctrl.Result{}, err
+		}
+		if requeue == 0 || after < requeue {
+			requeue = after
 		}
 	}
 
@@ -473,6 +485,9 @@ func (r *EnvironmentReconciler) input(ctx context.Context, env *v1alpha1.Environ
 	}
 	if drv.Type() != v1alpha1.WorkloadSPA {
 		if in.EnvSecret, in.EnvHash, err = r.envSecret(ctx, env, rel, prj, row); err != nil {
+			return workload.Input{}, err
+		}
+		if in.ExternalSecret, in.ExternalHash, err = r.externalEnv(ctx, env, prj, row); err != nil {
 			return workload.Input{}, err
 		}
 	}

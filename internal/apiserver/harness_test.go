@@ -78,7 +78,7 @@ func newEnvWith(t *testing.T, configure func(*apiserver.Config)) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	install := apiserver.NewStaticInstall(apiserver.InstallInfo{MainDomain: mainDomain, PlatformAdmins: []string{"root"}})
+	install := apiserver.NewStaticInstall(apiserver.InstallInfo{MainDomain: mainDomain, PlatformAdmins: []string{"root"}, ExternalStores: []string{"vault"}})
 	cfg := apiserver.Config{Store: store, GitHub: client, Install: install,
 		WebhookSecret: webhookSecret, InsecureCookies: true}
 	if configure != nil {

@@ -14,6 +14,12 @@
 {{- if and (eq $o.level "external") (not $o.lokiURL) (not $o.prometheusURL) }}
 {{- fail "observability.level external needs observability.lokiURL and/or observability.prometheusURL" }}
 {{- end }}
+{{- if and $o.auth.secretName (not (has $o.auth.type (list "bearer" "basic"))) (not $o.auth.ca) }}
+{{- fail "observability.auth.secretName needs observability.auth.type bearer or basic (and/or observability.auth.ca: true)" }}
+{{- end }}
+{{- if and $o.auth.type (not (has $o.auth.type (list "bearer" "basic"))) }}
+{{- fail (printf "observability.auth.type must be bearer or basic, not %q" $o.auth.type) }}
+{{- end }}
 {{- if not (has (.Values.profile | default "") (list "" "small" "standard")) }}
 {{- fail (printf "profile must be small or standard, not %q" .Values.profile) }}
 {{- end }}

@@ -65,6 +65,31 @@ type PloydConfigSpec struct {
 	// values. Informational for the API and the admin area.
 	// +optional
 	Backup *BackupSpec `json:"backup,omitempty"`
+	// ExternalSecrets lists the External Secrets Operator stores teams may
+	// reference from env vars (WP-28). Only Helm or kubectl change it.
+	// +optional
+	ExternalSecrets *ExternalSecretsSpec `json:"externalSecrets,omitempty"`
+}
+
+// ExternalSecretsSpec is the External Secrets Operator (ESO) allowlist.
+type ExternalSecretsSpec struct {
+	// AllowedStores are the only stores an env var may reference; a store
+	// not listed is refused by the API.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	AllowedStores []ExternalSecretStore `json:"allowedStores,omitempty"`
+}
+
+// ExternalSecretStore names an ESO ClusterSecretStore, or a SecretStore in
+// every team namespace.
+type ExternalSecretStore struct {
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
+	// +kubebuilder:validation:Enum=ClusterSecretStore;SecretStore
+	// +kubebuilder:default=ClusterSecretStore
+	Kind string `json:"kind,omitempty"`
 }
 
 // TeamQuotaSpec limits one team namespace. Quantities are Kubernetes
