@@ -1,0 +1,17 @@
+exit: 2
+--- stdout ---
+--- stderr ---
+usage: ployd <command> [flags]
+
+commands:
+  login          save the server URL and a personal access token
+  deploy         build the project's branch and stream the build log
+  logs           runtime logs of an environment (--follow to stream)
+  env            ls | set | rm | pull environment variables
+  jobs run       run a job now and print the result
+  rollback       point an environment at an earlier release
+  import vercel  convert vercel.json to ployd.toml
+
+Every command takes --url, --token, --json; PLOYD_URL and PLOYD_TOKEN override
+the saved config. Project commands take --project (id or slug), PLOYD_PROJECT,
+a "project" in .ployd.json, or are resolved from the git origin remote.

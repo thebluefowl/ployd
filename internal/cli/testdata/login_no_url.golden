@@ -1,0 +1,4 @@
+exit: 2
+--- stdout ---
+--- stderr ---
+ployd: login needs --url <server> (or PLOYD_URL)

@@ -1,0 +1,5 @@
+exit: 0
+--- stdout ---
+2026-01-01T00:00:00Z web-1 first
+2026-01-01T00:00:01Z web-1 resumed after 100
+--- stderr ---
