@@ -44,7 +44,7 @@ func TestWorkerAndImageErrors(t *testing.T) {
 		"worker with port":  {map[string]string{"package.json": serverPkg, "ployd.toml": "[worker]\n[server]\nport = 80\n"}, "[server]"},
 		"bad replicas":      {map[string]string{"package.json": serverPkg, "ployd.toml": "[worker]\nreplicas = -1\n"}, "replicas"},
 		"bad grace":         {map[string]string{"package.json": serverPkg, "ployd.toml": "[worker]\nshutdown_grace = \"x\"\n"}, "[worker] shutdown_grace"},
-		"worker and image":  {map[string]string{"package.json": serverPkg, "ployd.toml": "[worker]\n[image]\nref = \"ghcr.io/a/b:1\"\n"}, "more than one"},
+		"worker and image":  {map[string]string{"package.json": serverPkg, "ployd.toml": "[worker]\n[image]\nref = \"ghcr.io/a/b:1\"\n"}, "both"},
 		"worker pre-deploy": {map[string]string{"package.json": serverPkg, "ployd.toml": "[worker]\n[deploy]\npre = \"x\"\n"}, "[deploy] pre"},
 		"image no host":     {map[string]string{"ployd.toml": "[image]\nref = \"nginx:1.27\"\n"}, "registry-host"},
 		"image latest":      {map[string]string{"ployd.toml": "[image]\nref = \"ghcr.io/a/b:latest\"\n"}, "latest"},

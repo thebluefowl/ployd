@@ -112,6 +112,7 @@ Put these in `my-install.yaml` (or pass them with `--set`):
 | `ployd.previewDomain` | Optional separate domain for previews. |
 | `ployd.imageRegistries` | Registries (host, or host/path prefix) projects may deploy prebuilt images from (`[image]` in ployd.toml). Empty refuses image projects. |
 | `ployd.chartRegistries` | OCI registries (host, or host/path prefix) helm projects may pull a chart from (`[helm]` in ployd.toml). Empty refuses chart references; charts in the repository need no entry. |
+| `ployd.storageClass` | StorageClass of stateful workloads' volumes (`[stateful]` in ployd.toml). Empty uses the cluster default. |
 | `ployd.platformAdmins` | Emails or GitHub logins of the install's admins (required). |
 | `ployd.maxPreviews` | The preview cap (small 5, standard 20). |
 | `gateway.acme.enabled`, `.email` | Let's Encrypt with DNS-01 on Cloudflare (on in standard). |
@@ -174,6 +175,39 @@ Log retention: the bundled Loki keeps what the level says (lite 7 days, full
 shows logs older than `retention.logsDays` of the PloydConfig (admin area),
 so lower it there to hide history sooner.
 
+External endpoints with authentication (WP-28): put the credentials in a
+Secret in the release namespace and name it in `observability.auth`:
+`type: bearer` reads key `token`, `type: basic` reads `username` and
+`password`, and `ca: true` also trusts the PEM CA in key `ca.crt`. ployd-api
+(`PLOYD_OBSERVABILITY_TOKEN`, `_USERNAME`, `_PASSWORD`, `_CA_FILE`, read by
+`internal/obsauth` for every external endpoint) sends them with its Loki
+queries and tail, and the collector's OTLP exporter uses them
+(`bearertokenauth` or `basicauth` extension, `tls.ca_file`). One credential
+serves both the Loki and the Prometheus URL.
+
+### External secrets (WP-28)
+
+An environment variable can reference a secret in Vault, AWS Secrets Manager
+or GCP Secret Manager instead of holding a value:
+`{"key": "DB_PASSWORD", "kind": "runtime", "scope": "production", "external":
+{"store": "vault", "key": "kv/app/db", "property": "password"}}`. It needs
+[External Secrets Operator](https://external-secrets.io) (ESO 0.17 or later,
+`hack/install-external-secrets.sh`) and a store you create. Only stores listed
+in `ployd.externalSecrets.allowedStores` (`name`, `kind` ClusterSecretStore or
+SecretStore) can be referenced: ployd-api refuses others, and so does the
+operator. Without ESO installed, an environment with external variables does
+not deploy and its `Ready` condition says why (`ExternalSecretsUnavailable`);
+the release that serves keeps serving.
+
+For such an environment the operator renders an ExternalSecret
+`<environment>-ext` (refreshing every minute) in the team namespace; ESO fills
+the Secret of the same name, which the pods read after the env Secret. The
+pod template carries a hash of that Secret's data
+(`ployd.dev/external-env-hash`), checked every 30 seconds: a rotated value
+rolls the pods, an unchanged one does not. External variables are runtime
+only (not for builds), apply to server apps, and an environment may use one
+store.
+
 Metrics and alerts (WP-20 b): `GET /environments/{id}/metrics?series=` offers
 a fixed set of named series (`requests`, `errors`, `error_rate`,
 `latency_p50`, `latency_p95`, `cpu`, `memory`); ployd-api builds the PromQL
@@ -231,17 +265,10 @@ yourself.
 
 ### Upgrading
 
-Helm installs the CRDs in `charts/ployd/crds` on the first install and never
-updates them afterwards. Before every `helm upgrade` to a new chart version,
-apply them:
-
-```sh
-kubectl apply --server-side -f charts/ployd/crds
-helm upgrade --install ployd charts/ployd -n ployd-system -f ... 
-```
-
-A chart whose templates or operator expect a CRD field the cluster does not
-have fails, or silently drops the field.
+`helm upgrade` is all it takes: a pre-upgrade hook Job migrates Postgres
+(forward only) and the operator applies the CRDs itself. See
+[docs/UPGRADING.md](../../docs/UPGRADING.md) for the procedure, what runs
+in which order and the per-release notes.
 
 ## Trying it on kind
 

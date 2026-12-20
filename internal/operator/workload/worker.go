@@ -99,7 +99,7 @@ func (d Worker) Render(in Input) ([]client.Object, error) {
 	if in.EnvHash != "" {
 		podAnn[AnnotationEnvHash] = in.EnvHash
 	}
-	return []client.Object{&appsv1.Deployment{
+	return WithSidecars(in, []client.Object{&appsv1.Deployment{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "apps/v1", Kind: "Deployment"},
 		ObjectMeta: metav1.ObjectMeta{Namespace: env.Namespace, Name: env.Name, Labels: Labels(in, "")},
 		Spec: appsv1.DeploymentSpec{
@@ -122,7 +122,7 @@ func (d Worker) Render(in Input) ([]client.Object, error) {
 				},
 			},
 		},
-	}}, nil
+	}})
 }
 
 // Ready implements Driver.

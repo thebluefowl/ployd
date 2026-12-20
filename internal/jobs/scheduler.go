@@ -46,7 +46,11 @@ type Config struct {
 	Workers int
 	// ImportOnStart imports every project's ployd.toml jobs at start.
 	ImportOnStart bool
-	Log           *slog.Logger
+	// Register adds more workers to the River client (the workflow engine,
+	// WP-25 a): River elects one leader per schema, and only the leader's
+	// client enqueues its periodic jobs, so everything shares one client.
+	Register func(*river.Workers)
+	Log      *slog.Logger
 }
 
 // Scheduler fires HTTP jobs on their schedules with River. Every ployd-api
@@ -128,6 +132,9 @@ func New(cfg Config) (*Scheduler, error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &httpJobWorker{s: s})
 	river.AddWorker(workers, &retentionWorker{s: s})
+	if cfg.Register != nil {
+		cfg.Register(workers)
+	}
 	client, err := river.NewClient(riverpgxv5.New(cfg.Store.Pool), &river.Config{
 		Queues:            map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.Workers}},
 		Workers:           workers,
@@ -145,6 +152,9 @@ func New(cfg Config) (*Scheduler, error) {
 	s.client = client
 	return s, nil
 }
+
+// Client is the River client (for Config.Register's users to enqueue with).
+func (s *Scheduler) Client() *river.Client[pgx.Tx] { return s.client }
 
 // Migrate creates or upgrades River's tables.
 func Migrate(ctx context.Context, store *db.Store) error {

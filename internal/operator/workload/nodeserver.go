@@ -54,6 +54,9 @@ const (
 	// AnnotationEnvHash on the pod template: the env Secret's content hash
 	// the pods were started with.
 	AnnotationEnvHash = "ployd.dev/env-hash"
+	// AnnotationExternalEnvHash on the pod template: the hash of the Secret
+	// External Secrets Operator wrote; a rotated value changes it (WP-28).
+	AnnotationExternalEnvHash = "ployd.dev/external-env-hash"
 	// ContainerName is the app container.
 	ContainerName = "app"
 	// ServicePort is the port of the app Service (HTTP).
@@ -136,10 +139,10 @@ func (d NodeServer) Render(in Input) ([]client.Object, error) {
 	if hpa {
 		objs = append(objs, d.hpa(in))
 	}
-	if edge {
-		return objs, nil
+	if !edge {
+		objs = d.withStatic(in, ns, objs)
 	}
-	return d.withStatic(in, ns, objs), nil
+	return WithSidecars(in, objs)
 }
 
 // viaEdge: the environment's route goes through ployd-edge (a preview, or a
@@ -229,6 +232,12 @@ func (d NodeServer) podTemplate(in Input, ns *v1alpha1.NodeServerWorkload, port 
 	podAnn := map[string]string{}
 	if in.EnvHash != "" {
 		podAnn[AnnotationEnvHash] = in.EnvHash
+	}
+	if in.ExternalSecret != "" {
+		// After the env Secret: an external variable wins over a plain one.
+		c.EnvFrom = append(c.EnvFrom, corev1.EnvFromSource{SecretRef: &corev1.SecretEnvSource{
+			LocalObjectReference: corev1.LocalObjectReference{Name: in.ExternalSecret}}})
+		podAnn[AnnotationExternalEnvHash] = in.ExternalHash
 	}
 	return corev1.PodTemplateSpec{
 		ObjectMeta: metav1.ObjectMeta{Labels: Labels(in, in.Release.Spec.ID), Annotations: podAnn},

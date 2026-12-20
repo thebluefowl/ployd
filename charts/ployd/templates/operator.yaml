@@ -54,6 +54,11 @@ rules:
     resources: ["projects/finalizers", "environments/finalizers", "ploydconfigs/finalizers", "domains/finalizers",
                 "jobs/finalizers"]
     verbs: ["update"]
+  # WP-33: the operator applies the CRDs of its own release at start
+  # (server-side apply; get first, to refuse a downgrade).
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "create", "patch"]
   # Team namespaces ployd-t-<team-slug> (WP-18: watched, and deleted with
   # their team) and their ResourceQuota and LimitRange.
   - apiGroups: [""]
@@ -96,6 +101,11 @@ rules:
   # WP-30: the pre-deploy command runs as a Job in the team namespace; its
   # output is read from the pod's log. WP-19b: command jobs are CronJobs and
   # Jobs there (a Job CR owns them), watched to record each run.
+  # WP-28: env vars backed by External Secrets Operator. The operator writes
+  # the ExternalSecret of an environment; ESO writes the Secret it names.
+  - apiGroups: ["external-secrets.io"]
+    resources: ["externalsecrets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["batch"]
     resources: ["jobs", "cronjobs"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]

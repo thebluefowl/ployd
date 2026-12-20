@@ -41,6 +41,9 @@ type Caller struct {
 	// User is its owner, acting with their own roles, limited to the
 	// token's teams when it names some.
 	Personal *db.UserToken
+	// Workflow is set when a workflow step acts (WP-25 b): the caller is the
+	// workflow, with no user behind it.
+	Workflow string
 	// PlatformAdmin users (PloydConfig spec.platformAdmins, or a user
 	// marked is_install_admin, e.g. the dev bootstrap admin) have implicit
 	// full access to every team; their writes there are audited.
@@ -106,6 +109,9 @@ func (c *Caller) AllowedAnyTeam(p authz.Permission) bool {
 
 // Actor is c as an event actor.
 func (c *Caller) Actor() db.EventActor {
+	if c.Workflow != "" {
+		return db.EventActor{Type: "workflow", ID: c.Workflow}
+	}
 	if c.Token != nil {
 		id := c.Token.ID
 		if c.User.ID != "" {

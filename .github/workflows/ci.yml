@@ -523,6 +523,110 @@ jobs:
           path: ${{ env.PLOYD_E2E_ARTIFACTS }}
           if-no-files-found: ignore
 
+  e2e-external-secrets:
+    name: e2e external secrets (ESO) on kind
+    runs-on: ubuntu-latest
+    needs: [go]
+    # WP-28: an env var backed by an External Secrets Operator store (the
+    # "fake" provider stands in for Vault) reaches the pod, and rotating it
+    # restarts the pods.
+    timeout-minutes: 60
+    env:
+      PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install kind
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSLo "$RUNNER_TEMP/bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Allow unprivileged user namespaces (rootless BuildKit)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: make kind-up
+        timeout-minutes: 10
+        run: make kind-up
+      - name: Install External Secrets Operator
+        timeout-minutes: 8
+        run: hack/install-external-secrets.sh
+      - name: Build and load every image
+        timeout-minutes: 25
+        run: make kind-load
+      - name: e2e external secrets
+        timeout-minutes: 25
+        run: |
+          PLOYD_E2E_ESO=1 PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
+            go test -tags e2e -count=1 -timeout 23m -v -run TestExternalSecretReachesPodAndRotationRestarts ./test/e2e/...
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          mkdir -p "$PLOYD_E2E_ARTIFACTS"
+          kubectl get all -A -o wide > "$PLOYD_E2E_ARTIFACTS/all.txt" 2>&1 || true
+          kubectl get externalsecrets,clustersecretstores -A -o yaml > "$PLOYD_E2E_ARTIFACTS/eso.yaml" 2>&1 || true
+          kind export logs --name ployd "$PLOYD_E2E_ARTIFACTS/kind-logs" || true
+      - name: Upload e2e diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-external-secrets-diagnostics
+          path: ${{ env.PLOYD_E2E_ARTIFACTS }}
+          if-no-files-found: ignore
+
+  e2e-upgrade:
+    name: e2e upgrade from the previous release on kind
+    runs-on: ubuntu-latest
+    needs: [go]
+    # WP-33: install the previous release (latest v* tag, else main), deploy
+    # a fixture, upgrade to this commit under load; no request may fail.
+    timeout-minutes: 75
+    env:
+      PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install kind
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSLo "$RUNNER_TEMP/bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Allow unprivileged user namespaces (rootless BuildKit)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: make kind-up
+        timeout-minutes: 10
+        run: make kind-up
+      - name: e2e upgrade
+        timeout-minutes: 60
+        run: hack/e2e-upgrade.sh
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          mkdir -p "$PLOYD_E2E_ARTIFACTS"
+          kubectl get all -A -o wide > "$PLOYD_E2E_ARTIFACTS/all.txt" 2>&1 || true
+          kind export logs --name ployd "$PLOYD_E2E_ARTIFACTS/kind-logs" || true
+      - name: Upload e2e diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-upgrade-diagnostics
+          path: ${{ env.PLOYD_E2E_ARTIFACTS }}
+          if-no-files-found: ignore
+
   e2e-alerts:
     name: e2e alert rules on kind
     runs-on: ubuntu-latest
@@ -753,6 +857,57 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: e2e-teams-diagnostics
+          path: ${{ env.PLOYD_E2E_ARTIFACTS }}
+          if-no-files-found: ignore
+
+  # WP-15: Next.js (standalone, ISR, the asset split, the next-app-shape
+  # fixture) and NestJS on kind; too long for the main e2e job.
+  e2e-usage:
+    name: e2e usage limits on kind
+    runs-on: ubuntu-latest
+    needs: [go]
+    timeout-minutes: 45
+    env:
+      PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install kind
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSLo "$RUNNER_TEMP/bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Allow unprivileged user namespaces (rootless BuildKit)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: make kind-up
+        timeout-minutes: 10
+        run: make kind-up
+      - name: Build and load every image
+        timeout-minutes: 25
+        run: make kind-load
+      - name: e2e usage limits
+        timeout-minutes: 20
+        run: |
+          PLOYD_E2E_USAGE=1 PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
+            go test -tags e2e -count=1 -timeout 18m -v -run TestBuildMinuteLimitQueuesBuilds ./test/e2e/...
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          mkdir -p "$PLOYD_E2E_ARTIFACTS"
+          kubectl get all -A -o wide > "$PLOYD_E2E_ARTIFACTS/all.txt" 2>&1 || true
+          kind export logs --name ployd "$PLOYD_E2E_ARTIFACTS/kind-logs" || true
+      - name: Upload e2e diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-usage-diagnostics
           path: ${{ env.PLOYD_E2E_ARTIFACTS }}
           if-no-files-found: ignore
 

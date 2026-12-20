@@ -115,6 +115,8 @@ func (r *ReleaseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		status, reason, msg = metav1.ConditionTrue, "ImageRecorded", w.Image.Image
 	case bundleOf(&rel) != nil:
 		status, reason, msg = metav1.ConditionTrue, "BundleRecorded", bundleOf(&rel).BundleKey
+	case w.Stateful != nil && w.Stateful.Image != "":
+		status, reason, msg = metav1.ConditionTrue, "ImageRecorded", w.Stateful.Image
 	}
 	return ctrl.Result{}, setReady(ctx, r.Client, &rel, &rel.Status.Conditions, nil, status, reason, msg)
 }
@@ -268,6 +270,7 @@ func setupControllers(mgr ctrl.Manager, store *Store, p *Projector, cfg Config) 
 		workload.Image{NodeServer: nodeServer},
 		manifests.Driver{CrashLoopRestarts: nodeServer.CrashLoopRestarts},
 		helm.New(nodeServer.CrashLoopRestarts),
+		workload.Stateful{NodeServer: nodeServer},
 	)
 	if err != nil {
 		return err

@@ -219,7 +219,7 @@ func TestReleaseSpecUpdateRejected(t *testing.T) {
 
 func TestUnknownWorkloadTypeRejected(t *testing.T) {
 	ctx := context.Background()
-	for _, typ := range []v1alpha1.WorkloadType{"stateful", "SPA", ""} {
+	for _, typ := range []v1alpha1.WorkloadType{"manifests", "SPA", ""} {
 		r := spaRelease()
 		r.Spec.Workload.Type = typ
 		mustReject(t, "type "+string(typ), k8sClient.Create(ctx, r), "spec.workload.type")
@@ -253,6 +253,15 @@ func TestUnknownWorkloadTypeRejected(t *testing.T) {
 	r.Spec.Workload = v1alpha1.Workload{Type: v1alpha1.WorkloadManifests, Manifests: &v1alpha1.BundleWorkload{
 		BundleKey: "bundles/not-a-digest.yaml", Digest: "sha256:" + strings.Repeat("0", 64)}}
 	mustReject(t, "bundle key", k8sClient.Create(ctx, r), "spec.workload.manifests.bundleKey")
+	r = nodeRelease()
+	r.Spec.Workload.Type = v1alpha1.WorkloadStateful
+	mustReject(t, "stateful without stateful", k8sClient.Create(ctx, r), "stateful is required")
+	r = nodeRelease()
+	r.Spec.Workload.Sidecars = []v1alpha1.Sidecar{{Name: "proxy", Image: "registry.example.com/acme/proxy:2"}}
+	mustReject(t, "sidecar by tag", k8sClient.Create(ctx, r), "sidecars[0].image")
+	r = spaRelease()
+	r.Spec.Workload.Sidecars = []v1alpha1.Sidecar{{Name: "proxy", Image: "registry.example.com/acme/proxy@sha256:" + strings.Repeat("a", 64)}}
+	mustReject(t, "sidecar on a spa", k8sClient.Create(ctx, r), "sidecars are forbidden for spa")
 }
 
 func TestBadHostnameRejected(t *testing.T) {

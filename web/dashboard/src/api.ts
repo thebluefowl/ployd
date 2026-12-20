@@ -63,3 +63,24 @@ export type PloydEvent = Schemas["Event"];
 export function buildLogsUrl(buildId: string): string {
   return `${API_BASE}/builds/${encodeURIComponent(buildId)}/logs`;
 }
+
+export type RuntimeLogLine = Schemas["RuntimeLogLine"];
+export type MetricSeries = Schemas["MetricSeries"];
+export type EnvironmentMetrics = Schemas["EnvironmentMetrics"];
+export type AlertRule = Schemas["AlertRule"];
+export type AlertRuleCreate = Schemas["AlertRuleCreate"];
+export type NotificationChannel = Schemas["NotificationChannel"];
+
+export function runtimeLogsStreamUrl(environmentId: string, since?: string, q?: string): string {
+  const p = new URLSearchParams();
+  if (since) p.set("since", since);
+  if (q) p.set("q", q);
+  const qs = p.toString();
+  return `${API_BASE}/environments/${encodeURIComponent(environmentId)}/logs/stream${qs ? `?${qs}` : ""}`;
+}
+
+export type Workflow = Schemas["Workflow"];
+export type WorkflowInput = Schemas["WorkflowInput"];
+export type WorkflowStep = Schemas["WorkflowStep"];
+export type WorkflowTrigger = Schemas["WorkflowTrigger"];
+export type WorkflowRun = Schemas["WorkflowRun"];

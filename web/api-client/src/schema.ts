@@ -181,6 +181,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/teams/{team}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The team's usage this calendar month (UTC) against its limits
+         * @description Build minutes and concurrent builds come from the builds table and are always present. CPU hours, memory hours and requests come from Prometheus (observability lite, full or external); with none they are listed with `unavailableReason`. Storage is the requests.storage the team namespace's ResourceQuota reports in use. A metric at 80% or more of its limit has `warning` set. Builds waiting for a limit are in `queuedBuilds` with the reason.
+         */
+        get: operations["getTeamUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The audit log, newest first (platform admin area) */
+        get: operations["listAuditLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/teams": {
         parameters: {
             query?: never;
@@ -1407,6 +1447,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/teams/{team}/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        get: operations["listWorkflows"];
+        put?: never;
+        /**
+         * @description Creates a workflow (WP-25 a). Secrets are write-only: send them in `secrets`, refer to them as
+         *     `{{secrets.NAME}}`; responses list only their names.
+         */
+        post: operations["createWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows/{workflow}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        get: operations["getWorkflow"];
+        /**
+         * @description Replaces the workflow. `version` goes up when the trigger or steps change; runs in flight keep the
+         *     definition they started with. `secrets` is the complete set: names left out are deleted, and an empty
+         *     value keeps the stored one.
+         */
+        put: operations["updateWorkflow"];
+        post?: never;
+        delete: operations["deleteWorkflow"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows/{workflow}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        get: operations["listWorkflowRuns"];
+        put?: never;
+        /**
+         * Run a workflow now (manual trigger)
+         * @description The optional request body becomes `{{trigger.body}}`. Works for a workflow with any trigger, enabled or not.
+         */
+        post: operations["runWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflow-runs/{workflowRun}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflowRun: string;
+            };
+            cookie?: never;
+        };
+        /** @description A run with every step attempt (`attempts`), secrets redacted. */
+        get: operations["getWorkflowRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hooks/{workflow}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Webhook trigger of a workflow
+         * @description Also served at `/w/{workflow}` (for `hooks.<main domain>/w/<id>`). No session: the unguessable id is the
+         *     credential, plus the HMAC-SHA256 of the body in the trigger's signature header (default
+         *     `X-Ployd-Signature`, hex, optional `sha256=` prefix) when the trigger names an `hmacSecret`. A workflow
+         *     that is unknown, disabled or has another trigger answers 404; a bad signature 401. The body is at most 1 MiB.
+         */
+        post: operations["receiveWorkflowHook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tokens": {
         parameters: {
             query?: never;
@@ -1610,6 +1762,8 @@ export interface components {
             signIn: components["schemas"]["SignInRules"];
             teamQuota?: components["schemas"]["TeamQuota"];
             retention?: components["schemas"]["Retention"];
+            /** @description Names of the External Secrets Operator stores teams may reference from env vars (PloydConfig spec.externalSecrets.allowedStores; WP-28). */
+            readonly externalSecretStores?: string[];
             readonly githubApp?: {
                 slug?: string;
                 /** Format: uri */
@@ -1639,12 +1793,60 @@ export interface components {
             pods?: number;
             /** @description Pod ceiling of one environment. */
             maxReplicas?: number;
+            /** @description Build minutes per calendar month (UTC); at the limit new builds queue. Team override only. */
+            buildMinutes?: number;
+            /** @description Builds of the team running at once; the rest queue. Team override only. */
+            concurrentBuilds?: number;
             /** @example 100m */
             defaultCpuRequest?: string;
             /** @example 256Mi */
             defaultMemoryRequest?: string;
             /** @example 512Mi */
             defaultMemoryLimit?: string;
+        };
+        TeamUsage: {
+            /** Format: date-time */
+            periodStart: string;
+            /** Format: date-time */
+            periodEnd: string;
+            items: components["schemas"]["UsageItem"][];
+            queuedBuilds: components["schemas"]["Build"][];
+        };
+        UsageItem: {
+            /** @enum {string} */
+            key: "build_minutes" | "concurrent_builds" | "cpu_hours" | "memory_hours" | "requests" | "storage" | "pods";
+            label: string;
+            /** @description minutes, builds, hours, GiB-hours, requests, GiB or pods. */
+            unit: string;
+            /** @description Absent when `unavailableReason` is set. */
+            used?: number;
+            /** @description Absent when the metric has no limit. */
+            limit?: number;
+            /** @description Absent without a limit. */
+            percent?: number;
+            /** @description 80% or more of the limit. */
+            warning: boolean;
+            unavailableReason?: string;
+        };
+        AuditEntry: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            actorType: "user" | "token" | "platform_admin" | "github" | "system" | "workflow";
+            actorId?: string;
+            teamId?: string;
+            action: string;
+            targetType: string;
+            targetId: string;
+            details: {
+                [key: string]: unknown;
+            };
+        };
+        AuditLog: {
+            items: components["schemas"]["AuditEntry"][];
+            nextCursor?: string;
         };
         /** @description How long history is kept, in days. */
         Retention: {
@@ -1729,10 +1931,10 @@ export interface components {
          */
         Framework: "vite" | "create-react-app" | "angular" | "svelte" | "vue" | "astro" | "static" | "nextjs" | "nestjs" | "node" | "image";
         /**
-         * @description The Release workload discriminator. Later types (stateful, manifests, helm) are added without changing these.
+         * @description The Release workload discriminator. Later types are added without changing these.
          * @enum {string}
          */
-        WorkloadType: "spa" | "node-server" | "worker" | "image" | "manifests" | "helm";
+        WorkloadType: "spa" | "node-server" | "worker" | "image" | "stateful" | "manifests" | "helm";
         /** @enum {string} */
         PreviewMode: "none" | "pr" | "branch";
         Repo: {
@@ -1884,15 +2086,33 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             updatedBy?: string;
+            external?: components["schemas"]["ExternalSecretRef"];
         };
+        /**
+         * @description A secret in an External Secrets Operator store (Vault, AWS, GCP, ...) that a platform admin has allowed
+         *     (PloydConfig spec.externalSecrets.allowedStores). Set on an EnvVar, the variable has no value in Ployd.
+         *     Needs ESO installed; the value reaches the pods at the next deploy, and the pods restart when the
+         *     remote value changes.
+         */
+        ExternalSecretRef: {
+            /** @description Name of an allowed store. */
+            store: string;
+            /** @description Key of the secret in the store, e.g. a Vault path. */
+            key: string;
+            /** @description Field of the secret; the whole secret when empty. */
+            property?: string;
+        };
+        /** @description Either value or external. */
         EnvVarCreate: {
             key: string;
-            value: string;
+            value?: string;
+            external?: components["schemas"]["ExternalSecretRef"];
             kind: components["schemas"]["EnvKind"];
             scope: components["schemas"]["EnvScope"];
         };
         EnvVarUpdate: {
             value?: string;
+            external?: components["schemas"]["ExternalSecretRef"];
             kind?: components["schemas"]["EnvKind"];
         };
         /**
@@ -1922,6 +2142,8 @@ export interface components {
             /** @description Set when status is skipped because the build key matched. */
             reusedReleaseId?: string;
             failureReason?: string;
+            /** @description Why a queued build waits: the team is at a build limit. */
+            queueReason?: string;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -2345,6 +2567,118 @@ export interface components {
             items: components["schemas"]["JobRun"][];
             nextCursor?: string;
         };
+        WorkflowTrigger: {
+            /** @enum {string} */
+            type: "webhook" | "event" | "cron" | "manual";
+            /** @description webhook: name of a workflow secret; when set, deliveries must be signed with it. */
+            hmacSecret?: string;
+            /** @description webhook: default X-Ployd-Signature. */
+            signatureHeader?: string;
+            /** @description event: event types, exact or a prefix like build.*. */
+            events?: string[];
+            /** @description event: only events of this project. */
+            projectId?: string;
+            /** @description cron: five-field cron or macro, as for jobs. */
+            schedule?: string;
+            /** @description cron: IANA name. */
+            timeZone?: string;
+        };
+        WorkflowStep: {
+            id: string;
+            /**
+             * @description A registered step type. Input by type (checked when the workflow is saved; 400 names the step and the problem):
+             *     - http: url, method, headers, body. Refuses private, loopback, link-local and metadata addresses (checked when it connects); response body capped at 64 KiB.
+             *     - slack: url (a Slack incoming webhook, usually {{secrets.NAME}}), text.
+             *     - email: to (address, comma list or list), subject, body. Needs the install's mail server.
+             *     - github: action (create_issue, comment, commit_status), repo ("owner/name" of one of the team's projects), then title, body, labels | number, body | sha, state, context, description, targetUrl.
+             *     - ployd: action (deploy, rollback, run_job), then projectId | environmentId, releaseId | jobId. Only the workflow's own team; audited with actor type workflow.
+             *     - filter: condition (JSONata over trigger, steps), or left, op, right. False ends the run as filtered.
+             *     - branch: condition (JSONata), then and else (lists of steps; else optional).
+             *     - for_each: items (a list, at most 100) and steps, run in order for each item with {{item}} and {{index}}.
+             *     - delay: seconds (at most 24 h); held in the queue, no worker waits.
+             *     - transform: expression (JSONata over trigger, steps); output result.
+             *     - javascript: code (a function body returning a JSON value), input; runs in QuickJS (WebAssembly) for at most 2 s, with no network or filesystem; output result.
+             *     Steps inside branch and for_each are `{id, type, input}` objects, at most 10, with no retries of their own and no delay, branch or for_each.
+             */
+            type: string;
+            /** @description String values may use {{trigger.body.x}}, {{steps.<id>.output.x}}, {{secrets.NAME}} and, in nested steps, {{item}} and {{index}}. JSONata expressions (condition, expression) and javascript code are not templates: they read trigger and steps directly (never secrets). */
+            input?: {
+                [key: string]: unknown;
+            };
+            /** @description Default 3, with 5 s, 10 s, 20 s ... backoff. */
+            retries?: number;
+        };
+        Workflow: {
+            id: string;
+            teamId: string;
+            name: string;
+            enabled: boolean;
+            version: number;
+            trigger: components["schemas"]["WorkflowTrigger"];
+            steps: components["schemas"]["WorkflowStep"][];
+            secretNames: string[];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        WorkflowInput: {
+            name: string;
+            /** @default false */
+            enabled: boolean;
+            trigger: components["schemas"]["WorkflowTrigger"];
+            steps: components["schemas"]["WorkflowStep"][];
+            /** @description NAME -> value; write-only. */
+            secrets?: {
+                [key: string]: string;
+            };
+        };
+        WorkflowStepAttempt: {
+            step: string;
+            attempt: number;
+            /** @enum {string} */
+            status: "running" | "succeeded" | "failed";
+            input?: {
+                [key: string]: unknown;
+            };
+            output?: {
+                [key: string]: unknown;
+            };
+            error?: string;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            finishedAt?: string;
+        };
+        WorkflowRun: {
+            id: string;
+            workflowId: string;
+            version: number;
+            /**
+             * @description filtered: a filter step stopped the run.
+             * @enum {string}
+             */
+            status: "running" | "succeeded" | "failed" | "filtered";
+            /** @enum {string} */
+            triggerKind: "webhook" | "event" | "cron" | "manual";
+            input?: {
+                [key: string]: unknown;
+            };
+            output?: {
+                [key: string]: unknown;
+            };
+            error?: string;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            finishedAt?: string;
+            /** @description Every step attempt in order; only on getWorkflowRun. */
+            attempts?: components["schemas"]["WorkflowStepAttempt"][];
+        };
+        WorkflowRunList: {
+            items: components["schemas"]["WorkflowRun"][];
+            nextCursor?: string;
+        };
         ApiToken: {
             id: string;
             name: string;
@@ -2433,6 +2767,7 @@ export interface components {
         LastEventId: string;
         /** @description Team ID or slug. */
         TeamId: string;
+        WorkflowId: string;
         /** @description Project ID. */
         ProjectId: string;
         /** @description External database connection ID. */
@@ -2674,6 +3009,67 @@ export interface operations {
                     "application/json": components["schemas"]["AdminUserList"];
                 };
             };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getTeamUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamUsage"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listAuditLog: {
+        parameters: {
+            query?: {
+                /** @description Team ID. */
+                team?: string;
+                /** @description User or token ID. */
+                actor?: string;
+                /** @description Exact action, e.g. `secret.reveal`. */
+                action?: string;
+                /** @description Entries at or after this time. */
+                from?: string;
+                /** @description Entries before this time. */
+                to?: string;
+                /** @description Opaque cursor from a previous page's `nextCursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditLog"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
         };
     };
@@ -4979,6 +5375,252 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["JobRun"];
                 };
+            };
+        };
+    };
+    listWorkflows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Workflow"][];
+                    };
+                };
+            };
+        };
+    };
+    createWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+        };
+    };
+    updateWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listWorkflowRuns: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `nextCursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                workflow: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRunList"];
+                };
+            };
+        };
+    };
+    runWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRun"];
+                };
+            };
+            /** @description Workflows are not running on this install. */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getWorkflowRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflowRun: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRun"];
+                };
+            };
+        };
+    };
+    receiveWorkflowHook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Accepted; the run id. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        runId: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description Body too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

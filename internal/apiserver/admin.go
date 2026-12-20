@@ -112,6 +112,7 @@ func quotaFromAPI(q apiv1.TeamQuota) v1alpha1.TeamQuotaSpec {
 	}
 	return v1alpha1.TeamQuotaSpec{
 		CPU: deref(q.Cpu), Memory: deref(q.Memory), Storage: deref(q.Storage), Pods: n(q.Pods), MaxReplicas: n(q.MaxReplicas),
+		BuildMinutes: n(q.BuildMinutes), ConcurrentBuilds: n(q.ConcurrentBuilds),
 		DefaultCPURequest: deref(q.DefaultCpuRequest), DefaultMemoryRequest: deref(q.DefaultMemoryRequest),
 		DefaultMemoryLimit: deref(q.DefaultMemoryLimit),
 	}
@@ -126,7 +127,8 @@ func quotaToAPI(q v1alpha1.TeamQuotaSpec) apiv1.TeamQuota {
 	}
 	return apiv1.TeamQuota{
 		Cpu: optString(q.CPU), Memory: optString(q.Memory), Storage: optString(q.Storage), Pods: n(q.Pods),
-		MaxReplicas: n(q.MaxReplicas), DefaultCpuRequest: optString(q.DefaultCPURequest),
+		MaxReplicas: n(q.MaxReplicas), BuildMinutes: n(q.BuildMinutes), ConcurrentBuilds: n(q.ConcurrentBuilds),
+		DefaultCpuRequest:    optString(q.DefaultCPURequest),
 		DefaultMemoryRequest: optString(q.DefaultMemoryRequest), DefaultMemoryLimit: optString(q.DefaultMemoryLimit),
 	}
 }

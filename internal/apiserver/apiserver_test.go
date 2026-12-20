@@ -443,7 +443,7 @@ func TestEnvVars(t *testing.T) {
 	p := e.createProject(alice, defaultTeam(t, alice).Id, repo, inst)
 
 	mk := func(c *client, key, kind, scope string) (int, []byte) {
-		return c.do("POST", "/projects/"+p.Id+"/env-vars", apiv1.EnvVarCreate{Key: key, Value: "s3cret",
+		return c.do("POST", "/projects/"+p.Id+"/env-vars", apiv1.EnvVarCreate{Key: key, Value: new("s3cret"),
 			Kind: apiv1.EnvKind(kind), Scope: scope}, nil)
 	}
 	if code, b := mk(bob, "API_KEY", "runtime", "production"); code != http.StatusForbidden {
@@ -458,7 +458,7 @@ func TestEnvVars(t *testing.T) {
 		t.Fatalf("runtime_public without runtimePublicEnv: %d %s", code, b)
 	}
 	var v apiv1.EnvVar
-	code, b := alice.do("POST", "/projects/"+p.Id+"/env-vars", apiv1.EnvVarCreate{Key: "API_KEY", Value: "s3cret",
+	code, b := alice.do("POST", "/projects/"+p.Id+"/env-vars", apiv1.EnvVarCreate{Key: "API_KEY", Value: new("s3cret"),
 		Kind: "runtime", Scope: "production"}, &v)
 	if code != http.StatusCreated || v.Value != nil || *v.ReachesBrowser {
 		t.Fatalf("create: %d %s", code, b)
@@ -506,6 +506,57 @@ func TestEnvVars(t *testing.T) {
 	}
 	if n := e.count(`SELECT count(*) FROM audit_events WHERE action LIKE 'env_var.%'`); n != 4 {
 		t.Fatalf("env var writes audited: %d", n)
+	}
+}
+
+func TestExternalEnvVars(t *testing.T) {
+	e := newEnv(t)
+	e.allowOrgs("acme")
+	repo := e.gh.AddRepo("acme", "web")
+	inst := e.gh.AddInstallation("acme", repo)
+	alice := e.signedIn("alice")
+	p := e.createProject(alice, defaultTeam(t, alice).Id, repo, inst)
+	post := func(c apiv1.EnvVarCreate) (int, []byte, apiv1.EnvVar) {
+		var v apiv1.EnvVar
+		code, b := alice.do("POST", "/projects/"+p.Id+"/env-vars", c, &v)
+		return code, b, v
+	}
+	ref := func(store, key string) *apiv1.ExternalSecretRef {
+		return &apiv1.ExternalSecretRef{Store: store, Key: key}
+	}
+	for name, c := range map[string]apiv1.EnvVarCreate{
+		"unallowed store": {Key: "A", External: ref("other", "kv/a"), Kind: "runtime", Scope: "production"},
+		"no key":          {Key: "A", External: ref("vault", ""), Kind: "runtime", Scope: "production"},
+		"build kind":      {Key: "A", External: ref("vault", "kv/a"), Kind: "build", Scope: "production"},
+		"both":            {Key: "A", Value: new("x"), External: ref("vault", "kv/a"), Kind: "runtime", Scope: "production"},
+		"neither":         {Key: "A", Kind: "runtime", Scope: "production"},
+	} {
+		if code, b, _ := post(c); code != http.StatusBadRequest {
+			t.Fatalf("%s: %d %s", name, code, b)
+		}
+	}
+	code, b, v := post(apiv1.EnvVarCreate{Key: "DB_PASSWORD", External: &apiv1.ExternalSecretRef{Store: "vault", Key: "kv/db", Property: new("password")},
+		Kind: "runtime", Scope: "production"})
+	if code != http.StatusCreated || v.External == nil || v.External.Store != "vault" || *v.External.Property != "password" {
+		t.Fatalf("create: %d %s", code, b)
+	}
+	if code, b := alice.do("PATCH", "/env-vars/"+v.Id, apiv1.EnvVarUpdate{Kind: new(apiv1.EnvKind("runtime"))}, nil); code != http.StatusBadRequest {
+		t.Fatalf("kind-only patch of an external var: %d %s", code, b)
+	}
+	if code, b := alice.do("PATCH", "/env-vars/"+v.Id, apiv1.EnvVarUpdate{External: ref("other", "x")}, nil); code != http.StatusBadRequest {
+		t.Fatalf("patch to an unallowed store: %d %s", code, b)
+	}
+	var back, again apiv1.EnvVar // a decode keeps fields the reply omits
+	if code, b := alice.do("PATCH", "/env-vars/"+v.Id, apiv1.EnvVarUpdate{Value: new("plain")}, &back); code != http.StatusOK || back.External != nil {
+		t.Fatalf("back to a value: %d %s", code, b)
+	}
+	if code, b := alice.do("PATCH", "/env-vars/"+v.Id, apiv1.EnvVarUpdate{External: ref("vault", "kv/db2")}, &again); code != http.StatusOK || again.External == nil || again.External.Key != "kv/db2" {
+		t.Fatalf("to external: %d %s", code, b)
+	}
+	var in apiv1.InstallSettings
+	alice.do("GET", "/install", nil, &in)
+	if in.ExternalSecretStores == nil || len(*in.ExternalSecretStores) != 1 {
+		t.Fatalf("install stores: %+v", in.ExternalSecretStores)
 	}
 }
 

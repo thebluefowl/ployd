@@ -116,7 +116,7 @@ func buildToAPI(b db.Build) apiv1.Build {
 		Branch: b.Branch, PullRequest: b.PRNumber, FromFork: new(b.FromFork), Status: apiv1.BuildStatus(b.Status),
 		Trigger: apiv1.BuildTrigger(b.Trigger), TriggeredBy: b.TriggeredBy, BuildKey: b.BuildKey,
 		ReusedReleaseId: b.ReusedReleaseID, FailureReason: b.FailureReason, CreatedAt: b.CreatedAt.UTC(),
-		StartedAt: b.StartedAt, FinishedAt: b.FinishedAt}
+		StartedAt: b.StartedAt, FinishedAt: b.FinishedAt, QueueReason: b.QueueReason}
 }
 
 func releaseToAPI(r db.Release, env db.Environment, commitSHA string) apiv1.Release {
@@ -132,6 +132,10 @@ func releaseToAPI(r db.Release, env db.Environment, commitSHA string) apiv1.Rele
 }
 
 func envVarToAPI(v db.EnvVar, p db.Project) apiv1.EnvVar {
-	return apiv1.EnvVar{Id: v.ID, Key: v.Key, Kind: apiv1.EnvKind(v.Kind), Scope: v.Scope, UpdatedAt: v.UpdatedAt.UTC(),
+	out := apiv1.EnvVar{Id: v.ID, Key: v.Key, Kind: apiv1.EnvKind(v.Kind), Scope: v.Scope, UpdatedAt: v.UpdatedAt.UTC(),
 		UpdatedBy: v.UpdatedBy, ReachesBrowser: new(v.Kind == "runtime_public" && p.RuntimePublicEnv)}
+	if v.Source == db.SourceExternal && v.ExtStore != nil && v.ExtKey != nil {
+		out.External = &apiv1.ExternalSecretRef{Store: *v.ExtStore, Key: *v.ExtKey, Property: v.ExtProperty}
+	}
+	return out
 }

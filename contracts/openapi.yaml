@@ -67,6 +67,7 @@ tags:
   - name: metrics
   - name: alerts
   - name: jobs
+  - name: workflows
   - name: tokens
   - name: events
 
@@ -253,6 +254,56 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AdminUserList" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  # --------------------------------------------------------------- usage and audit
+  /teams/{team}/usage:
+    parameters:
+      - $ref: "#/components/parameters/TeamId"
+    get:
+      tags: [teams]
+      operationId: getTeamUsage
+      summary: The team's usage this calendar month (UTC) against its limits
+      description: >-
+        Build minutes and concurrent builds come from the builds table and are
+        always present. CPU hours, memory hours and requests come from
+        Prometheus (observability lite, full or external); with none they are
+        listed with `unavailableReason`. Storage is the requests.storage the
+        team namespace's ResourceQuota reports in use. A metric at 80% or more
+        of its limit has `warning` set. Builds waiting for a limit are in
+        `queuedBuilds` with the reason.
+      x-ployd-phase: 2
+      x-ployd-permission: view
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamUsage" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/audit:
+    get:
+      tags: [install]
+      operationId: listAuditLog
+      summary: The audit log, newest first (platform admin area)
+      x-ployd-phase: 2
+      x-ployd-permission: platform-admin
+      parameters:
+        - { name: team, in: query, description: Team ID., schema: { type: string } }
+        - { name: actor, in: query, description: User or token ID., schema: { type: string } }
+        - { name: action, in: query, description: "Exact action, e.g. `secret.reveal`.", schema: { type: string } }
+        - { name: from, in: query, description: Entries at or after this time., schema: { type: string, format: date-time } }
+        - { name: to, in: query, description: Entries before this time., schema: { type: string, format: date-time } }
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditLog" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
   # --------------------------------------------------------------- teams
@@ -2041,6 +2092,177 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/JobRun" }
 
+  # ----------------------------------------------------------- workflows
+  /teams/{team}/workflows:
+    parameters:
+      - $ref: "#/components/parameters/TeamId"
+    get:
+      tags: [workflows]
+      operationId: listWorkflows
+      x-ployd-phase: 3
+      x-ployd-permission: view
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Workflow" }
+    post:
+      tags: [workflows]
+      operationId: createWorkflow
+      description: |
+        Creates a workflow (WP-25 a). Secrets are write-only: send them in `secrets`, refer to them as
+        `{{secrets.NAME}}`; responses list only their names.
+      x-ployd-phase: 3
+      x-ployd-permission: workflows:edit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkflowInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workflow" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /workflows/{workflow}:
+    parameters:
+      - $ref: "#/components/parameters/WorkflowId"
+    get:
+      tags: [workflows]
+      operationId: getWorkflow
+      x-ployd-phase: 3
+      x-ployd-permission: view
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workflow" }
+    put:
+      tags: [workflows]
+      operationId: updateWorkflow
+      description: |
+        Replaces the workflow. `version` goes up when the trigger or steps change; runs in flight keep the
+        definition they started with. `secrets` is the complete set: names left out are deleted, and an empty
+        value keeps the stored one.
+      x-ployd-phase: 3
+      x-ployd-permission: workflows:edit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkflowInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workflow" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [workflows]
+      operationId: deleteWorkflow
+      x-ployd-phase: 3
+      x-ployd-permission: workflows:edit
+      responses:
+        "204": { description: Deleted }
+  /workflows/{workflow}/runs:
+    parameters:
+      - $ref: "#/components/parameters/WorkflowId"
+    get:
+      tags: [workflows]
+      operationId: listWorkflowRuns
+      x-ployd-phase: 3
+      x-ployd-permission: view
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkflowRunList" }
+    post:
+      tags: [workflows]
+      operationId: runWorkflow
+      summary: Run a workflow now (manual trigger)
+      description: The optional request body becomes `{{trigger.body}}`. Works for a workflow with any trigger, enabled or not.
+      x-ployd-phase: 3
+      x-ployd-permission: workflows:edit
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "202":
+          description: Started.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkflowRun" }
+        "501": { description: Workflows are not running on this install. }
+  /workflow-runs/{workflowRun}:
+    parameters:
+      - name: workflowRun
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [workflows]
+      operationId: getWorkflowRun
+      description: A run with every step attempt (`attempts`), secrets redacted.
+      x-ployd-phase: 3
+      x-ployd-permission: view
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkflowRun" }
+  /hooks/{workflow}:
+    parameters:
+      - $ref: "#/components/parameters/WorkflowId"
+    post:
+      tags: [workflows]
+      operationId: receiveWorkflowHook
+      summary: Webhook trigger of a workflow
+      description: |
+        Also served at `/w/{workflow}` (for `hooks.<main domain>/w/<id>`). No session: the unguessable id is the
+        credential, plus the HMAC-SHA256 of the body in the trigger's signature header (default
+        `X-Ployd-Signature`, hex, optional `sha256=` prefix) when the trigger names an `hmacSecret`. A workflow
+        that is unknown, disabled or has another trigger answers 404; a bad signature 401. The body is at most 1 MiB.
+      x-ployd-phase: 3
+      x-ployd-permission: public
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "202":
+          description: Accepted; the run id.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [runId]
+                properties:
+                  runId: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { description: Body too large. }
+
   # -------------------------------------------------------------- tokens
   /tokens:
     get:
@@ -2185,6 +2407,11 @@ components:
       in: path
       required: true
       description: Team ID or slug.
+      schema: { type: string }
+    WorkflowId:
+      name: workflow
+      in: path
+      required: true
       schema: { type: string }
     ProjectId:
       name: project
@@ -2405,6 +2632,11 @@ components:
         signIn: { $ref: "#/components/schemas/SignInRules" }
         teamQuota: { $ref: "#/components/schemas/TeamQuota" }
         retention: { $ref: "#/components/schemas/Retention" }
+        externalSecretStores:
+          type: array
+          readOnly: true
+          description: Names of the External Secrets Operator stores teams may reference from env vars (PloydConfig spec.externalSecrets.allowedStores; WP-28).
+          items: { type: string }
         githubApp:
           type: object
           readOnly: true
@@ -2438,9 +2670,56 @@ components:
         storage: { type: string, example: 50Gi }
         pods: { type: integer, minimum: 1, maximum: 10000 }
         maxReplicas: { type: integer, minimum: 1, maximum: 1000, description: Pod ceiling of one environment. }
+        buildMinutes: { type: integer, minimum: 1, description: "Build minutes per calendar month (UTC); at the limit new builds queue. Team override only." }
+        concurrentBuilds: { type: integer, minimum: 1, maximum: 1000, description: "Builds of the team running at once; the rest queue. Team override only." }
         defaultCpuRequest: { type: string, example: 100m }
         defaultMemoryRequest: { type: string, example: 256Mi }
         defaultMemoryLimit: { type: string, example: 512Mi }
+    TeamUsage:
+      type: object
+      required: [periodStart, periodEnd, items, queuedBuilds]
+      properties:
+        periodStart: { type: string, format: date-time }
+        periodEnd: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/UsageItem" }
+        queuedBuilds:
+          type: array
+          items: { $ref: "#/components/schemas/Build" }
+    UsageItem:
+      type: object
+      required: [key, label, unit, warning]
+      properties:
+        key: { type: string, enum: [build_minutes, concurrent_builds, cpu_hours, memory_hours, requests, storage, pods] }
+        label: { type: string }
+        unit: { type: string, description: "minutes, builds, hours, GiB-hours, requests, GiB or pods." }
+        used: { type: number, description: Absent when `unavailableReason` is set. }
+        limit: { type: number, description: Absent when the metric has no limit. }
+        percent: { type: integer, description: Absent without a limit. }
+        warning: { type: boolean, description: 80% or more of the limit. }
+        unavailableReason: { type: string }
+    AuditEntry:
+      type: object
+      required: [id, at, actorType, action, targetType, targetId, details]
+      properties:
+        id: { type: integer, format: int64 }
+        at: { type: string, format: date-time }
+        actorType: { type: string, enum: [user, token, platform_admin, github, system, workflow] }
+        actorId: { type: string }
+        teamId: { type: string }
+        action: { type: string }
+        targetType: { type: string }
+        targetId: { type: string }
+        details: { type: object, additionalProperties: true }
+    AuditLog:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEntry" }
+        nextCursor: { type: string }
     Retention:
       type: object
       description: How long history is kept, in days.
@@ -2547,8 +2826,8 @@ components:
       enum: [vite, create-react-app, angular, svelte, vue, astro, static, nextjs, nestjs, node, image]
     WorkloadType:
       type: string
-      description: The Release workload discriminator. Later types (stateful, manifests, helm) are added without changing these.
-      enum: [spa, node-server, worker, image, manifests, helm]
+      description: The Release workload discriminator. Later types are added without changing these.
+      enum: [spa, node-server, worker, image, stateful, manifests, helm]
     PreviewMode:
       type: string
       enum: [none, pr, branch]
@@ -2717,18 +2996,34 @@ components:
           description: True when the value can end up in browser code (runtime_public, or a build var named VITE_*, NEXT_PUBLIC_*, ...).
         updatedAt: { type: string, format: date-time }
         updatedBy: { type: string }
+        external: { $ref: "#/components/schemas/ExternalSecretRef" }
+    ExternalSecretRef:
+      type: object
+      description: |
+        A secret in an External Secrets Operator store (Vault, AWS, GCP, ...) that a platform admin has allowed
+        (PloydConfig spec.externalSecrets.allowedStores). Set on an EnvVar, the variable has no value in Ployd.
+        Needs ESO installed; the value reaches the pods at the next deploy, and the pods restart when the
+        remote value changes.
+      required: [store, key]
+      properties:
+        store: { type: string, description: "Name of an allowed store." }
+        key: { type: string, description: "Key of the secret in the store, e.g. a Vault path." }
+        property: { type: string, description: "Field of the secret; the whole secret when empty." }
     EnvVarCreate:
       type: object
-      required: [key, value, kind, scope]
+      description: Either value or external.
+      required: [key, kind, scope]
       properties:
         key: { type: string, pattern: "^[A-Za-z_][A-Za-z0-9_]*$" }
         value: { type: string, maxLength: 65536 }
+        external: { $ref: "#/components/schemas/ExternalSecretRef" }
         kind: { $ref: "#/components/schemas/EnvKind" }
         scope: { $ref: "#/components/schemas/EnvScope" }
     EnvVarUpdate:
       type: object
       properties:
         value: { type: string, maxLength: 65536 }
+        external: { $ref: "#/components/schemas/ExternalSecretRef" }
         kind: { $ref: "#/components/schemas/EnvKind" }
 
     BuildStatus:
@@ -2758,6 +3053,7 @@ components:
         buildKey: { type: string, description: "Hash that decides whether an identical build can be reused." }
         reusedReleaseId: { type: string, description: "Set when status is skipped because the build key matched." }
         failureReason: { type: string }
+        queueReason: { type: string, description: "Why a queued build waits: the team is at a build limit." }
         createdAt: { type: string, format: date-time }
         startedAt: { type: string, format: date-time }
         finishedAt: { type: string, format: date-time }
@@ -3168,6 +3464,103 @@ components:
       required: [items]
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/JobRun" } }
+        nextCursor: { type: string }
+
+    WorkflowTrigger:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [webhook, event, cron, manual] }
+        hmacSecret: { type: string, description: "webhook: name of a workflow secret; when set, deliveries must be signed with it." }
+        signatureHeader: { type: string, description: "webhook: default X-Ployd-Signature." }
+        events: { type: array, items: { type: string }, description: "event: event types, exact or a prefix like build.*." }
+        projectId: { type: string, description: "event: only events of this project." }
+        schedule: { type: string, description: "cron: five-field cron or macro, as for jobs." }
+        timeZone: { type: string, description: "cron: IANA name." }
+    WorkflowStep:
+      type: object
+      required: [id, type]
+      properties:
+        id: { type: string, pattern: "^[a-z][a-z0-9_]{0,31}$" }
+        type:
+          type: string
+          description: |
+            A registered step type. Input by type (checked when the workflow is saved; 400 names the step and the problem):
+            - http: url, method, headers, body. Refuses private, loopback, link-local and metadata addresses (checked when it connects); response body capped at 64 KiB.
+            - slack: url (a Slack incoming webhook, usually {{secrets.NAME}}), text.
+            - email: to (address, comma list or list), subject, body. Needs the install's mail server.
+            - github: action (create_issue, comment, commit_status), repo ("owner/name" of one of the team's projects), then title, body, labels | number, body | sha, state, context, description, targetUrl.
+            - ployd: action (deploy, rollback, run_job), then projectId | environmentId, releaseId | jobId. Only the workflow's own team; audited with actor type workflow.
+            - filter: condition (JSONata over trigger, steps), or left, op, right. False ends the run as filtered.
+            - branch: condition (JSONata), then and else (lists of steps; else optional).
+            - for_each: items (a list, at most 100) and steps, run in order for each item with {{item}} and {{index}}.
+            - delay: seconds (at most 24 h); held in the queue, no worker waits.
+            - transform: expression (JSONata over trigger, steps); output result.
+            - javascript: code (a function body returning a JSON value), input; runs in QuickJS (WebAssembly) for at most 2 s, with no network or filesystem; output result.
+            Steps inside branch and for_each are `{id, type, input}` objects, at most 10, with no retries of their own and no delay, branch or for_each.
+        input:
+          type: object
+          additionalProperties: true
+          description: "String values may use {{trigger.body.x}}, {{steps.<id>.output.x}}, {{secrets.NAME}} and, in nested steps, {{item}} and {{index}}. JSONata expressions (condition, expression) and javascript code are not templates: they read trigger and steps directly (never secrets)."
+        retries: { type: integer, minimum: 0, maximum: 5, description: "Default 3, with 5 s, 10 s, 20 s ... backoff." }
+    Workflow:
+      type: object
+      required: [id, teamId, name, enabled, version, trigger, steps, secretNames, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        teamId: { type: string }
+        name: { type: string }
+        enabled: { type: boolean }
+        version: { type: integer, minimum: 1 }
+        trigger: { $ref: "#/components/schemas/WorkflowTrigger" }
+        steps: { type: array, items: { $ref: "#/components/schemas/WorkflowStep" } }
+        secretNames: { type: array, items: { type: string } }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    WorkflowInput:
+      type: object
+      required: [name, trigger, steps]
+      properties:
+        name: { type: string }
+        enabled: { type: boolean, default: false }
+        trigger: { $ref: "#/components/schemas/WorkflowTrigger" }
+        steps: { type: array, minItems: 1, maxItems: 50, items: { $ref: "#/components/schemas/WorkflowStep" } }
+        secrets: { type: object, additionalProperties: { type: string }, description: "NAME -> value; write-only." }
+    WorkflowStepAttempt:
+      type: object
+      required: [step, attempt, status, startedAt]
+      properties:
+        step: { type: string }
+        attempt: { type: integer, minimum: 1 }
+        status: { type: string, enum: [running, succeeded, failed] }
+        input: { type: object, additionalProperties: true }
+        output: { type: object, additionalProperties: true }
+        error: { type: string }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+    WorkflowRun:
+      type: object
+      required: [id, workflowId, version, status, triggerKind, startedAt]
+      properties:
+        id: { type: string }
+        workflowId: { type: string }
+        version: { type: integer }
+        status: { type: string, enum: [running, succeeded, failed, filtered], description: "filtered: a filter step stopped the run." }
+        triggerKind: { type: string, enum: [webhook, event, cron, manual] }
+        input: { type: object, additionalProperties: true }
+        output: { type: object, additionalProperties: true }
+        error: { type: string }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        attempts:
+          type: array
+          description: Every step attempt in order; only on getWorkflowRun.
+          items: { $ref: "#/components/schemas/WorkflowStepAttempt" }
+    WorkflowRunList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/WorkflowRun" } }
         nextCursor: { type: string }
 
     ApiToken:

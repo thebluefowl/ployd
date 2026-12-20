@@ -14,8 +14,10 @@
 //
 // v1 drivers: spa (no pods; an HTTPRoute to ployd-edge) and node-server
 // (Deployment, Service, HTTPRoute, HPA; scale-to-zero for previews); WP-29
-// adds worker (a Deployment with no port) and image (node-server's objects
-// for a prebuilt image).
+// adds worker (a Deployment with no port), image (node-server's objects
+// for a prebuilt image) and stateful (a StatefulSet with volumes). Sidecars
+// (sidecars.go) are not a driver: the drivers with a pod add a release's
+// extra containers to it.
 package workload
 
 import (
@@ -80,6 +82,11 @@ type Input struct {
 	// none. EnvHash changes when its content does; pods roll on a change.
 	EnvSecret string
 	EnvHash   string
+	// ExternalSecret names the Secret External Secrets Operator fills from
+	// the environment's external variables (WP-28), "" for none;
+	// ExternalHash is the hash of its data.
+	ExternalSecret string
+	ExternalHash   string
 	// Scaling is the replica policy for this environment.
 	Scaling Scaling
 	// Route is how the environment's hostnames reach it; nil means no route
@@ -92,6 +99,19 @@ type Input struct {
 	// Bundle is the release's manifest bundle (workload types manifests and
 	// helm), read from object storage by the operator.
 	Bundle []byte
+
+	// Storage is what a stateful workload's volumes are made with.
+	Storage Storage
+}
+
+// Storage is the install's and the team's say over persistent volumes.
+type Storage struct {
+	// Class is the StorageClass (PloydConfig spec.storageClass); "" uses
+	// the cluster's default.
+	Class string
+	// Quota is the team's storage quota (requests.storage) as a Kubernetes
+	// quantity, "" for none: a volume is never made larger than it.
+	Quota string
 }
 
 // Scaling is the replica policy. Production uses an HPA between Min and Max;

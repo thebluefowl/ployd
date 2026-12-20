@@ -36,6 +36,9 @@ type InstallInfo struct {
 	TeamQuota *v1alpha1.TeamQuotaSpec
 	// Retention of history; nil: the built-in one.
 	Retention *v1alpha1.RetentionSpec
+	// ExternalStores are the External Secrets Operator stores teams may
+	// reference from env vars (WP-28). Like PlatformAdmins, no API writes it.
+	ExternalStores []string
 }
 
 // IsPlatformAdmin reports whether a user with this email or GitHub login
@@ -82,7 +85,7 @@ func (s *StaticInstall) Get(context.Context) (InstallInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := s.info
-	i.PlatformAdmins = slices.Clone(i.PlatformAdmins)
+	i.PlatformAdmins, i.ExternalStores = slices.Clone(i.PlatformAdmins), slices.Clone(i.ExternalStores)
 	i.TeamQuota, i.Retention = cloneQuota(i.TeamQuota), cloneRetention(i.Retention)
 	return i, nil
 }
@@ -91,7 +94,7 @@ func (s *StaticInstall) Get(context.Context) (InstallInfo, error) {
 func (s *StaticInstall) Update(_ context.Context, info InstallInfo) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	info.PlatformAdmins = s.info.PlatformAdmins
+	info.PlatformAdmins, info.ExternalStores = s.info.PlatformAdmins, s.info.ExternalStores
 	info.TeamQuota, info.Retention = cloneQuota(info.TeamQuota), cloneRetention(info.Retention)
 	s.info = info
 	return nil
@@ -146,6 +149,11 @@ func (k *KubeInstall) Get(ctx context.Context) (InstallInfo, error) {
 		PreviewDomain: pc.Spec.PreviewDomain, MaxPreviews: int(pc.Spec.MaxPreviews),
 		PreviewIdleMinutes: int(pc.Spec.PreviewIdleMinutes), PreviewWhenFull: pc.Spec.PreviewWhenFull,
 		TeamQuota: cloneQuota(pc.Spec.TeamQuota), Retention: cloneRetention(pc.Spec.Retention),
+	}
+	if es := pc.Spec.ExternalSecrets; es != nil {
+		for _, st := range es.AllowedStores {
+			k.cached.ExternalStores = append(k.cached.ExternalStores, st.Name)
+		}
 	}
 	k.fetched = time.Now()
 	return k.cached, nil
@@ -211,6 +219,7 @@ func (s *Server) installSettings(r *http.Request) (apiv1.InstallSettings, error)
 	} else {
 		out.PlatformAdmins = new([]string{})
 	}
+	out.ExternalSecretStores = new(nonNil(slices.Clone(info.ExternalStores)))
 	out.TeamQuota = new(quotaToAPI(teamquota.Effective(info.TeamQuota, v1alpha1.TeamQuotaSpec{})))
 	out.Retention = new(retentionToAPI(teamquota.EffectiveRetention(info.Retention)))
 	app := &struct {

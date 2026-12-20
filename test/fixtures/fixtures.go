@@ -19,6 +19,8 @@ import (
 //go:embed image-app/ployd.toml
 //go:embed manifests-app/ployd.toml manifests-app/k8s
 //go:embed helm-app/ployd.toml helm-app/values.yaml helm-app/chart
+//go:embed stateful-app/package.json stateful-app/package-lock.json stateful-app/ployd.toml stateful-app/server.js
+//go:embed sidecar-app/package.json sidecar-app/package-lock.json sidecar-app/ployd.toml sidecar-app/server.js
 var files embed.FS
 
 // Repo is a fixture repository the fake GitHub serves.
@@ -39,6 +41,8 @@ func Repos() []Repo {
 		{Owner: "acme", Name: "image-app", Files: sub("image-app")},
 		{Owner: "acme", Name: "manifests-app", Files: sub("manifests-app")},
 		{Owner: "acme", Name: "helm-app", Files: sub("helm-app")},
+		{Owner: "acme", Name: "stateful-app", Files: sub("stateful-app")},
+		{Owner: "acme", Name: "sidecar-app", Files: sub("sidecar-app")},
 	}, BenchRepos()...)
 }
 
@@ -81,6 +85,22 @@ func ManifestsApp() fs.FS { return sub("manifests-app") }
 // small chart (nginx Deployment, Service, a ConfigMap named after its
 // message, and a hook that must not run) deployed as a helm workload.
 func HelmApp() fs.FS { return sub("helm-app") }
+
+// StatefulApp is test/fixtures/stateful-app (WP-29), served as
+// acme/stateful-app: a Node server that keeps a note on its volume.
+func StatefulApp() fs.FS { return sub("stateful-app") }
+
+// StatefulAppText is what stateful-app's first generation answers "/" with,
+// before the note.
+const StatefulAppText = "stateful-app v1 note: "
+
+// SidecarApp is test/fixtures/sidecar-app (WP-29), served as
+// acme/sidecar-app: a Node server with an nginx sidecar.
+func SidecarApp() fs.FS { return sub("sidecar-app") }
+
+// SidecarAppText is what /via-sidecar answers with when it reached the
+// sidecar (nginx's home page follows).
+const SidecarAppText = "sidecar-app v1 reached the sidecar: 200"
 
 // NextISR is test/fixtures/next-isr (WP-15), served as acme/next-isr: a
 // Next.js server with an ISR page and revalidatePath, whose config the

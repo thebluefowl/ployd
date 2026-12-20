@@ -279,6 +279,73 @@ spec:
                     required:
                     - image
                     type: object
+                  sidecars:
+                    description: Sidecars run next to the main container (every type
+                      but spa).
+                    items:
+                      description: |-
+                        Sidecar is an extra container that runs next to the main container of a
+                        node-server, image, worker or stateful workload (ployd.toml [[sidecars]]).
+                        It shares the pod's network, so the main container reaches it on
+                        localhost. It never gets privileges or host access: the driver gives it
+                        the restricted security context.
+                      properties:
+                        command:
+                          items:
+                            type: string
+                          type: array
+                        cpu:
+                          description: CPU and Memory requests; Memory is also the
+                            limit. Defaults 50m and 64Mi.
+                          type: string
+                        env:
+                          items:
+                            description: SidecarEnv is one plain environment variable
+                              of a sidecar.
+                            properties:
+                              name:
+                                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                                type: string
+                              value:
+                                type: string
+                            required:
+                            - name
+                            - value
+                            type: object
+                          maxItems: 32
+                          type: array
+                        image:
+                          description: Image by digest, from an allowlisted registry.
+                          pattern: '@sha256:[0-9a-f]{64}$'
+                          type: string
+                        memory:
+                          type: string
+                        name:
+                          pattern: ^[a-z]([-a-z0-9]{0,30}[a-z0-9])?$
+                          type: string
+                        ports:
+                          description: |-
+                            Ports the sidecar listens on (documentation, and the readiness check
+                            of a StartBefore sidecar).
+                          items:
+                            format: int32
+                            type: integer
+                          maxItems: 8
+                          type: array
+                        startBefore:
+                          description: |-
+                            StartBefore runs it as a native sidecar (an init container that keeps
+                            running): it starts, and is ready, before the main container.
+                          type: boolean
+                      required:
+                      - image
+                      - name
+                      type: object
+                    maxItems: 8
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
                   spa:
                     description: SPAWorkload is a static app served by ployd-edge
                       from object storage.
@@ -292,16 +359,68 @@ spec:
                     required:
                     - manifestKey
                     type: object
+                  stateful:
+                    description: |-
+                      StatefulWorkload is a server that keeps files on a persistent volume: a
+                      StatefulSet with a volumeClaimTemplate. Its image is built like a
+                      node-server's, or a prebuilt image like the image type's.
+                    properties:
+                      command:
+                        items:
+                          type: string
+                        type: array
+                      healthPath:
+                        description: HealthPath for readiness; empty means a TCP check.
+                        type: string
+                      image:
+                        description: Image by digest.
+                        pattern: '@sha256:[0-9a-f]{64}$'
+                        type: string
+                      mountPath:
+                        description: MountPath of the volume in the app container.
+                        pattern: ^/[A-Za-z0-9._/-]*$
+                        type: string
+                      port:
+                        default: 3000
+                        format: int32
+                        maximum: 65535
+                        minimum: 1
+                        type: integer
+                      replicas:
+                        description: Replicas of the StatefulSet (ordered rollout);
+                          0 means one.
+                        format: int32
+                        maximum: 100
+                        minimum: 0
+                        type: integer
+                      routeTimeoutSeconds:
+                        description: RouteTimeoutSeconds for the Gateway and the edge.
+                        format: int32
+                        type: integer
+                      size:
+                        description: Size of each replica's volume (ployd.toml [stateful]
+                          size).
+                        pattern: ^[1-9][0-9]*(Mi|Gi|Ti)$
+                        type: string
+                      terminationGracePeriodSeconds:
+                        format: int64
+                        type: integer
+                    required:
+                    - image
+                    - mountPath
+                    - size
+                    type: object
                   type:
                     description: |-
                       WorkloadType is the Release workload discriminator. v1 has spa,
-                      node-server, worker, image, manifests and helm; stateful is reserved and
-                      is added without changing deploy, rollback, promote or routing.
+                      node-server, worker, image, stateful, manifests and helm; more are added
+                      without changing deploy, rollback, promote or routing.
                     enum:
                     - spa
                     - node-server
                     - worker
                     - image
+                    - stateful
                     - manifests
                     - helm
                     type: string
@@ -349,6 +468,11 @@ spec:
                   rule: (self.type == 'manifests') == has(self.manifests)
                 - message: helm is required when type is helm and forbidden otherwise
                   rule: (self.type == 'helm') == has(self.helm)
+                - message: stateful is required when type is stateful and forbidden
+                    otherwise
+                  rule: (self.type == 'stateful') == has(self.stateful)
+                - message: sidecars are forbidden for spa, manifests and helm
+                  rule: '!(self.type in [''spa'', ''manifests'', ''helm'']) || !has(self.sidecars)'
             required:
             - environmentRef
             - id
