@@ -219,7 +219,7 @@ func TestReleaseSpecUpdateRejected(t *testing.T) {
 
 func TestUnknownWorkloadTypeRejected(t *testing.T) {
 	ctx := context.Background()
-	for _, typ := range []v1alpha1.WorkloadType{"manifests", "SPA", ""} {
+	for _, typ := range []v1alpha1.WorkloadType{"lambda", "SPA", ""} {
 		r := spaRelease()
 		r.Spec.Workload.Type = typ
 		mustReject(t, "type "+string(typ), k8sClient.Create(ctx, r), "spec.workload.type")
