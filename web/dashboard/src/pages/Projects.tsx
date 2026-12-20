@@ -1,72 +1,74 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 The Ployd Authors
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 
-import { api, call, type Project } from "../api.ts";
-import { useTeam } from "../App.tsx";
+import type { Project } from "../api.ts";
+import { useProjects, useTeam } from "../App.tsx";
+import { Badge } from "../components/Badge.tsx";
+import { buttonClass } from "../components/Button.tsx";
+import { EmptyState } from "../components/EmptyState.tsx";
+import { IconPlus, IconUpload } from "../components/icons.tsx";
+import { PageHeader, teamCrumb } from "../components/PageHeader.tsx";
+import { type Column, Table } from "../components/Table.tsx";
 import { ErrorNote, Loading } from "../components/ui.tsx";
 import { ago } from "../format.ts";
 import { useCan } from "../permissions.tsx";
 
+const columns: Column<Project>[] = [
+  {
+    header: "Name",
+    cell: (p) => (
+      <>
+        <Link to={`/projects/${p.id}`} className="strong">
+          {p.name}
+        </Link>
+        {p.autoDeployPaused && <Badge tone="warn">auto-deploy paused</Badge>}
+      </>
+    ),
+  },
+  { header: "Repository", className: "mono", cell: (p) => `${p.repo.owner}/${p.repo.name}` },
+  {
+    header: "Production",
+    cell: (p) => (
+      <a href={p.productionUrl} target="_blank" rel="noreferrer" className="mono">
+        {p.productionUrl.replace(/^https?:\/\//, "")}
+      </a>
+    ),
+  },
+  { header: "Framework", cell: (p) => p.framework ?? "—" },
+  { header: "Created", align: "right", className: "muted", cell: (p) => ago(p.createdAt) },
+];
+
 export function Projects() {
-  const { teamId } = useTeam();
+  const { me, teamId } = useTeam();
   const can = useCan();
-  const q = useQuery({
-    queryKey: ["projects", teamId],
-    queryFn: () => call<{ items: Project[] }>(api.GET("/teams/{team}/projects", { params: { path: { team: teamId }, query: { limit: 200 } } })),
-    enabled: !!teamId,
-  });
+  const q = useProjects(teamId);
+  const newProject = can("project:create") && (
+    <Link className={buttonClass("primary", "small")} to="/new">
+      <IconPlus />
+      New project
+    </Link>
+  );
+  const has = !!q.data && q.data.items.length > 0;
   return (
     <>
-      <div className="page-head">
-        <h1>Projects</h1>
-        {can("project:create") && (
-          <Link className="btn btn-primary" to="/new">
-            New project
-          </Link>
-        )}
-      </div>
+      <PageHeader crumbs={[...teamCrumb(me, teamId), { label: "Projects" }]} actions={has ? newProject : undefined} />
       {q.isPending ? (
         <Loading />
       ) : q.error ? (
         <ErrorNote error={q.error} />
-      ) : q.data.items.length === 0 ? (
-        <div className="card empty">No projects yet. Connect a GitHub repository to deploy your first app.</div>
       ) : (
-        <table className="table" aria-label="Projects">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Repository</th>
-              <th>Production</th>
-              <th>Framework</th>
-              <th>Created</th>
-            </tr>
-          </thead>
-          <tbody>
-            {q.data.items.map((p) => (
-              <tr key={p.id}>
-                <td>
-                  <Link to={`/projects/${p.id}`} className="strong">
-                    {p.name}
-                  </Link>
-                  {p.autoDeployPaused && <span className="badge badge-warn">auto-deploy paused</span>}
-                </td>
-                <td className="mono">
-                  {p.repo.owner}/{p.repo.name}
-                </td>
-                <td>
-                  <a href={p.productionUrl} target="_blank" rel="noreferrer">
-                    {p.productionUrl.replace(/^https?:\/\//, "")}
-                  </a>
-                </td>
-                <td>{p.framework ?? "—"}</td>
-                <td className="muted">{ago(p.createdAt)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <Table
+          label="Projects"
+          columns={columns}
+          rows={q.data.items}
+          rowKey={(p) => p.id}
+          empty={
+            <EmptyState icon={<IconUpload />} title="Deploy your first project" actions={newProject}>
+              Nothing is deployed in this team yet. Connect a GitHub repository and it will be live in a few minutes.
+            </EmptyState>
+          }
+        />
       )}
     </>
   );

@@ -192,7 +192,8 @@ const fmt: Record<MetricSeries, (v: number) => string> = {
 };
 export const formatValue = (s: MetricSeries, v: number) => fmt[s](v);
 
-const COLORS = ["#1f5fd1", "#c62828"];
+// Readable on the dark theme (styles.css --accent and --bad).
+const COLORS = ["#6ea8ff", "#ff6b61"];
 const W = 480;
 const H = 120;
 
@@ -206,7 +207,7 @@ export function LineChart({ title, lines }: { title: string; lines: { series: Me
   const y = (v: number) => H - (v / max) * (H - 4) - 2;
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" aria-label={`${title}: ${lines.map((l) => `${l.series} now ${l.points.length ? formatValue(l.series, l.points[l.points.length - 1]!.value) : "no data"}`).join(", ")}; maximum ${formatValue(lines[0]!.series, max)}`}>
-      <line x1="0" y1={H - 1} x2={W} y2={H - 1} stroke="#dfe3e8" />
+      <line x1="0" y1={H - 1} x2={W} y2={H - 1} stroke="rgba(255, 255, 255, 0.14)" />
       {lines.map((l, i) => (
         <polyline key={l.series} fill="none" stroke={COLORS[i % COLORS.length]} strokeWidth="1.5" points={l.points.map((p) => `${x(p.at).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ")} />
       ))}

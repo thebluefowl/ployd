@@ -10,6 +10,7 @@ import { useTeam } from "../App.tsx";
 import { api, type ApiToken, call } from "../api.ts";
 import { ErrorNote, Loading } from "../components/ui.tsx";
 import { ago } from "../format.ts";
+import { PageHeader } from "../components/PageHeader.tsx";
 
 export function Tokens() {
   const { me } = useTeam();
@@ -37,7 +38,7 @@ export function Tokens() {
   const teamName = (id: string) => me.memberships.find((m) => m.team.id === id)?.team.name ?? id;
   return (
     <div className="stack">
-      <h1>API tokens</h1>
+      <PageHeader crumbs={[{ label: "Account" }, { label: "API tokens" }]} title="API tokens" description="Personal tokens for the CLI and scripts, limited to the teams you pick. A secret is shown once." />
       {secret && (
         <div className="note note-info" role="status">
           Copy the token now; it is not shown again: <input className="mono" readOnly value={secret} aria-label="New token" onFocus={(e) => e.currentTarget.select()} />
