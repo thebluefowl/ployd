@@ -63,7 +63,14 @@ func TestErrorRateAlertFires(t *testing.T) {
 			rules, _ := runE(30*time.Second, "kubectl", "-n", "ployd-observability", "get", "configmap", "ployd-alert-rules", "-o", "yaml")
 			apiLogs, _ := runE(30*time.Second, "kubectl", "-n", namespace, "logs", "deploy/"+release+"-api", "--tail=200")
 			opLogs, _ := runE(30*time.Second, "kubectl", "-n", namespace, "logs", "deploy/"+release+"-operator", "--tail=100")
-			dumpDiagnostics(t, "alerts", prom, rules, apiLogs, opLogs)
+			extra := []string{prom, rules, apiLogs, opLogs}
+			for _, path := range []string{"/api/v1/rules", "/api/v1/alerts", "/api/v1/targets?state=active",
+				"/api/v1/query?query=ployd_edge_environment_responses_total"} {
+				out, err := runE(30*time.Second, "kubectl", "-n", "ployd-observability", "exec", "deploy/prometheus", "--",
+					"wget", "-qO-", "http://localhost:9090"+path)
+				extra = append(extra, fmt.Sprintf("prometheus %s: %v\n%s", path, err, out))
+			}
+			dumpDiagnostics(t, "alerts", extra...)
 		}
 		// Put the fixture back as committed (without a push).
 		body, _ := json.Marshal(map[string]any{"repo": fixtureRepo, "branch": "main", "message": "Restore the fixture",

@@ -158,6 +158,17 @@ func (s *Server) CreateAlertRule(w http.ResponseWriter, r *http.Request, _ apiv1
 	ctx := r.Context()
 	c, _ := CallerFrom(ctx)
 	t := targetFrom(r)
+	var present struct {
+		Threshold *float64 `json:"threshold"`
+	}
+	if err := peekBody(r, &present); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if present.Threshold == nil {
+		s.fail(w, r, errBadRequest("threshold is required"))
+		return
+	}
 	var in apiv1.CreateAlertRuleJSONRequestBody
 	if err := decode(r, &in); err != nil {
 		s.fail(w, r, err)

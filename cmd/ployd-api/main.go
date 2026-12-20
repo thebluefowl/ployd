@@ -272,6 +272,8 @@ func handler(api http.Handler, ready func(context.Context) error) http.Handler {
 	})
 	if api != nil {
 		m.Handle(apiserver.BasePath+"/", api)
+		// Prometheus's alerts (WP-20 b); the API serves it only with a token.
+		m.Handle("POST "+alerting.ReceiverPath, api)
 	}
 	return m
 }
