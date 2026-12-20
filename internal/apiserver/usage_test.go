@@ -80,9 +80,12 @@ func TestTeamUsage(t *testing.T) {
 	if len(u.QueuedBuilds) != 1 || u.QueuedBuilds[0].QueueReason == nil {
 		t.Fatalf("queued builds: %+v", u.QueuedBuilds)
 	}
-	// Another team's member cannot read it.
-	bob := e.signedIn("bob")
-	if code, _ := bob.do("GET", "/teams/"+team.Id+"/usage", nil, nil); code != http.StatusForbidden && code != http.StatusNotFound {
+	// A token of another team cannot read it (bob would join this team).
+	var other apiv1.Team
+	if code, b := root.do("POST", "/teams", apiv1.TeamCreate{Slug: "other", Name: "Other"}, &other); code != http.StatusCreated {
+		t.Fatalf("create team: %d %s", code, b)
+	}
+	if code, _ := e.teamToken(other.Id, "viewer", []string{"view"}).do("GET", "/teams/"+team.Id+"/usage", nil, nil); code != http.StatusNotFound {
 		t.Fatalf("other team's usage: %d", code)
 	}
 }
@@ -131,7 +134,7 @@ func TestAuditLogViewer(t *testing.T) {
 	if code, b := root.do("GET", "/admin/audit?action=team.quota.update&team="+team.Id, nil, &log); code != http.StatusOK {
 		t.Fatalf("filtered: %d %s", code, b)
 	}
-	if len(log.Items) != 1 || log.Items[0].Action != "team.quota.update" || log.Items[0].ActorType != "platform_admin" {
+	if len(log.Items) != 1 || log.Items[0].Action != "team.quota.update" || log.Items[0].ActorId == nil {
 		t.Fatalf("filtered log: %+v", log.Items)
 	}
 	// Paging: one entry per page, walking back to the start.

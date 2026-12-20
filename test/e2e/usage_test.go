@@ -32,14 +32,40 @@ func TestBuildMinuteLimitQueuesBuilds(t *testing.T) {
 	quota := func(minutes int) {
 		api.must(t, http.StatusOK, http.MethodPut, "/api/v1/teams/"+team+"/quota", map[string]any{"buildMinutes": minutes}, nil)
 	}
-	quota(1) // a server build takes longer than a minute
+	quota(1)
 	p := ensureProject(t, api, gh, team, serverRepo, "usage-a")
-	sha := fakePush(t, gh, map[string]any{"repo": serverRepo, "branch": "main"})
-	waitForBuild(t, api, p.ID, sha)
+	type usageT struct {
+		Items []struct {
+			Key  string  `json:"key"`
+			Used float64 `json:"used"`
+		} `json:"items"`
+		QueuedBuilds []build `json:"queuedBuilds"`
+	}
+	minutesUsed := func() float64 {
+		var u usageT
+		api.must(t, http.StatusOK, http.MethodGet, "/api/v1/teams/"+team+"/usage", nil, &u)
+		for _, i := range u.Items {
+			if i.Key == "build_minutes" {
+				return i.Used
+			}
+		}
+		t.Fatalf("no build_minutes item: %+v", u.Items)
+		return 0
+	}
+	// Build until the minute is spent; how long one build takes varies, so
+	// push as often as it needs (each build starts while usage is below 1).
+	for i := 0; minutesUsed() < 1; i++ {
+		if i == 6 {
+			t.Fatalf("6 builds did not use a minute (%.2f)", minutesUsed())
+		}
+		sha := fakePush(t, gh, map[string]any{"repo": serverRepo, "branch": "main", "message": fmt.Sprintf("Build %d", i),
+			"files": map[string]string{"lib/assets/e2e-usage.txt": fmt.Sprintf("build %d\n", i)}})
+		waitForBuild(t, api, p.ID, sha)
+	}
 
 	// The minute is spent: the next build waits, with the reason.
-	sha2 := fakePush(t, gh, map[string]any{"repo": serverRepo, "branch": "main", "message": "Second build",
-		"files": map[string]string{"lib/assets/e2e-usage.txt": "second\n"}})
+	sha2 := fakePush(t, gh, map[string]any{"repo": serverRepo, "branch": "main", "message": "Over the limit",
+		"files": map[string]string{"lib/assets/e2e-usage.txt": "over\n"}})
 	var queued build
 	var reason string
 	waitFor(t, 2*time.Minute, "the second build to queue with a reason", func() error {
@@ -61,13 +87,7 @@ func TestBuildMinuteLimitQueuesBuilds(t *testing.T) {
 	if !strings.Contains(reason, "build-minute limit") {
 		t.Fatalf("queue reason %q", reason)
 	}
-	var usage struct {
-		Items []struct {
-			Key     string `json:"key"`
-			Warning bool   `json:"warning"`
-		} `json:"items"`
-		QueuedBuilds []build `json:"queuedBuilds"`
-	}
+	var usage usageT
 	api.must(t, http.StatusOK, http.MethodGet, "/api/v1/teams/"+team+"/usage", nil, &usage)
 	if len(usage.QueuedBuilds) != 1 || usage.QueuedBuilds[0].ID != queued.ID {
 		t.Fatalf("usage queued builds: %+v", usage.QueuedBuilds)
