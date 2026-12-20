@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
+	"github.com/thebluefowl/ployd/internal/alerting"
 	"github.com/thebluefowl/ployd/internal/jobs"
 	"github.com/thebluefowl/ployd/internal/operator/workload"
 )
@@ -37,6 +38,9 @@ type Projector struct {
 	Store  *Store
 	// Network, when set, is applied to every team namespace.
 	Network *workload.NetworkRules
+	// AlertRules is where the Prometheus rule file goes (WP-20 b); the zero
+	// value turns it off.
+	AlertRules AlertRulesConfig
 	// Runs starts a command job's "run now" (outbox kind "job_run",
 	// CommandJobs.ApplyRun); nil drops those rows.
 	Runs func(ctx context.Context, runID string) error
@@ -61,6 +65,8 @@ func (p *Projector) Apply(ctx context.Context, kind, id string) error {
 		return p.ApplyJob(ctx, id)
 	case "domain":
 		return p.ApplyDomain(ctx, id)
+	case alerting.OutboxKind:
+		return p.ApplyAlertRules(ctx)
 	case jobs.OutboxJobRun:
 		if p.Runs != nil {
 			return p.Runs(ctx, id)
@@ -227,6 +233,17 @@ func releaseCR(prj ProjectRow, env EnvironmentRow, rel ReleaseRow) (*v1alpha1.Re
 		spec.Workload.SPA = &v1alpha1.SPAWorkload{ManifestKey: ManifestKey(rel.ID)}
 	case v1alpha1.WorkloadNodeServer:
 		spec.Workload.NodeServer = nodeServerSpec(prj, rel)
+	case v1alpha1.WorkloadWorker:
+		ns := nodeServerSpec(prj, rel)
+		w := &v1alpha1.WorkerWorkload{Image: ns.Image, Command: ns.Command, TerminationGracePeriodSeconds: ns.TerminationGracePeriodSeconds}
+		if n, ok := number(rel.ResolvedConfig, "worker", "replicas"); ok && n > 0 && n <= 1000 {
+			w.Replicas = int32(n)
+		}
+		spec.Workload.Worker = w
+	case v1alpha1.WorkloadImage:
+		ns := nodeServerSpec(prj, rel)
+		spec.Workload.Image = &v1alpha1.ImageWorkload{Image: ns.Image, Command: ns.Command, Port: ns.Port, HealthPath: ns.HealthPath,
+			TerminationGracePeriodSeconds: ns.TerminationGracePeriodSeconds, RouteTimeoutSeconds: ns.RouteTimeoutSeconds}
 	}
 	if len(rel.ResolvedConfig) > 0 {
 		b, err := json.Marshal(rel.ResolvedConfig)

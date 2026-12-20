@@ -52,6 +52,25 @@
         "shutdown_grace": { "$ref": "#/$defs/duration", "description": "terminationGracePeriodSeconds; waitUntil work is drained within it. Default 90s for Next.js, 30s otherwise." }
       }
     },
+    "worker": {
+      "type": "object",
+      "description": "A long-running process with no HTTP port (a queue consumer), built from the repo like a Node server. Replaces [server].",
+      "additionalProperties": false,
+      "properties": {
+        "command": { "type": "string", "description": "Start command. Default: the start script." },
+        "replicas": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "Pods per environment. Default: the environment's (one for previews)." },
+        "shutdown_grace": { "$ref": "#/$defs/duration", "description": "terminationGracePeriodSeconds: the time to finish after SIGTERM. Default 30s." }
+      }
+    },
+    "image": {
+      "type": "object",
+      "description": "Deploy a prebuilt container image: nothing is built. The registry must be on the install's allowlist (ployd.imageRegistries). [server] says how it runs (port, health_path, start, shutdown_grace, route_timeout).",
+      "required": ["ref"],
+      "additionalProperties": false,
+      "properties": {
+        "ref": { "type": "string", "pattern": "^[^/]+/[^@]+(:[^:@/]+)?(@sha256:[0-9a-f]{64})?$", "description": "<registry-host>/<repository>:<tag> or @sha256:<digest>. A tag is resolved to its digest at each deploy; latest is refused." }
+      }
+    },
     "deploy": {
       "type": "object",
       "additionalProperties": false,

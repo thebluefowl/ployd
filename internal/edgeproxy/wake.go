@@ -337,8 +337,10 @@ func probe(ctx context.Context, service string) bool {
 	if err != nil {
 		return false
 	}
-	_ = c.Close()
-	return true
+	defer func() { _ = c.Close() }()
+	// Redialling a free local port can connect the socket to itself (TCP
+	// simultaneous open); that is not the app answering.
+	return c.LocalAddr().String() != c.RemoteAddr().String()
 }
 
 // watch ends the flight from the route map or the probe, or lets it expire.

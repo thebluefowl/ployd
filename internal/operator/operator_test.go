@@ -197,3 +197,29 @@ func TestRenderExternalSecret(t *testing.T) {
 		t.Fatalf("%v", u.Object)
 	}
 }
+
+// WP-29: worker and image releases project to their own workload members.
+func TestReleaseCRWorkerAndImage(t *testing.T) {
+	digest, port, health := "r@sha256:00", int32(8080), "/"
+	prj := ProjectRow{ID: "prj_1", TeamID: "team_1", Namespace: "ployd-t-acme", Slug: "web"}
+	env := EnvironmentRow{ID: "env_1"}
+	w, err := releaseCR(prj, env, ReleaseRow{ID: "rel_3", Source: "deploy", Workload: "worker", ImageRef: &digest,
+		ResolvedConfig: map[string]any{"worker": map[string]any{"replicas": float64(3)},
+			"server": map[string]any{"start": "node q.js", "shutdownGraceSeconds": float64(20)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := w.Spec.Workload; got.Worker == nil || got.NodeServer != nil || got.Image != nil || got.Worker.Image != digest ||
+		got.Worker.Replicas != 3 || got.Worker.Command[2] != "node q.js" || *got.Worker.TerminationGracePeriodSeconds != 20 {
+		t.Fatalf("worker release = %+v", got)
+	}
+	i, err := releaseCR(prj, env, ReleaseRow{ID: "rel_4", Source: "rollback", Workload: "image", ImageRef: &digest,
+		Port: &port, HealthPath: &health})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := i.Spec.Workload; got.Image == nil || got.NodeServer != nil || got.Worker != nil || got.Image.Image != digest ||
+		got.Image.Port != 8080 || got.Image.HealthPath != "/" {
+		t.Fatalf("image release = %+v", got)
+	}
+}

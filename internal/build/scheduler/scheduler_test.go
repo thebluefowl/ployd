@@ -23,6 +23,7 @@ import (
 	"github.com/thebluefowl/ployd/internal/build/buildtest"
 	"github.com/thebluefowl/ployd/internal/build/logs"
 	"github.com/thebluefowl/ployd/internal/build/objstore"
+	"github.com/thebluefowl/ployd/internal/build/plan"
 	"github.com/thebluefowl/ployd/internal/build/pods"
 	"github.com/thebluefowl/ployd/internal/build/scheduler"
 	"github.com/thebluefowl/ployd/internal/build/source"
@@ -1093,5 +1094,119 @@ func TestMonorepoRebuildsOnlyAffectedProject(t *testing.T) {
 		if (got == 1) != c.rebuild || got > 1 {
 			t.Errorf("changing %s: %d pods, rebuild want %v", c.file, got, c.rebuild)
 		}
+	}
+}
+
+const (
+	imageToml  = "[image]\nref = \"registry.example.com/acme/app:1.0\"\n[server]\nport = 8080\nhealth_path = \"/\"\n"
+	imageDig   = "sha256:7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a"
+	imageRepo  = "registry.example.com/acme/app"
+	workerToml = "[worker]\ncommand = \"node queue.js\"\nreplicas = 2\n"
+)
+
+func imageFx(t *testing.T, allow ...string) (*fx, *int) {
+	f := newFx(t)
+	resolved := new(int)
+	f.sched = scheduler.New(f.store, f.runner, f.src, f.src, f.objects, scheduler.Config{
+		Owner: "127.0.0.1:0", PollInterval: 5 * time.Millisecond, MaxConcurrent: 4, BuilderVersion: "test",
+		ImageRegistries: allow,
+		ResolveImage: func(_ context.Context, r plan.ImageRef) (string, error) {
+			*resolved++
+			return imageDig, nil
+		},
+	})
+	return f, resolved
+}
+
+// WP-29: an image project's "build" resolves the tag to a digest and
+// publishes an image release, with no build pod and no registry of its own.
+func TestImageBuildPublishesImageRelease(t *testing.T) {
+	f, resolved := imageFx(t, "registry.example.com/acme")
+	ctx := context.Background()
+	b := f.queue("main", nil, 1, buildtest.TarGz(t, map[string]string{"ployd.toml": imageToml}), false)
+	f.tick()
+	j := f.job(b.ID)
+	if j.Status != "succeeded" || len(f.runner.started()) != 0 || *resolved != 1 {
+		t.Fatalf("build %+v pods %d resolved %d", j, len(f.runner.started()), *resolved)
+	}
+	rel, err := f.store.Releases.Get(ctx, *j.ReleaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel.Workload != "image" || rel.ImageRef == nil || *rel.ImageRef != imageRepo+"@"+imageDig || rel.Port != 8080 ||
+		rel.HealthPath == nil || *rel.HealthPath != "/" {
+		t.Fatalf("release %+v", rel)
+	}
+	if env, _ := f.store.Environments.Get(ctx, f.prod.ID); env.CurrentReleaseID == nil || *env.CurrentReleaseID != rel.ID {
+		t.Fatal("environment does not point at the release")
+	}
+	// The same tag and digest again reuses the release.
+	again := f.queue("main", nil, 2, buildtest.TarGz(t, map[string]string{"ployd.toml": imageToml}), false)
+	f.tick()
+	if a := f.job(again.ID); a.Status != "succeeded" || a.ReusedReleaseID == nil || *a.ReusedReleaseID != rel.ID {
+		t.Fatalf("reuse %+v", a)
+	}
+}
+
+func TestImageBuildRefusals(t *testing.T) {
+	tree := func(toml string) []byte { return buildtest.TarGz(t, map[string]string{"ployd.toml": toml}) }
+	for name, c := range map[string]struct {
+		allow []string
+		toml  string
+		want  string
+	}{
+		"empty allowlist":  {nil, imageToml, "not allowed"},
+		"other registry":   {[]string{"ghcr.io"}, imageToml, "registry.example.com is not allowed"},
+		"other path":       {[]string{"registry.example.com/other"}, imageToml, "not allowed"},
+		"unpinned latest":  {[]string{"registry.example.com"}, "[image]\nref = \"registry.example.com/acme/app:latest\"\n", "latest"},
+		"no registry host": {[]string{"registry.example.com"}, "[image]\nref = \"app:1\"\n", "registry-host"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, resolved := imageFx(t, c.allow...)
+			b := f.queue("main", nil, 1, tree(c.toml), false)
+			f.tick()
+			j := f.job(b.ID)
+			if j.Status != "failed" || !strings.Contains(*j.FailureReason, c.want) || *resolved != 0 {
+				t.Fatalf("build %+v resolved %d", j, *resolved)
+			}
+			if env, _ := f.store.Environments.Get(context.Background(), f.prod.ID); env.CurrentReleaseID != nil {
+				t.Fatal("published a release for a refused image")
+			}
+		})
+	}
+}
+
+// A digest-pinned ref is not resolved.
+func TestImageBuildPinnedIsNotResolved(t *testing.T) {
+	f, resolved := imageFx(t, "registry.example.com")
+	pinned := "[image]\nref = \"registry.example.com/acme/app@" + imageDig + "\"\n"
+	b := f.queue("main", nil, 1, buildtest.TarGz(t, map[string]string{"ployd.toml": pinned}), false)
+	f.tick()
+	if j := f.job(b.ID); j.Status != "succeeded" || *resolved != 0 {
+		t.Fatalf("build %+v resolved %d", j, *resolved)
+	}
+}
+
+// WP-29: a worker is built like a server (one pod, the pushed image) and
+// publishes a worker release.
+func TestWorkerBuildPublishesWorkerRelease(t *testing.T) {
+	f := serverFx(t)
+	ctx := context.Background()
+	b := f.queue("main", nil, 1, buildtest.TarGz(t, map[string]string{
+		"package.json": `{"scripts":{"start":"node queue.js"}}`, "package-lock.json": `{}`, "ployd.toml": workerToml}), false)
+	f.tick()
+	j := f.job(b.ID)
+	if j.Status != "succeeded" || len(f.runner.started()) != 1 {
+		t.Fatalf("build %+v", j)
+	}
+	rel, err := f.store.Releases.Get(ctx, *j.ReleaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel.Workload != "worker" || rel.ImageRef == nil || !strings.HasSuffix(*rel.ImageRef, "@"+testDigest) {
+		t.Fatalf("release %+v", rel)
+	}
+	if w, _ := rel.ResolvedConfig["worker"].(map[string]any); w["replicas"] != float64(2) {
+		t.Fatalf("resolved config %v", rel.ResolvedConfig["worker"])
 	}
 }

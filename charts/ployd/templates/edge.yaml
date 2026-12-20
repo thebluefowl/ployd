@@ -20,6 +20,13 @@ metadata:
     app.kubernetes.io/component: edge
 spec:
   replicas: {{ .Values.edge.replicas }}
+  # WP-33: a new pod must be Ready before an old one goes, so an upgrade
+  # never takes serving capacity away.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       {{- include "ployd.selector" $component | nindent 6 }}
@@ -41,7 +48,8 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
-      terminationGracePeriodSeconds: 30
+      # preStop sleep + the 25 s connection drain.
+      terminationGracePeriodSeconds: 45
       containers:
         - name: edge
           image: {{ include "ployd.image" (dict "root" . "name" "ployd-edge") }}
@@ -80,6 +88,13 @@ spec:
             - name: PLOYD_EDGE_GEOIP_DB
               value: /var/lib/ployd-geoip/{{ $.Values.edge.geoip.key }}
             {{- end }}
+          # Keeps serving while the Service endpoint and Envoy's upstream
+          # drop this pod; without it a rolled pod refuses requests Envoy
+          # still sends (503 during an upgrade, WP-33).
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 10
           ports:
             - name: http
               containerPort: 8080

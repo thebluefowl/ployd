@@ -477,7 +477,7 @@ func (r *EnvironmentReconciler) input(ctx context.Context, env *v1alpha1.Environ
 			in.Features.PreDeploy, _ = PreDeployOf(rel, 0)
 		}
 	}
-	if drv.Type() == v1alpha1.WorkloadNodeServer {
+	if drv.Type() != v1alpha1.WorkloadSPA {
 		if in.EnvSecret, in.EnvHash, err = r.envSecret(ctx, env, rel, prj, row); err != nil {
 			return workload.Input{}, err
 		}

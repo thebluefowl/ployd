@@ -107,6 +107,10 @@ func (r *ReleaseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		status, reason, msg = metav1.ConditionTrue, "ManifestRecorded", w.SPA.ManifestKey
 	case w.NodeServer != nil && w.NodeServer.Image != "":
 		status, reason, msg = metav1.ConditionTrue, "ImageRecorded", w.NodeServer.Image
+	case w.Worker != nil && w.Worker.Image != "":
+		status, reason, msg = metav1.ConditionTrue, "ImageRecorded", w.Worker.Image
+	case w.Image != nil && w.Image.Image != "":
+		status, reason, msg = metav1.ConditionTrue, "ImageRecorded", w.Image.Image
 	}
 	return ctrl.Result{}, setReady(ctx, r.Client, &rel, &rel.Status.Conditions, nil, status, reason, msg)
 }
@@ -255,6 +259,9 @@ func setupControllers(mgr ctrl.Manager, store *Store, p *Projector, cfg Config) 
 	drivers, err := workload.NewRegistry(
 		workload.SPA{EdgeNamespace: cfg.Gateway.Namespace, EdgeService: cfg.Gateway.EdgeService, EdgePort: cfg.Gateway.EdgePort},
 		nodeServer,
+		workload.Worker{DefaultGraceSeconds: nodeServer.DefaultGraceSeconds, CPURequest: nodeServer.CPURequest,
+			CrashLoopRestarts: nodeServer.CrashLoopRestarts},
+		workload.Image{NodeServer: nodeServer},
 	)
 	if err != nil {
 		return err

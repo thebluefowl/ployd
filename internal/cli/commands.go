@@ -18,6 +18,7 @@ import (
 	"time"
 
 	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
+	"github.com/thebluefowl/ployd/internal/vercelimport"
 )
 
 func short(sha string) string {
@@ -474,8 +475,8 @@ func cmdRollback(a *app, args []string) error {
 // ployd.toml plus warnings. internal/vercelimport.Convert (WP-26) fits it.
 type VercelConverter func(vercelJSON, pkgJSON []byte) (toml []byte, warnings []string, err error)
 
-// Vercel is set by cmd/ployd once internal/vercelimport is available.
-var Vercel VercelConverter
+// Vercel converts for `ployd import vercel`; tests replace it.
+var Vercel VercelConverter = vercelimport.Convert
 
 func cmdImport(a *app, args []string) error {
 	if len(args) == 0 || args[0] != "vercel" {

@@ -13,7 +13,9 @@
 // conformance suite in workload/drivertest.
 //
 // v1 drivers: spa (no pods; an HTTPRoute to ployd-edge) and node-server
-// (Deployment, Service, HTTPRoute, HPA; scale-to-zero for previews).
+// (Deployment, Service, HTTPRoute, HPA; scale-to-zero for previews); WP-29
+// adds worker (a Deployment with no port) and image (node-server's objects
+// for a prebuilt image).
 package workload
 
 import (

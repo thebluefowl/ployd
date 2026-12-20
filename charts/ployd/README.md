@@ -110,6 +110,7 @@ Put these in `my-install.yaml` (or pass them with `--set`):
 | ----- | ---------- |
 | `ployd.mainDomain` | Projects get `<project>.<mainDomain>`; point a wildcard DNS record at the Envoy Service. Empty: custom domains only, no previews. |
 | `ployd.previewDomain` | Optional separate domain for previews. |
+| `ployd.imageRegistries` | Registries (host, or host/path prefix) projects may deploy prebuilt images from (`[image]` in ployd.toml). Empty refuses image projects. |
 | `ployd.platformAdmins` | Emails or GitHub logins of the install's admins (required). |
 | `ployd.maxPreviews` | The preview cap (small 5, standard 20). |
 | `gateway.acme.enabled`, `.email` | Let's Encrypt with DNS-01 on Cloudflare (on in standard). |
@@ -205,6 +206,41 @@ rolls the pods, an unchanged one does not. External variables are runtime
 only (not for builds), apply to server apps, and an environment may use one
 store.
 
+Metrics and alerts (WP-20 b): `GET /environments/{id}/metrics?series=` offers
+a fixed set of named series (`requests`, `errors`, `error_rate`,
+`latency_p50`, `latency_p95`, `cpu`, `memory`); ployd-api builds the PromQL
+itself, scoped to the environment, and callers never send any. Request, error
+and latency series come from ployd-edge's per-environment metrics
+(`ployd_edge_environment_*{environment}`), so they cover what the edge serves
+(static sites, previews, protected apps); a production server app the Gateway
+routes straight to its Service has CPU and memory only. CPU and memory come
+from cAdvisor, by the team namespace and the environment's pod names. With
+`off` only `cpu` and `memory` answer, one point from metrics-server.
+
+Alert rules (a named series, a threshold, a duration, a severity and channels)
+are rows in Postgres. ployd-operator writes the enabled ones into the
+ConfigMap `ployd-alert-rules` in `ployd-observability` (the bundled Prometheus
+is the plain server, so there is no PrometheusRule CRD: it mounts that
+ConfigMap as a rule file, runs with `--web.enable-lifecycle`, and the operator
+asks it to reload; the kubelet needs up to about 2 minutes to show a change in
+the pod). Prometheus sends firing and resolved alerts to ployd-api
+(`POST /api/v2/alerts`, the one Alertmanager endpoint it needs), which writes
+`alert.fired` / `alert.resolved` events and notifies the rule's channels: email
+(needs `observability.smtp.addr`), Slack incoming webhooks and webhooks (called
+through the outbound guard, so private addresses are refused). No Alertmanager
+runs. With `external`, load `ployd-alert-rules` into your Prometheus (or copy
+it into a PrometheusRule) and point its `alerting` at
+`ployd-api.<namespace>.svc:80` with `authorization.credentials` set to the
+token in Secret `ployd-alert-token` (key `token`, release namespace; the chart
+generates it, or set `secrets.alertToken`): ployd-api answers 401 to any other
+request and serves the receiver only when the token is set. For lite and full
+the chart copies the Secret into `ployd-observability`, where the bundled
+Prometheus reads it, and a NetworkPolicy there lets only the release namespace
+and that namespace reach Prometheus (including its unauthenticated `/-/reload`
+and `/-/quit`; enforced by CNIs that support NetworkPolicy). A rule fires within about 3 minutes of its
+series crossing the threshold (30 s scrape and evaluation, a 2 minute rate
+window and the rule's `forSeconds`).
+
 ### The install key
 
 The Secret `ployd-install-key` encrypts every environment variable. It is
@@ -227,17 +263,10 @@ yourself.
 
 ### Upgrading
 
-Helm installs the CRDs in `charts/ployd/crds` on the first install and never
-updates them afterwards. Before every `helm upgrade` to a new chart version,
-apply them:
-
-```sh
-kubectl apply --server-side -f charts/ployd/crds
-helm upgrade --install ployd charts/ployd -n ployd-system -f ... 
-```
-
-A chart whose templates or operator expect a CRD field the cluster does not
-have fails, or silently drops the field.
+`helm upgrade` is all it takes: a pre-upgrade hook Job migrates Postgres
+(forward only) and the operator applies the CRDs itself. See
+[docs/UPGRADING.md](../../docs/UPGRADING.md) for the procedure, what runs
+in which order and the per-release notes.
 
 ## Trying it on kind
 

@@ -175,6 +175,10 @@ e2e-install-small: kind-load ## helm install the small profile on the kind-up-sm
 	PLOYD_E2E_PROFILE=small PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
 	  $(GO) test -tags e2e -count=1 -timeout 20m -v -run TestInstallSmallProfile ./test/e2e/...
 
+.PHONY: e2e-upgrade
+e2e-upgrade: ## WP-33: upgrade from the previous release (latest v* tag, else origin/main) under load (make kind-up first)
+	hack/e2e-upgrade.sh $(PREV_REF)
+
 .PHONY: footprint-baseline
 footprint-baseline: ## Rewrite charts/ployd/footprint/small.json from the small profile (needs helm)
 	UPDATE_FOOTPRINT=1 PLOYD_REQUIRE_HELM=1 $(GO) test -count=1 -run TestSmallProfileFootprint ./test/footprint/...

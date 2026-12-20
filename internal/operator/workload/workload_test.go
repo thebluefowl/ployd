@@ -57,6 +57,12 @@ func TestDriversConform(t *testing.T) {
 	t.Run("node-server", func(t *testing.T) {
 		drivertest.Run(t, drivertest.Case{Driver: workload.NodeServer{}, Input: nodeInput()})
 	})
+	t.Run("worker", func(t *testing.T) {
+		drivertest.Run(t, drivertest.Case{Driver: workload.Worker{}, Input: workerInput(), Headless: true})
+	})
+	t.Run("image", func(t *testing.T) {
+		drivertest.Run(t, drivertest.Case{Driver: workload.Image{}, Input: imageInput()})
+	})
 	t.Run("node-server with SQLite", func(t *testing.T) {
 		drivertest.Run(t, drivertest.Case{Driver: sqliteDriver(), Input: sqliteInput()})
 	})

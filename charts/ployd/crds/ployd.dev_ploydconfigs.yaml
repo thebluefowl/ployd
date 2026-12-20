@@ -122,6 +122,15 @@ spec:
                     - name
                     x-kubernetes-list-type: map
                 type: object
+              imageRegistries:
+                description: |-
+                  ImageRegistries are the registries (host, or host/path prefix) a
+                  project may deploy prebuilt images from (workload type image). Empty
+                  refuses every image deploy. Like PlatformAdmins, only Helm or kubectl
+                  change it.
+                items:
+                  type: string
+                type: array
               mainDomain:
                 description: |-
                   MainDomain gives projects and previews hostnames (<project>.<domain>).

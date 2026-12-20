@@ -39,13 +39,19 @@ func installChart(t *testing.T) {
 	installOnce.Do(func() {
 		root := repoRoot(t)
 		chart := filepath.Join(root, "charts", "ployd")
-		out, err := runE(10*time.Minute, "helm", "upgrade", "--install", release, chart,
+		args := []string{"upgrade", "--install", release, chart,
 			"--namespace", namespace, "--create-namespace",
 			"-f", filepath.Join(chart, "values-kind.yaml"),
-			"--set", "image.repository="+env("PLOYD_IMAGE_REPO", "ployd.local"),
-			"--set", "image.tag="+env("PLOYD_IMAGE_TAG", "e2e"),
+			"--set", "image.repository=" + env("PLOYD_IMAGE_REPO", "ployd.local"),
+			"--set", "image.tag=" + env("PLOYD_IMAGE_TAG", "e2e"),
 			"--set", "image.pullPolicy=Never",
-			"--wait", "--timeout", "8m")
+			"--wait", "--timeout", "8m"}
+		// The cluster came up with the bundled Prometheus and Loki
+		// (PLOYD_OBSERVABILITY=lite make kind-up): alerts_test.go.
+		if lvl := os.Getenv("PLOYD_E2E_OBSERVABILITY"); lvl != "" {
+			args = append(args, "--set", "observability.level="+lvl)
+		}
+		out, err := runE(10*time.Minute, "helm", args...)
 		if err != nil {
 			installErr = fmt.Sprintf("helm install: %v\n%s", err, out)
 			return

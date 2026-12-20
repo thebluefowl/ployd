@@ -275,6 +275,9 @@ ployd:
   # Emails or GitHub logins. Required: the chart refuses an empty list, and
   # there is no API that changes it.
   platformAdmins: []
+  # WP-29: registries (host, or host/path prefix) a project may deploy a
+  # prebuilt image from (ployd.toml [image]); empty refuses image projects.
+  imageRegistries: []
   # WP-18: the default limits of every team namespace ployd-t-<slug>
   # (ResourceQuota requests.cpu, requests/limits.memory, requests.storage,
   # pods; LimitRange defaults of a container that names none). A team's own
@@ -397,6 +400,13 @@ edge:
         memory: 32Mi
       limits:
         memory: 256Mi
+
+# WP-33: on helm upgrade a pre-upgrade hook Job runs `ployd-api --migrate`
+# before any new control-plane pod starts (forward only; it fails when the
+# database is newer than this release). Fresh installs migrate in ployd-api.
+migrate:
+  enabled: true
+  activeDeadlineSeconds: 600
 
 # WP-31: the installer preflight, a pre-install/pre-upgrade hook Job
 # (ployd-preflight) that refuses to install on a cluster that cannot run
@@ -591,6 +601,10 @@ restore:
   targetTime: ""
 
 secrets:
+  # Bearer token of ployd-api's alert receiver (Secret ployd-alert-token, key
+  # token; observability lite, full, external); empty generates one. With
+  # `external`, give your Prometheus the same token (see the chart README).
+  alertToken: ""
   # Edge control stream token (Secret ployd-edge-token); empty generates one.
   edgeToken: ""
   # Install key for envelope encryption (Secret ployd-install-key, kept on
@@ -639,6 +653,14 @@ observability:
   # (ployd-t-*) to Loki's OTLP endpoint: rendered for lite and full, and for
   # external when lokiURL is set. It reads /var/log/pods through a hostPath
   # volume as root, so the release namespace must allow that.
+  # Email channels of alert rules (WP-20 b) send through this mail server;
+  # empty addr: only Slack and webhook channels. existingSecret names a Secret
+  # in the release namespace with key `password`.
+  smtp:
+    addr: ""
+    from: ployd@example.com
+    username: ""
+    existingSecret: ""
   collector:
     image: otel/opentelemetry-collector-contrib:0.130.0
     resources:

@@ -58,6 +58,8 @@ func TestOperatorClusterRoleCoversWhatItWatches(t *testing.T) {
 		"ployd.dev/ploydconfigs/finalizers": {"update"},
 		"ployd.dev/domains/finalizers":      {"update"},
 		"ployd.dev/jobs/finalizers":         {"update"},
+		// The operator applies its CRDs at start (WP-33).
+		"apiextensions.k8s.io/customresourcedefinitions": {"get", "create", "patch"},
 		// Team namespaces (WP-18).
 		"/namespaces":     {"get", "list", "watch", "create", "patch", "delete"},
 		"/resourcequotas": {"get", "list", "watch", "create", "patch", "delete"},

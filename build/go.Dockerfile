@@ -13,10 +13,12 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY cmd ./cmd
 COPY internal ./internal
-# Packages the commands import besides internal/: CRD types, contracts,
+# Packages the commands import besides internal/: CRD types and YAML, contracts,
 # migrations, and the fixtures cmd/fake-github embeds.
 COPY api ./api
 COPY contracts ./contracts
+COPY charts/ployd/embed.go ./charts/ployd/embed.go
+COPY charts/ployd/crds ./charts/ployd/crds
 COPY migrations ./migrations
 COPY test/fixtures ./test/fixtures
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \

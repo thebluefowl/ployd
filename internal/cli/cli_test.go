@@ -187,11 +187,15 @@ func run(t *testing.T, name, stdin string, args ...string) {
 	if strings.HasPrefix(name, "import") {
 		_ = os.WriteFile(filepath.Join(work, "vercel.json"), []byte(`{"a":1}`), 0o644)
 	}
-	if name == "import_vercel" {
-		cli.Vercel = func(v, p []byte) ([]byte, []string, error) {
-			return []byte("# from " + string(v) + "\n"), []string{"rewrites unsupported"}, nil
+	if strings.HasPrefix(name, "import_vercel") {
+		saved := cli.Vercel
+		defer func() { cli.Vercel = saved }()
+		cli.Vercel = nil
+		if name == "import_vercel" {
+			cli.Vercel = func(v, p []byte) ([]byte, []string, error) {
+				return []byte("# from " + string(v) + "\n"), []string{"rewrites unsupported"}, nil
+			}
 		}
-		defer func() { cli.Vercel = nil }()
 	}
 	code := cli.Run(ctx, args, e)
 	got := fmt.Sprintf("exit: %d\n--- stdout ---\n%s--- stderr ---\n%s", code, out.String(), errb.String())
