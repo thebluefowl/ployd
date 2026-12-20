@@ -1213,6 +1213,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/environments/{environment}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                environment: components["parameters"]["EnvironmentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One metric series of an environment (WP-20 b)
+         * @description One of a fixed set of named series over a time range. The query is
+         *     built server-side from the environment's team, project and
+         *     environment; there is no way to send PromQL. `requests`, `errors`,
+         *     `error_rate`, `latency_p50` and `latency_p95` come from ployd-edge
+         *     (what the edge serves: static sites, previews, protected apps);
+         *     `cpu` and `memory` from the environment's pods. With observability
+         *     lite, full or external (a Prometheus) the answer is a time series
+         *     (`source` prometheus). With `off` only `cpu` and `memory` are
+         *     offered: one point with the current usage from metrics-server
+         *     (`source` metrics-server, `current` true); the other series answer 501.
+         */
+        get: operations["getEnvironmentMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/environments/{environment}/alert-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                environment: components["parameters"]["EnvironmentId"];
+            };
+            cookie?: never;
+        };
+        /** @description The environment's alert rules. */
+        get: operations["listAlertRules"];
+        put?: never;
+        /**
+         * @description Watches one named series of the environment. ployd-operator turns the
+         *     rules into a Prometheus rule file, so rules fire only with
+         *     observability lite, full or external (with `external`, load the
+         *     ConfigMap `ployd-alert-rules` into your Prometheus). A firing rule
+         *     emits `alert.fired` (and `alert.resolved`) and notifies its channels.
+         */
+        post: operations["createAlertRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alert-rules/{alertRule}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alertRule: components["parameters"]["AlertRuleId"];
+            };
+            cookie?: never;
+        };
+        get: operations["getAlertRule"];
+        put?: never;
+        post?: never;
+        delete: operations["deleteAlertRule"];
+        options?: never;
+        head?: never;
+        patch: operations["updateAlertRule"];
+        trace?: never;
+    };
+    "/teams/{team}/notification-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /** @description The team's notification channels. Webhook and Slack URLs are never returned in full. */
+        get: operations["listNotificationChannels"];
+        put?: never;
+        /**
+         * @description Email needs a mail server on the install (`PLOYD_SMTP_ADDR`). Slack
+         *     and webhook URLs are stored encrypted and called through Ployd's
+         *     outbound guard (private and metadata addresses are refused).
+         */
+        post: operations["createNotificationChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notification-channels/{channel}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Rules stop sending to it. */
+        delete: operations["deleteNotificationChannel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{project}/jobs": {
         parameters: {
             query?: never;
@@ -1886,6 +2005,107 @@ export interface components {
             items: components["schemas"]["RuntimeLogLine"][];
             nextCursor?: string;
         };
+        /**
+         * @description requests (requests/s), errors (5xx responses/s), error_rate (share
+         *     of responses that are 5xx, 0..1), latency_p50 and latency_p95
+         *     (seconds), cpu (cores), memory (working set, bytes).
+         * @enum {string}
+         */
+        MetricSeries: "requests" | "errors" | "error_rate" | "latency_p50" | "latency_p95" | "cpu" | "memory";
+        EnvironmentMetrics: {
+            series: components["schemas"]["MetricSeries"];
+            unit: string;
+            /** @enum {string} */
+            source: "prometheus" | "metrics-server";
+            /** @description True: one point with the usage now, no history. */
+            current: boolean;
+            points: {
+                /** Format: date-time */
+                at: string;
+                /** Format: double */
+                value: number;
+            }[];
+        };
+        AlertRule: {
+            id: string;
+            environmentId: string;
+            name: string;
+            series: components["schemas"]["MetricSeries"];
+            /**
+             * @description Fires while the series is above (gt) or below (lt) the threshold.
+             * @enum {string}
+             */
+            op: "gt" | "lt";
+            /** Format: double */
+            threshold: number;
+            forSeconds: number;
+            /** @enum {string} */
+            severity: "info" | "warning" | "critical";
+            channelIds: string[];
+            enabled: boolean;
+            /** @enum {string} */
+            state: "ok" | "firing";
+            /** Format: date-time */
+            firingSince?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        AlertRuleCreate: {
+            name: string;
+            series: components["schemas"]["MetricSeries"];
+            /**
+             * @default gt
+             * @enum {string}
+             */
+            op: "gt" | "lt";
+            /** Format: double */
+            threshold: number;
+            /** @default 60 */
+            forSeconds: number;
+            /**
+             * @default warning
+             * @enum {string}
+             */
+            severity: "info" | "warning" | "critical";
+            /** @description Channels of the environment's team. */
+            channelIds?: string[];
+            /** @default true */
+            enabled: boolean;
+        };
+        AlertRuleUpdate: {
+            name?: string;
+            series?: components["schemas"]["MetricSeries"];
+            /** @enum {string} */
+            op?: "gt" | "lt";
+            /** Format: double */
+            threshold?: number;
+            forSeconds?: number;
+            /** @enum {string} */
+            severity?: "info" | "warning" | "critical";
+            channelIds?: string[];
+            enabled?: boolean;
+        };
+        /** @enum {string} */
+        NotificationChannelKind: "email" | "slack" | "webhook";
+        NotificationChannel: {
+            id: string;
+            teamId: string;
+            name: string;
+            kind: components["schemas"]["NotificationChannelKind"];
+            /** @description The addresses of an email channel; for Slack and webhook only the URL's host. */
+            target: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        NotificationChannelCreate: {
+            /** @description Lowercase letters, digits and -, at most 52 characters. */
+            name: string;
+            kind: components["schemas"]["NotificationChannelKind"];
+            /** @description Comma-separated addresses (email, at most 10) or an http(s) URL (Slack incoming webhook, webhook). A webhook receives a JSON POST: status (firing, resolved), alertRuleId, name, severity, message, teamId, projectId, environmentId, value, at. */
+            target: string;
+        };
         /** @enum {string} */
         ReleaseSource: "deploy" | "rollback" | "promote";
         Release: {
@@ -2217,6 +2437,7 @@ export interface components {
         ProjectId: string;
         /** @description External database connection ID. */
         DbConnectionId: string;
+        AlertRuleId: string;
         BuildId: string;
         EnvironmentId: string;
         ReleaseId: string;
@@ -4303,6 +4524,255 @@ export interface operations {
             header?: never;
             path: {
                 dbLink: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getEnvironmentMetrics: {
+        parameters: {
+            query: {
+                series: components["schemas"]["MetricSeries"];
+                /** @description Default: one hour before `end`. */
+                start?: string;
+                /** @description Default: now. */
+                end?: string;
+                /** @description Seconds between points. Default: the range divided into about 60 points, at least 15. */
+                step?: number;
+            };
+            header?: never;
+            path: {
+                environment: components["parameters"]["EnvironmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvironmentMetrics"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            /** @description Metrics are not available (not running in a cluster, or the series needs Prometheus) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Prometheus did not answer */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAlertRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                environment: components["parameters"]["EnvironmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AlertRule"][];
+                    };
+                };
+            };
+        };
+    };
+    createAlertRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                environment: components["parameters"]["EnvironmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertRuleCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getAlertRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alertRule: components["parameters"]["AlertRuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRule"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteAlertRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alertRule: components["parameters"]["AlertRuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateAlertRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alertRule: components["parameters"]["AlertRuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertRuleUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listNotificationChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["NotificationChannel"][];
+                    };
+                };
+            };
+        };
+    };
+    createNotificationChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationChannelCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannel"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteNotificationChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel: string;
             };
             cookie?: never;
         };

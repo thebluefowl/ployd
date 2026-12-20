@@ -248,6 +248,11 @@ spec:
             # External database reachability tests run this image as
             # `ployd-operator dbcheck` in the team namespace (WP-23).
             - --dbcheck-image={{ include "ployd.image" (dict "root" . "name" "ployd-operator") }}
+            {{- if has .Values.observability.level (list "lite" "full") }}
+            # The rule file of the bundled Prometheus, and its reload (WP-20 b).
+            - --alert-rules-namespace=ployd-observability
+            - --prometheus-url={{ include "ployd.observability.prometheusURL" . }}
+            {{- end }}
             # WP-21: SQLite apps: Litestream sidecar, and the guard and exec
             # client (this image).
             - --litestream-image={{ .Values.workloads.sqlite.litestreamImage }}
