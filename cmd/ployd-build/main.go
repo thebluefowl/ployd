@@ -155,6 +155,7 @@ func run(addr string) error {
 		Registry: os.Getenv("PLOYD_REGISTRY"), RegistryInsecure: os.Getenv("PLOYD_REGISTRY_INSECURE") == "true",
 		RegistryAuthSecret: os.Getenv("PLOYD_REGISTRY_PUSH_SECRET"),
 		ImageRegistries:    strings.FieldsFunc(os.Getenv("PLOYD_IMAGE_REGISTRIES"), func(r rune) bool { return r == ',' || r == ' ' }),
+		ChartRegistries:    strings.FieldsFunc(os.Getenv("PLOYD_CHART_REGISTRIES"), func(r rune) bool { return r == ',' || r == ' ' }),
 		TurboURL:           os.Getenv("PLOYD_TURBO_CACHE_URL"), TurboKey: turboKey,
 	})
 

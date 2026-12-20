@@ -50,6 +50,22 @@ var keptNames = map[string]bool{
 // sets the gateway timeout.
 var keptPrefixes = []string{"next.config.", "route.", "page.", "layout."}
 
+// keptBundleExts are the extensions of files a manifests or helm project
+// renders (WP-29: YAML, Kustomize and chart files, values, generator
+// inputs). They are kept when small and while the budget lasts; a render
+// that misses one says so.
+var keptBundleExts = map[string]bool{
+	".yaml": true, ".yml": true, ".json": true, ".tpl": true, ".txt": true, ".env": true,
+	".properties": true, ".conf": true, ".cfg": true, ".ini": true, ".toml": true,
+}
+
+// maxKeptBundleFile is the largest such file kept.
+const maxKeptBundleFile = 256 << 10
+
+func keptBundle(name string, size int64) bool {
+	return size <= maxKeptBundleFile && keptBundleExts[path.Ext(name)] && !strings.Contains("/"+name, "/node_modules/")
+}
+
 // maxKeptSource is the largest source file kept for a maxDuration scan.
 const maxKeptSource = 256 << 10
 
@@ -161,7 +177,14 @@ func ReadSnapshot(r io.Reader) (*Snapshot, error) {
 		}
 		hh := sha256.New()
 		var keep []byte
-		if kept(name, h.Size) {
+		if keptBundle(name, h.Size) && !kept(name, h.Size) && keptTotal+h.Size <= MaxKeptTotal {
+			keptTotal += h.Size
+			b, err := io.ReadAll(io.TeeReader(body, hh))
+			if err != nil {
+				return err
+			}
+			keep = b
+		} else if kept(name, h.Size) {
 			if keptTotal += h.Size; keptTotal > MaxKeptTotal {
 				return ErrTooLarge
 			}

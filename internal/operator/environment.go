@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -29,6 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
+	"github.com/thebluefowl/ployd/internal/bundle"
 	"github.com/thebluefowl/ployd/internal/operator/workload"
 	"github.com/thebluefowl/ployd/internal/teamquota"
 )
@@ -50,11 +52,19 @@ type WorkloadConfig struct {
 	Hooks workload.Hooks
 	// FeaturesOf turns on per-release features (SQLite, WP-21); nil: none.
 	FeaturesOf func(*v1alpha1.Release) workload.Features
+	// Bundles reads the manifest bundles of manifests and helm releases
+	// (WP-29) from object storage; nil refuses those releases.
+	Bundles BundleReader
 	// Network, when set, is the NetworkPolicy of every team namespace.
 	Network *workload.NetworkRules
 	// Inflight, when set, holds a preview's sleep until its pods report no
 	// pending waitUntil work or requests (WP-16, workload.InflightProbe).
 	Inflight PendingProbe
+}
+
+// BundleReader reads an object by key (internal/build/objstore.Store's Get).
+type BundleReader interface {
+	Get(ctx context.Context, key string) ([]byte, error)
 }
 
 // PendingProbe reads the pending work of an environment's pods.
@@ -87,6 +97,10 @@ type EnvironmentReconciler struct {
 	Workloads WorkloadConfig
 	// Keep is how many releases GC keeps (default KeepReleases).
 	Keep int
+
+	// bundles caches bundles by digest (content-addressed, so never stale).
+	bundleMu sync.Mutex
+	bundles  map[string][]byte
 }
 
 // phaseOf maps a Postgres environment state to the CR phase.
@@ -478,6 +492,11 @@ func (r *EnvironmentReconciler) input(ctx context.Context, env *v1alpha1.Environ
 			in.Features.PreDeploy, _ = PreDeployOf(rel, 0)
 		}
 	}
+	if b := bundleOf(rel); b != nil {
+		if in.Bundle, err = r.bundle(ctx, b); err != nil {
+			return workload.Input{}, err
+		}
+	}
 	if drv.Type() == v1alpha1.WorkloadStateful {
 		if in.Storage, err = r.storage(ctx, &cfg, prj.TeamID); err != nil {
 			return workload.Input{}, err
@@ -492,6 +511,45 @@ func (r *EnvironmentReconciler) input(ctx context.Context, env *v1alpha1.Environ
 		}
 	}
 	return in, nil
+}
+
+func bundleOf(rel *v1alpha1.Release) *v1alpha1.BundleWorkload {
+	if w := rel.Spec.Workload; w.Manifests != nil {
+		return w.Manifests
+	} else if w.Helm != nil {
+		return w.Helm
+	}
+	return nil
+}
+
+// bundle reads a release's manifest bundle, checked against its digest.
+func (r *EnvironmentReconciler) bundle(ctx context.Context, w *v1alpha1.BundleWorkload) ([]byte, error) {
+	r.bundleMu.Lock()
+	b, ok := r.bundles[w.Digest]
+	r.bundleMu.Unlock()
+	if ok {
+		return b, nil
+	}
+	if r.Workloads.Bundles == nil {
+		return nil, errors.New("manifests and helm releases need object storage (PLOYD_S3_ENDPOINT)")
+	}
+	b, err := r.Workloads.Bundles.Get(ctx, w.BundleKey)
+	if err != nil {
+		return nil, fmt.Errorf("reading bundle %s: %w", w.BundleKey, err)
+	}
+	if got := bundle.Digest(b); got != w.Digest {
+		return nil, fmt.Errorf("bundle %s has digest %s, not %s", w.BundleKey, got, w.Digest)
+	}
+	r.bundleMu.Lock()
+	if len(r.bundles) >= 32 {
+		clear(r.bundles)
+	}
+	if r.bundles == nil {
+		r.bundles = map[string][]byte{}
+	}
+	r.bundles[w.Digest] = b
+	r.bundleMu.Unlock()
+	return b, nil
 }
 
 // envSecret materialises the environment's runtime env (decrypted from
@@ -670,6 +728,49 @@ func (r *EnvironmentReconciler) prune(ctx context.Context, env *v1alpha1.Environ
 			}
 			if err := r.Client.Delete(ctx, o); client.IgnoreNotFound(err) != nil && !meta.IsNoMatchError(err) {
 				return err
+			}
+		}
+	}
+	return r.pruneBundle(ctx, env, keep)
+}
+
+// pruneBundle deletes the objects of a manifests or helm release a newer
+// release no longer has: those of the Pruner drivers' kinds that carry the
+// environment's and the bundle label and are not in keep.
+func (r *EnvironmentReconciler) pruneBundle(ctx context.Context, env *v1alpha1.Environment, keep []client.Object) error {
+	kept := map[string]bool{}
+	for _, o := range keep {
+		kept[kindName(r.Client.Scheme(), o)+"/"+o.GetName()] = true
+	}
+	done := map[string]bool{}
+	for _, t := range r.Drivers.Types() {
+		d, _ := r.Drivers.For(t)
+		p, ok := d.(workload.Pruner)
+		if !ok {
+			continue
+		}
+		for _, k := range p.PruneKinds() {
+			gvk, err := apiutil.GVKForObject(k, r.Client.Scheme())
+			if err != nil {
+				return err
+			}
+			if done[gvk.String()] {
+				continue
+			}
+			done[gvk.String()] = true
+			var l unstructured.UnstructuredList
+			l.SetGroupVersionKind(gvk.GroupVersion().WithKind(gvk.Kind + "List"))
+			if err := r.Client.List(ctx, &l, client.InNamespace(env.Namespace), client.MatchingLabels{
+				v1alpha1.LabelEnvironment: env.Spec.ID, v1alpha1.LabelBundle: "true"}); err != nil {
+				return err
+			}
+			for i := range l.Items {
+				o := &l.Items[i]
+				if !kept[gvk.GroupKind().String()+"/"+o.GetName()] {
+					if err := r.Client.Delete(ctx, o); client.IgnoreNotFound(err) != nil {
+						return err
+					}
+				}
 			}
 		}
 	}

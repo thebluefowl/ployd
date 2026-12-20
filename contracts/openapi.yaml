@@ -2826,8 +2826,8 @@ components:
       enum: [vite, create-react-app, angular, svelte, vue, astro, static, nextjs, nestjs, node, image]
     WorkloadType:
       type: string
-      description: The Release workload discriminator. Later types (manifests, helm) are added without changing these.
-      enum: [spa, node-server, worker, image, stateful]
+      description: The Release workload discriminator. Later types are added without changing these.
+      enum: [spa, node-server, worker, image, stateful, manifests, helm]
     PreviewMode:
       type: string
       enum: [none, pr, branch]

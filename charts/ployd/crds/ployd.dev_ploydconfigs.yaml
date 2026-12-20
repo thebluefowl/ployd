@@ -90,6 +90,14 @@ spec:
                 required:
                 - enabled
                 type: object
+              chartRegistries:
+                description: |-
+                  ChartRegistries are the OCI registries (host, or host/path prefix) a
+                  helm project may pull a chart from. Empty refuses chart references;
+                  charts inside the repo need no entry.
+                items:
+                  type: string
+                type: array
               externalSecrets:
                 description: |-
                   ExternalSecrets lists the External Secrets Operator stores teams may

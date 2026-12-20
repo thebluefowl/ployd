@@ -1931,10 +1931,10 @@ export interface components {
          */
         Framework: "vite" | "create-react-app" | "angular" | "svelte" | "vue" | "astro" | "static" | "nextjs" | "nestjs" | "node" | "image";
         /**
-         * @description The Release workload discriminator. Later types (manifests, helm) are added without changing these.
+         * @description The Release workload discriminator. Later types are added without changing these.
          * @enum {string}
          */
-        WorkloadType: "spa" | "node-server" | "worker" | "image" | "stateful";
+        WorkloadType: "spa" | "node-server" | "worker" | "image" | "stateful" | "manifests" | "helm";
         /** @enum {string} */
         PreviewMode: "none" | "pr" | "branch";
         Repo: {

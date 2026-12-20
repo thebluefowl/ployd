@@ -28,6 +28,7 @@ import (
 	"github.com/thebluefowl/ployd/internal/build/scheduler"
 	"github.com/thebluefowl/ployd/internal/build/source"
 	"github.com/thebluefowl/ployd/internal/build/turbocache"
+	"github.com/thebluefowl/ployd/internal/bundle"
 	"github.com/thebluefowl/ployd/internal/crypto/envelope"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/db/dbtest"
@@ -1209,6 +1210,135 @@ func TestWorkerBuildPublishesWorkerRelease(t *testing.T) {
 	if w, _ := rel.ResolvedConfig["worker"].(map[string]any); w["replicas"] != float64(2) {
 		t.Fatalf("resolved config %v", rel.ResolvedConfig["worker"])
 	}
+}
+
+const (
+	manifestsToml = "[manifests]\npath = \"k8s\"\n[manifests.expose]\nservice = \"web\"\nport = 80\n"
+	webDeployment = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec:\n  selector: {matchLabels: {app: web}}\n  template:\n    metadata: {labels: {app: web}}\n    spec:\n      containers: [{name: web, image: \"registry.example.com/web@sha256:00\"}]\n"
+	webService    = "apiVersion: v1\nkind: Service\nmetadata: {name: web}\nspec:\n  selector: {app: web}\n  ports: [{port: 80}]\n"
+)
+
+func manifestsTree(t *testing.T, extra map[string]string) []byte {
+	files := map[string]string{"ployd.toml": manifestsToml, "k8s/deployment.yaml": webDeployment, "k8s/service.yaml": webService}
+	for k, v := range extra {
+		files[k] = v
+	}
+	return buildtest.TarGz(t, files)
+}
+
+// WP-29: a manifests project's "build" renders the YAML into a bundle in
+// object storage and publishes a manifests release, with no build pod.
+func TestManifestsBuildPublishesBundle(t *testing.T) {
+	f := newFx(t)
+	ctx := context.Background()
+	b := f.queue("main", nil, 1, manifestsTree(t, nil), false)
+	f.tick()
+	j := f.job(b.ID)
+	if j.Status != "succeeded" || len(f.runner.started()) != 0 {
+		t.Fatalf("build %+v", j)
+	}
+	rel, err := f.store.Releases.Get(ctx, *j.ReleaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := rel.ResolvedConfig["bundleKey"].(string)
+	digest, _ := rel.ResolvedConfig["bundleDigest"].(string)
+	if rel.Workload != "manifests" || key != bundle.Key(digest) || rel.ImageRef != nil {
+		t.Fatalf("release %+v", rel)
+	}
+	data, err := f.objects.Get(ctx, key)
+	if err != nil || bundle.Digest(data) != digest {
+		t.Fatalf("stored bundle %v", err)
+	}
+	if objs, err := bundle.Decode(data); err != nil || len(objs) != 2 {
+		t.Fatalf("bundle %v %v", objs, err)
+	}
+	if m, _ := rel.ResolvedConfig["manifests"].(map[string]any); m["digest"] != digest {
+		t.Fatalf("plan %v", rel.ResolvedConfig["manifests"])
+	}
+	if env, _ := f.store.Environments.Get(ctx, f.prod.ID); env.CurrentReleaseID == nil || *env.CurrentReleaseID != rel.ID {
+		t.Fatal("environment does not point at the release")
+	}
+	// The same source reuses the release; changed YAML is another bundle.
+	again := f.queue("main", nil, 2, manifestsTree(t, nil), false)
+	f.tick()
+	if a := f.job(again.ID); a.Status != "succeeded" || a.ReusedReleaseID == nil || *a.ReusedReleaseID != rel.ID {
+		t.Fatalf("reuse %+v", a)
+	}
+	other := f.queue("main", nil, 3, manifestsTree(t, map[string]string{"k8s/service.yaml": webService + "---\napiVersion: v1\nkind: ConfigMap\nmetadata: {name: extra}\n"}), false)
+	f.tick()
+	if o := f.job(other.ID); o.Status != "succeeded" || o.ReusedReleaseID != nil {
+		t.Fatalf("changed %+v", o)
+	}
+}
+
+func TestManifestsBuildRefusals(t *testing.T) {
+	for name, c := range map[string]struct {
+		branch string
+		pr     *int
+		files  map[string]string
+		want   string
+	}{
+		"namespace escape": {"main", nil, map[string]string{"k8s/ns.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: a, namespace: kube-system}\n"}, `team namespace "ployd-t-acme"`},
+		"cluster-scoped":   {"main", nil, map[string]string{"k8s/crb.yaml": "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata: {name: a}\n"}, "not allowed"},
+		"privileged":       {"main", nil, map[string]string{"k8s/deployment.yaml": strings.Replace(webDeployment, "{name: web, image", "{name: web, securityContext: {privileged: true}, image", 1)}, "privileged"},
+		"expose missing":   {"main", nil, map[string]string{"ployd.toml": strings.Replace(manifestsToml, "port = 80", "port = 81", 1)}, "does not have"},
+		"preview":          {"feature", ptr(7), nil, "production only"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFx(t)
+			b := f.queue(c.branch, c.pr, 1, manifestsTree(t, c.files), false)
+			f.tick()
+			j := f.job(b.ID)
+			if j.Status != "failed" || !strings.Contains(*j.FailureReason, c.want) {
+				t.Fatalf("build %+v reason %v", j, j.FailureReason)
+			}
+			if env, _ := f.store.Environments.Get(context.Background(), f.prod.ID); env.CurrentReleaseID != nil {
+				t.Fatal("published a release for a refused bundle")
+			}
+		})
+	}
+}
+
+// WP-29: a helm project in the repository renders with no hooks; a chart
+// reference needs its registry on the allowlist.
+func TestHelmBuild(t *testing.T) {
+	chart := map[string]string{
+		"chart/Chart.yaml":          "apiVersion: v2\nname: web\nversion: 0.1.0\n",
+		"chart/templates/cm.yaml":   "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: \"{{ .Release.Name }}-cfg\", namespace: \"{{ .Release.Namespace }}\"}\n",
+		"chart/templates/hook.yaml": "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: h\n  annotations: {helm.sh/hook: pre-install}\n",
+	}
+	f := newFx(t)
+	b := f.queue("main", nil, 1, buildtest.TarGz(t, mergeFiles(chart, map[string]string{"ployd.toml": "[helm]\nchart = \"chart\"\n"})), false)
+	f.tick()
+	j := f.job(b.ID)
+	if j.Status != "succeeded" {
+		t.Fatalf("build %+v %v", j, j.FailureReason)
+	}
+	rel, _ := f.store.Releases.Get(context.Background(), *j.ReleaseID)
+	data, _ := f.objects.Get(context.Background(), rel.ResolvedConfig["bundleKey"].(string))
+	objs, _ := bundle.Decode(data)
+	if rel.Workload != "helm" || len(objs) != 1 || objs[0].GetName() != "web-cfg" || objs[0].GetNamespace() != "ployd-t-acme" {
+		t.Fatalf("release %s objects %v", rel.Workload, objs)
+	}
+	if log, _ := f.sched.ReadLog(context.Background(), b.ID); log != nil {
+		out, _ := io.ReadAll(log)
+		if !strings.Contains(string(out), "Helm hooks are not run") {
+			t.Fatalf("log %q", out)
+		}
+	}
+	oci := f.queue("main", nil, 2, buildtest.TarGz(t, map[string]string{"ployd.toml": "[helm]\nchart = \"oci://charts.example.com/acme/web\"\nversion = \"1.0.0\"\n"}), false)
+	f.tick()
+	if o := f.job(oci.ID); o.Status != "failed" || !strings.Contains(*o.FailureReason, "ployd.chartRegistries") {
+		t.Fatalf("build %+v %v", o, o.FailureReason)
+	}
+}
+
+func mergeFiles(a, b map[string]string) map[string]string {
+	for k, v := range b {
+		a[k] = v
+	}
+	return a
 }
 
 func (f *fx) setQuota(q map[string]any) {

@@ -121,6 +121,45 @@ spec:
                   Workload is a discriminated union on Type: exactly the member named by
                   Type is set.
                 properties:
+                  helm:
+                    description: |-
+                      BundleWorkload is a rendered bundle of Kubernetes objects (workload types
+                      manifests and helm): the build renders the repo's YAML, Kustomize or Helm
+                      chart into one document in object storage, and the operator applies it to
+                      the team namespace.
+                    properties:
+                      bundleKey:
+                        description: BundleKey is the bundle's object-storage key,
+                          content-addressed.
+                        pattern: ^bundles/[0-9a-f]{64}\.yaml$
+                        type: string
+                      digest:
+                        description: Digest is the bundle's sha256, checked before
+                          anything is applied.
+                        pattern: ^sha256:[0-9a-f]{64}$
+                        type: string
+                      expose:
+                        description: |-
+                          Expose names the Service the environment's hostnames route to; nil
+                          means no route.
+                        properties:
+                          port:
+                            description: Port is one of the Service's ports.
+                            format: int32
+                            maximum: 65535
+                            minimum: 1
+                            type: integer
+                          service:
+                            description: Service is a Service in the bundle.
+                            type: string
+                        required:
+                        - port
+                        - service
+                        type: object
+                    required:
+                    - bundleKey
+                    - digest
+                    type: object
                   image:
                     description: ImageWorkload is a prebuilt container image run as
                       a server.
@@ -153,6 +192,45 @@ spec:
                         type: integer
                     required:
                     - image
+                    type: object
+                  manifests:
+                    description: |-
+                      BundleWorkload is a rendered bundle of Kubernetes objects (workload types
+                      manifests and helm): the build renders the repo's YAML, Kustomize or Helm
+                      chart into one document in object storage, and the operator applies it to
+                      the team namespace.
+                    properties:
+                      bundleKey:
+                        description: BundleKey is the bundle's object-storage key,
+                          content-addressed.
+                        pattern: ^bundles/[0-9a-f]{64}\.yaml$
+                        type: string
+                      digest:
+                        description: Digest is the bundle's sha256, checked before
+                          anything is applied.
+                        pattern: ^sha256:[0-9a-f]{64}$
+                        type: string
+                      expose:
+                        description: |-
+                          Expose names the Service the environment's hostnames route to; nil
+                          means no route.
+                        properties:
+                          port:
+                            description: Port is one of the Service's ports.
+                            format: int32
+                            maximum: 65535
+                            minimum: 1
+                            type: integer
+                          service:
+                            description: Service is a Service in the bundle.
+                            type: string
+                        required:
+                        - port
+                        - service
+                        type: object
+                    required:
+                    - bundleKey
+                    - digest
                     type: object
                   nodeServer:
                     description: NodeServerWorkload is a Node.js server run as a Deployment.
@@ -335,14 +413,16 @@ spec:
                   type:
                     description: |-
                       WorkloadType is the Release workload discriminator. v1 has spa,
-                      node-server, worker, image and stateful; manifests and helm are reserved
-                      and are added without changing deploy, rollback, promote or routing.
+                      node-server, worker, image, stateful, manifests and helm; more are added
+                      without changing deploy, rollback, promote or routing.
                     enum:
                     - spa
                     - node-server
                     - worker
                     - image
                     - stateful
+                    - manifests
+                    - helm
                     type: string
                   worker:
                     description: |-
@@ -383,11 +463,16 @@ spec:
                   rule: (self.type == 'worker') == has(self.worker)
                 - message: image is required when type is image and forbidden otherwise
                   rule: (self.type == 'image') == has(self.image)
+                - message: manifests is required when type is manifests and forbidden
+                    otherwise
+                  rule: (self.type == 'manifests') == has(self.manifests)
+                - message: helm is required when type is helm and forbidden otherwise
+                  rule: (self.type == 'helm') == has(self.helm)
                 - message: stateful is required when type is stateful and forbidden
                     otherwise
                   rule: (self.type == 'stateful') == has(self.stateful)
-                - message: sidecars are forbidden for spa
-                  rule: self.type != 'spa' || !has(self.sidecars)
+                - message: sidecars are forbidden for spa, manifests and helm
+                  rule: '!(self.type in [''spa'', ''manifests'', ''helm'']) || !has(self.sidecars)'
             required:
             - environmentRef
             - id

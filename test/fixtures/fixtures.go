@@ -17,6 +17,8 @@ import (
 //go:embed next-isr/package.json next-isr/package-lock.json next-isr/ployd.toml next-isr/next.config.mjs next-isr/tsconfig.json next-isr/app next-isr/public
 //go:embed worker-app/package.json worker-app/package-lock.json worker-app/ployd.toml worker-app/worker.js
 //go:embed image-app/ployd.toml
+//go:embed manifests-app/ployd.toml manifests-app/k8s
+//go:embed helm-app/ployd.toml helm-app/values.yaml helm-app/chart
 //go:embed stateful-app/package.json stateful-app/package-lock.json stateful-app/ployd.toml stateful-app/server.js
 //go:embed sidecar-app/package.json sidecar-app/package-lock.json sidecar-app/ployd.toml sidecar-app/server.js
 var files embed.FS
@@ -37,6 +39,8 @@ func Repos() []Repo {
 		{Owner: "acme", Name: "sqlite-app", Files: sub("sqlite-app")},
 		{Owner: "acme", Name: "worker-app", Files: sub("worker-app")},
 		{Owner: "acme", Name: "image-app", Files: sub("image-app")},
+		{Owner: "acme", Name: "manifests-app", Files: sub("manifests-app")},
+		{Owner: "acme", Name: "helm-app", Files: sub("helm-app")},
 		{Owner: "acme", Name: "stateful-app", Files: sub("stateful-app")},
 		{Owner: "acme", Name: "sidecar-app", Files: sub("sidecar-app")},
 	}, BenchRepos()...)
@@ -71,6 +75,16 @@ func ImageApp() fs.FS { return sub("image-app") }
 
 // ImageAppText is a sentence of the image's home page.
 const ImageAppText = "Welcome to nginx!"
+
+// ManifestsApp is test/fixtures/manifests-app (WP-29), served as
+// acme/manifests-app: a Kustomize directory (nginx Deployment and Service,
+// a generated ConfigMap) deployed as a manifests workload.
+func ManifestsApp() fs.FS { return sub("manifests-app") }
+
+// HelmApp is test/fixtures/helm-app (WP-29), served as acme/helm-app: a
+// small chart (nginx Deployment, Service, a ConfigMap named after its
+// message, and a hook that must not run) deployed as a helm workload.
+func HelmApp() fs.FS { return sub("helm-app") }
 
 // StatefulApp is test/fixtures/stateful-app (WP-29), served as
 // acme/stateful-app: a Node server that keeps a note on its volume.

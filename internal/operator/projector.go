@@ -246,6 +246,13 @@ func releaseCR(prj ProjectRow, env EnvironmentRow, rel ReleaseRow) (*v1alpha1.Re
 		ns := nodeServerSpec(prj, rel)
 		spec.Workload.Image = &v1alpha1.ImageWorkload{Image: ns.Image, Command: ns.Command, Port: ns.Port, HealthPath: ns.HealthPath,
 			TerminationGracePeriodSeconds: ns.TerminationGracePeriodSeconds, RouteTimeoutSeconds: ns.RouteTimeoutSeconds}
+	case v1alpha1.WorkloadManifests, v1alpha1.WorkloadHelm:
+		b := bundleSpec(rel)
+		if spec.Workload.Type == v1alpha1.WorkloadHelm {
+			spec.Workload.Helm = b
+		} else {
+			spec.Workload.Manifests = b
+		}
 	case v1alpha1.WorkloadStateful:
 		ns := nodeServerSpec(prj, rel)
 		size, _ := str(rel.ResolvedConfig, "stateful", "size")
@@ -274,6 +281,20 @@ func releaseCR(prj ProjectRow, env EnvironmentRow, rel ReleaseRow) (*v1alpha1.Re
 		ObjectMeta: metav1.ObjectMeta{Namespace: prj.Namespace, Name: CRName(rel.ID), Labels: l},
 		Spec:       spec,
 	}, nil
+}
+
+// bundleSpec is a manifests or helm release's bundle, from the resolved
+// config the build wrote (bundleKey, bundleDigest and the plan's expose).
+func bundleSpec(rel ReleaseRow) *v1alpha1.BundleWorkload {
+	cfg := rel.ResolvedConfig
+	b := &v1alpha1.BundleWorkload{}
+	b.BundleKey, _ = str(cfg, "bundleKey")
+	b.Digest, _ = str(cfg, "bundleDigest")
+	svc, _ := str(cfg, rel.Workload, "expose", "service")
+	if port, ok := number(cfg, rel.Workload, "expose", "port"); ok && svc != "" && port > 0 && port < 65536 {
+		b.Expose = &v1alpha1.BundleExpose{Service: svc, Port: int32(port)}
+	}
+	return b
 }
 
 // Grace periods (terminationGracePeriodSeconds) when ployd.toml sets no

@@ -106,6 +106,9 @@ func resolveSidecars(p *Plan, ts []tomlSidecar) error {
 	if len(ts) == 0 {
 		return nil
 	}
+	if p.Workload == WorkloadManifests || p.Workload == WorkloadHelm {
+		return errors.New("plan: [[sidecars]] are for workloads Ployd builds a pod for; a manifests or helm project lists its own containers")
+	}
 	if p.Workload == WorkloadSPA {
 		return errors.New("plan: [[sidecars]] need a server app, worker, [image] or [stateful]; a static site has no pod")
 	}

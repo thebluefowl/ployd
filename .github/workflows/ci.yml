@@ -713,7 +713,7 @@ jobs:
         timeout-minutes: 32
         run: |
           PLOYD_E2E_WORKLOADS=1 PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
-            go test -tags e2e -count=1 -timeout 30m -v -run 'TestWorkerDeploysAndRollsBack|TestImageDeploysAndRollsBack|TestStatefulDeploysAndRollsBack|TestSidecarsDeployAndRollBack' ./test/e2e/...
+            go test -tags e2e -count=1 -timeout 30m -v -run 'TestWorkerDeploysAndRollsBack|TestImageDeploysAndRollsBack|TestStatefulDeploysAndRollsBack|TestSidecarsDeployAndRollBack|TestManifestsDeploysAndRollsBack|TestHelmDeploysAndRollsBack' ./test/e2e/...
       - name: Cluster state on failure
         if: failure()
         run: |

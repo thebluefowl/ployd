@@ -173,6 +173,32 @@ func TestWorkerAndImageFixtures(t *testing.T) {
 	}
 }
 
+// WP-29: manifests-app and helm-app plan render-only workloads whose bundle
+// service and port exist (internal/build/render renders them in its tests).
+func TestManifestsAndHelmFixtures(t *testing.T) {
+	for _, dir := range []string{"manifests-app", "helm-app"} {
+		b, err := os.ReadFile(dir + "/ployd.toml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		validatePloydToml(t, b)
+	}
+	p, err := plan.Resolve(plan.Dir("manifests-app"), plan.Project{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Workload != plan.WorkloadManifests || p.Manifests.Path != "k8s" || p.Manifests.Expose.Service != "web" || p.Manifests.Expose.Port != 80 {
+		t.Fatalf("manifests plan %+v %+v", p, p.Manifests)
+	}
+	p, err = plan.Resolve(plan.Dir("helm-app"), plan.Project{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Workload != plan.WorkloadHelm || p.Helm.Chart != "chart" || p.Helm.Values[0] != "values.yaml" || p.Helm.Expose.Service != "hello-web" {
+		t.Fatalf("helm plan %+v %+v", p, p.Helm)
+	}
+}
+
 // WP-29: stateful-app plans a stateful workload with a 1Gi volume, and
 // sidecar-app a node-server with one native nginx sidecar.
 func TestStatefulAndSidecarFixtures(t *testing.T) {

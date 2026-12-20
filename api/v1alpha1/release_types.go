@@ -9,9 +9,9 @@ import (
 )
 
 // WorkloadType is the Release workload discriminator. v1 has spa,
-// node-server, worker, image and stateful; manifests and helm are reserved
-// and are added without changing deploy, rollback, promote or routing.
-// +kubebuilder:validation:Enum=spa;node-server;worker;image;stateful
+// node-server, worker, image, stateful, manifests and helm; more are added
+// without changing deploy, rollback, promote or routing.
+// +kubebuilder:validation:Enum=spa;node-server;worker;image;stateful;manifests;helm
 type WorkloadType string
 
 const (
@@ -19,6 +19,8 @@ const (
 	WorkloadNodeServer WorkloadType = "node-server"
 	WorkloadWorker     WorkloadType = "worker"
 	WorkloadImage      WorkloadType = "image"
+	WorkloadManifests  WorkloadType = "manifests"
+	WorkloadHelm       WorkloadType = "helm"
 	WorkloadStateful   WorkloadType = "stateful"
 )
 
@@ -102,6 +104,33 @@ type ImageWorkload struct {
 	// RouteTimeoutSeconds for the Gateway and the edge.
 	// +optional
 	RouteTimeoutSeconds int32 `json:"routeTimeoutSeconds,omitempty"`
+}
+
+// BundleWorkload is a rendered bundle of Kubernetes objects (workload types
+// manifests and helm): the build renders the repo's YAML, Kustomize or Helm
+// chart into one document in object storage, and the operator applies it to
+// the team namespace.
+type BundleWorkload struct {
+	// BundleKey is the bundle's object-storage key, content-addressed.
+	// +kubebuilder:validation:Pattern=`^bundles/[0-9a-f]{64}\.yaml$`
+	BundleKey string `json:"bundleKey"`
+	// Digest is the bundle's sha256, checked before anything is applied.
+	// +kubebuilder:validation:Pattern=`^sha256:[0-9a-f]{64}$`
+	Digest string `json:"digest"`
+	// Expose names the Service the environment's hostnames route to; nil
+	// means no route.
+	// +optional
+	Expose *BundleExpose `json:"expose,omitempty"`
+}
+
+// BundleExpose is the Service of a bundle that takes HTTP traffic.
+type BundleExpose struct {
+	// Service is a Service in the bundle.
+	Service string `json:"service"`
+	// Port is one of the Service's ports.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port int32 `json:"port"`
 }
 
 // StatefulWorkload is a server that keeps files on a persistent volume: a
@@ -190,8 +219,10 @@ type StaticMount struct {
 // +kubebuilder:validation:XValidation:rule="(self.type == 'node-server') == has(self.nodeServer)",message="nodeServer is required when type is node-server and forbidden otherwise"
 // +kubebuilder:validation:XValidation:rule="(self.type == 'worker') == has(self.worker)",message="worker is required when type is worker and forbidden otherwise"
 // +kubebuilder:validation:XValidation:rule="(self.type == 'image') == has(self.image)",message="image is required when type is image and forbidden otherwise"
+// +kubebuilder:validation:XValidation:rule="(self.type == 'manifests') == has(self.manifests)",message="manifests is required when type is manifests and forbidden otherwise"
+// +kubebuilder:validation:XValidation:rule="(self.type == 'helm') == has(self.helm)",message="helm is required when type is helm and forbidden otherwise"
 // +kubebuilder:validation:XValidation:rule="(self.type == 'stateful') == has(self.stateful)",message="stateful is required when type is stateful and forbidden otherwise"
-// +kubebuilder:validation:XValidation:rule="self.type != 'spa' || !has(self.sidecars)",message="sidecars are forbidden for spa"
+// +kubebuilder:validation:XValidation:rule="!(self.type in ['spa', 'manifests', 'helm']) || !has(self.sidecars)",message="sidecars are forbidden for spa, manifests and helm"
 type Workload struct {
 	Type WorkloadType `json:"type"`
 	// +optional
@@ -203,6 +234,9 @@ type Workload struct {
 	// +optional
 	Image *ImageWorkload `json:"image,omitempty"`
 	// +optional
+	Manifests *BundleWorkload `json:"manifests,omitempty"`
+	// +optional
+	Helm     *BundleWorkload   `json:"helm,omitempty"`
 	Stateful *StatefulWorkload `json:"stateful,omitempty"`
 	// Sidecars run next to the main container (every type but spa).
 	// +kubebuilder:validation:MaxItems=8
