@@ -1,0 +1,18 @@
+exit: 0
+--- stdout ---
+{
+  "branch": "main",
+  "commitSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "id": "b1",
+  "projectId": "p1",
+  "releaseId": "r4",
+  "status": "succeeded",
+  "trigger": "manual"
+}
+--- stderr ---
+Build b1 of web on feature (aaaaaaa) queued
+installing
+building
+resumed after 2
+Build succeeded, release r4

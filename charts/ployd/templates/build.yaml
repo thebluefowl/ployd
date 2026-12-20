@@ -167,6 +167,10 @@ spec:
               value: {{ ternary "true" (toString .Values.registry.external.insecure) (eq (.Values.registry.mode | default "dev") "dev") | quote }}
             - name: PLOYD_REGISTRY_PUSH_SECRET
               value: {{ ternary "" .Values.registry.external.pushSecret (eq (.Values.registry.mode | default "dev") "dev") | quote }}
+            # WP-29: registries an image project (ployd.toml [image]) may
+            # deploy from; the same list is PloydConfig spec.imageRegistries.
+            - name: PLOYD_IMAGE_REGISTRIES
+              value: {{ compact (.Values.ployd.imageRegistries | default list) | join "," | quote }}
             - name: PLOYD_BUILDKIT_IMAGE
               value: {{ .Values.build.serverImages.buildkitImage | quote }}
             - name: PLOYD_RAILPACK_FRONTEND

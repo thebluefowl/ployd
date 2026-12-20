@@ -219,7 +219,7 @@ func TestReleaseSpecUpdateRejected(t *testing.T) {
 
 func TestUnknownWorkloadTypeRejected(t *testing.T) {
 	ctx := context.Background()
-	for _, typ := range []v1alpha1.WorkloadType{"worker", "image", "SPA", ""} {
+	for _, typ := range []v1alpha1.WorkloadType{"stateful", "SPA", ""} {
 		r := spaRelease()
 		r.Spec.Workload.Type = typ
 		mustReject(t, "type "+string(typ), k8sClient.Create(ctx, r), "spec.workload.type")
@@ -237,6 +237,13 @@ func TestUnknownWorkloadTypeRejected(t *testing.T) {
 	r = nodeRelease()
 	r.Spec.Workload.NodeServer.Image = "registry.example.com/acme/web:latest"
 	mustReject(t, "image by tag", k8sClient.Create(ctx, r), "spec.workload.nodeServer.image")
+
+	r = nodeRelease()
+	r.Spec.Workload.Type = v1alpha1.WorkloadWorker
+	mustReject(t, "worker without worker", k8sClient.Create(ctx, r), "worker is required")
+	r = nodeRelease()
+	r.Spec.Workload.Type = v1alpha1.WorkloadImage
+	mustReject(t, "image without image", k8sClient.Create(ctx, r), "image is required")
 }
 
 func TestBadHostnameRejected(t *testing.T) {

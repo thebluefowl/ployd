@@ -13,6 +13,7 @@ import { Deployments } from "./pages/Deployments.tsx";
 import { Alerts } from "./pages/Alerts.tsx";
 import { Domains } from "./pages/Domains.tsx";
 import { EnvVars } from "./pages/EnvVars.tsx";
+import { Import } from "./pages/Import.tsx";
 import { Jobs } from "./pages/Jobs.tsx";
 import { Login } from "./pages/Login.tsx";
 import { Logs, Metrics } from "./pages/Observability.tsx";
@@ -44,6 +45,7 @@ export function App() {
           <Route path="logs" element={<Logs />} />
           <Route path="metrics" element={<Metrics />} />
           <Route path="alerts" element={<Alerts />} />
+          <Route path="import" element={<Import />} />
           <Route path="settings" element={<Settings />} />
         </Route>
         <Route path="admin/*" element={<AdminRoutes />} />

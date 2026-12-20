@@ -1,0 +1,6 @@
+exit: 0
+--- stdout ---
+Logged in to http://fake as Ada
+--- stderr ---
+--- config ---
+{"url":"http://fake","token":"tok"}

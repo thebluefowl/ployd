@@ -15,6 +15,8 @@ import (
 //go:embed express-app/package.json express-app/package-lock.json express-app/ployd.toml express-app/server.js
 //go:embed sqlite-app/package.json sqlite-app/package-lock.json sqlite-app/ployd.toml sqlite-app/server.js sqlite-app/migrate.js
 //go:embed next-isr/package.json next-isr/package-lock.json next-isr/ployd.toml next-isr/next.config.mjs next-isr/tsconfig.json next-isr/app next-isr/public
+//go:embed worker-app/package.json worker-app/package-lock.json worker-app/ployd.toml worker-app/worker.js
+//go:embed image-app/ployd.toml
 var files embed.FS
 
 // Repo is a fixture repository the fake GitHub serves.
@@ -31,6 +33,8 @@ func Repos() []Repo {
 		{Owner: "acme", Name: "express-app", Files: sub("express-app")},
 		{Owner: "acme", Name: "next-isr", Files: sub("next-isr")},
 		{Owner: "acme", Name: "sqlite-app", Files: sub("sqlite-app")},
+		{Owner: "acme", Name: "worker-app", Files: sub("worker-app")},
+		{Owner: "acme", Name: "image-app", Files: sub("image-app")},
 	}, BenchRepos()...)
 }
 
@@ -48,6 +52,21 @@ func SQLiteApp() fs.FS { return sub("sqlite-app") }
 
 // SQLiteAppText is the sentence sqlite-app answers "/" with.
 const SQLiteAppText = "Hello from the Ployd sqlite-app fixture"
+
+// WorkerApp is test/fixtures/worker-app (WP-29), served as acme/worker-app:
+// a Node process with no port ([worker] in ployd.toml).
+func WorkerApp() fs.FS { return sub("worker-app") }
+
+// WorkerAppLog is the line worker-app's first generation logs every second;
+// a second generation (worker.js with "v2" for "v1") logs the same with v2.
+const WorkerAppLog = "worker-app v1 heartbeat"
+
+// ImageApp is test/fixtures/image-app (WP-29), served as acme/image-app: a
+// ployd.toml that names a public nginx image and nothing else.
+func ImageApp() fs.FS { return sub("image-app") }
+
+// ImageAppText is a sentence of the image's home page.
+const ImageAppText = "Welcome to nginx!"
 
 // NextISR is test/fixtures/next-isr (WP-15), served as acme/next-isr: a
 // Next.js server with an ISR page and revalidatePath, whose config the

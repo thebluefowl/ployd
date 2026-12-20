@@ -31,10 +31,12 @@ type Project struct {
 	RuntimeMemoryMiB   int     `db:"runtime_memory_mib"`
 	BuildMemoryMiB     int     `db:"build_memory_mib"`
 	// Database is "sqlite" for an app with a SQLite database (WP-21), else nil.
-	Database             *string   `db:"database"`
-	DatabaseSeedPreviews bool      `db:"database_seed_previews"`
-	CreatedAt            time.Time `db:"created_at"`
-	UpdatedAt            time.Time `db:"updated_at"`
+	Database             *string `db:"database"`
+	DatabaseSeedPreviews bool    `db:"database_seed_previews"`
+	// GithubWriteAccess lets Ployd open pull requests in the repository (WP-26).
+	GithubWriteAccess bool      `db:"github_write_access"`
+	CreatedAt         time.Time `db:"created_at"`
+	UpdatedAt         time.Time `db:"updated_at"`
 }
 
 // NewProject returns a Project with the contract defaults (previews per PR,
@@ -48,13 +50,13 @@ func NewProject(teamID, slug, name, repoOwner, repoName string, installationID i
 var projectWritable = []string{"team_id", "slug", "name", "repo_owner", "repo_name", "repo_installation_id",
 	"production_branch", "root_directory", "framework", "workload", "node_version", "preview_mode", "preview_branch",
 	"auto_deploy_paused", "runtime_public_env", "protect_previews", "protect_production", "runtime_memory_mib", "build_memory_mib",
-	"database", "database_seed_previews"}
+	"database", "database_seed_previews", "github_write_access"}
 
 func projectArgs(p Project) []any {
 	return []any{p.TeamID, p.Slug, p.Name, p.RepoOwner, p.RepoName, p.RepoInstallationID, p.ProductionBranch,
 		p.RootDirectory, p.Framework, p.Workload, p.NodeVersion, p.PreviewMode, p.PreviewBranch, p.AutoDeployPaused,
 		p.RuntimePublicEnv, p.ProtectPreviews, p.ProtectProduction, p.RuntimeMemoryMiB, p.BuildMemoryMiB,
-		p.Database, p.DatabaseSeedPreviews}
+		p.Database, p.DatabaseSeedPreviews, p.GithubWriteAccess}
 }
 
 // ProjectRepo stores projects.

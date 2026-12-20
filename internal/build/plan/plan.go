@@ -38,7 +38,15 @@ const DefaultNode = "24"
 const (
 	WorkloadSPA        = "spa"
 	WorkloadNodeServer = "node-server"
+	WorkloadWorker     = "worker"
+	WorkloadImage      = "image"
 )
+
+// IsServerImage says whether a workload runs an image the build pod makes
+// (node-server and worker).
+func IsServerImage(workload string) bool {
+	return workload == WorkloadNodeServer || workload == WorkloadWorker
+}
 
 // Files is a read-only view of a source tree, by repo-relative "/" paths.
 type Files interface {
@@ -99,6 +107,11 @@ type Plan struct {
 	// Server is set for node-server workloads: how the image starts and
 	// is probed (ployd.toml [server] over the framework's defaults).
 	Server *Server `json:"server,omitempty"`
+	// Worker is set for worker workloads (its image is built like a
+	// node-server's, from Server).
+	Worker *Worker `json:"worker,omitempty"`
+	// Image is set for image workloads: nothing is built.
+	Image *Image `json:"image,omitempty"`
 	// Next is set for Next.js apps (WP-15).
 	Next *Next `json:"next,omitempty"`
 	// Jobs are ployd.toml's [[jobs]] (jobs.go), imported by ployd-api from
@@ -157,9 +170,11 @@ type tomlFile struct {
 		Cache  string            `toml:"cache"`
 		Values map[string]string `toml:"values"`
 	} `toml:"headers"`
-	Server tomlServer `toml:"server"`
-	Jobs   []Job      `toml:"jobs"`
-	Deploy tomlDeploy `toml:"deploy"`
+	Server tomlServer  `toml:"server"`
+	Worker *tomlWorker `toml:"worker"`
+	Image  *tomlImage  `toml:"image"`
+	Jobs   []Job       `toml:"jobs"`
+	Deploy tomlDeploy  `toml:"deploy"`
 }
 
 type packageJSON struct {
@@ -214,6 +229,12 @@ func Resolve(files Files, proj Project) (Plan, error) {
 		return Plan{}, err
 	}
 	p := Plan{Root: root, Watch: cfg.Build.Watch}
+	if cfg.Worker != nil && cfg.Image != nil {
+		return Plan{}, errors.New("plan: ployd.toml has both [worker] and [image]: a project is one workload")
+	}
+	if cfg.Image != nil {
+		return resolveImage(p, cfg)
+	}
 
 	var pkg packageJSON
 	hasPkg := false
@@ -226,10 +247,19 @@ func Resolve(files Files, proj Project) (Plan, error) {
 
 	p.Framework = firstNonEmpty(cfg.Build.Framework, proj.Framework, detectFramework(hasPkg, pkg))
 	p.Workload = WorkloadSPA
-	if p.Framework == "nextjs" {
+	if cfg.Worker != nil {
+		if !hasPkg {
+			return Plan{}, errors.New("plan: [worker] needs a package.json (workers are built like Node servers)")
+		}
+		if err := resolveWorker(&p, *cfg.Worker, cfg.Server, cfg.Build.Framework); err != nil {
+			return Plan{}, err
+		}
+		p.Server.InstallCommand = cfg.Build.Install
+		p.Server.BuildCommand = cfg.Build.Command
+	} else if p.Framework == "nextjs" {
 		p.Next = readNext(files, root, pkg)
 	}
-	if sf, ok := serverFramework(p.Framework); ok && (p.Next == nil || !p.Next.Export) {
+	if sf, ok := serverFramework(p.Framework); ok && cfg.Worker == nil && (p.Next == nil || !p.Next.Export) {
 		p.Workload = WorkloadNodeServer
 		if p.Server, err = resolveServer(sf, cfg.Server, pkg); err != nil {
 			return Plan{}, err

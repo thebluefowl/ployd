@@ -1,0 +1,5 @@
+exit: 0
+--- stdout ---
+# from {"a":1}
+--- stderr ---
+warning: rewrites unsupported

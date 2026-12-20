@@ -91,7 +91,8 @@ func TestAlertRulesCRUD(t *testing.T) {
 		t.Fatalf("channel: %d %s", code, b)
 	}
 	var foreign apiv1.NotificationChannel
-	if code, b := e.teamToken(other.team.ID, "admin", []string{"view", "project:admin"}).do("POST",
+	otherAdmin := e.teamToken(other.team.ID, "admin", []string{"view", "project:admin"})
+	if code, b := otherAdmin.do("POST",
 		"/teams/"+other.team.ID+"/notification-channels", map[string]any{"name": "theirs", "kind": "slack",
 			"target": "https://hooks.slack.com/services/x"}, &foreign); code != http.StatusCreated {
 		t.Fatalf("other channel: %d %s", code, b)
@@ -134,7 +135,7 @@ func TestAlertRulesCRUD(t *testing.T) {
 	if code, b := viewer.do("DELETE", "/alert-rules/"+r.Id, nil, nil); code != http.StatusForbidden {
 		t.Fatalf("viewer delete: %d %s", code, b)
 	}
-	if code, _ := e.teamToken(other.team.ID, "admin", []string{"view", "project:admin"}).do("GET", "/alert-rules/"+r.Id, nil, nil); code != http.StatusNotFound {
+	if code, _ := otherAdmin.do("GET", "/alert-rules/"+r.Id, nil, nil); code != http.StatusNotFound {
 		t.Fatalf("other team reads the rule: %d", code)
 	}
 
@@ -158,7 +159,7 @@ func TestAlertRulesCRUD(t *testing.T) {
 		t.Fatalf("delete: %d %s", code, b)
 	}
 	// The stored target is sealed.
-	if n := e.count(`SELECT count(*) FROM notification_channels WHERE convert_from(target, 'UTF8') LIKE '%hooks.example.com%'`); n != 0 {
+	if n := e.count(`SELECT count(*) FROM notification_channels WHERE position(convert_to('hooks.example.com', 'UTF8') in target) > 0`); n != 0 {
 		t.Fatal("a channel target is stored in plain text")
 	}
 }

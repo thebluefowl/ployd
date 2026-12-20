@@ -834,6 +834,105 @@ paths:
                   skipped: { type: array, items: { type: string } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /projects/{project}/import/vercel/preview:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [projects]
+      operationId: previewVercelImport
+      summary: Convert a Vercel project to ployd.toml (WP-26)
+      description: |
+        Converts vercel.json (and package.json, for the framework) to ployd.toml without changing anything. With `fromRepo`,
+        vercel.json and package.json are read from the project's repository at the production branch through the GitHub App; a
+        file uploaded in the body wins. Every setting that has no Ployd equivalent is a warning. A .env upload is only listed
+        (keys, never values): Vercel's own VERCEL_* variables are reported as skipped.
+      x-ployd-phase: 1
+      x-ployd-permission: project:admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VercelImportInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VercelImportPreview" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /projects/{project}/import/vercel/env-vars:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [projects]
+      operationId: importVercelEnvVars
+      summary: Create env vars from a Vercel .env file (WP-26)
+      description: |
+        Like importEnvVars, for a .env pulled from Vercel: VERCEL_* system variables are skipped (listed in `warnings`) and the
+        rest are created sealed in the scope. Existing keys are left alone unless `overwrite` is true.
+      x-ployd-phase: 1
+      x-ployd-permission: project:admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dotenv]
+              properties:
+                dotenv: { type: string, maxLength: 262144, description: "Contents of a .env file." }
+                scope: { allOf: [{ $ref: "#/components/schemas/EnvScope" }], default: production }
+                kind: { allOf: [{ $ref: "#/components/schemas/EnvKind" }], default: runtime }
+                overwrite: { type: boolean, default: false }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [created, updated, skipped, warnings]
+                properties:
+                  created: { type: array, items: { type: string } }
+                  updated: { type: array, items: { type: string } }
+                  skipped: { type: array, items: { type: string } }
+                  warnings: { type: array, items: { type: string } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /projects/{project}/import/vercel/pull-request:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [projects]
+      operationId: openVercelImportPullRequest
+      summary: Open a pull request with the converted ployd.toml (WP-26)
+      description: |
+        Converts like previewVercelImport and opens a pull request that adds ployd.toml (at the project's root directory)
+        against the production branch. Refused with 403 `github_write_disabled` unless `Project.githubWriteAccess` is on.
+      x-ployd-phase: 1
+      x-ployd-permission: project:admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VercelImportInput" }
+      responses:
+        "201":
+          description: Opened
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [number, url, branch]
+                properties:
+                  number: { type: integer }
+                  url: { type: string, format: uri }
+                  branch: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /env-vars/{envVar}:
     parameters:
       - name: envVar
@@ -2445,11 +2544,11 @@ components:
     Framework:
       type: string
       description: Detected from the repo unless set in ployd.toml `[build] framework`.
-      enum: [vite, create-react-app, angular, svelte, vue, astro, static, nextjs, nestjs, node]
+      enum: [vite, create-react-app, angular, svelte, vue, astro, static, nextjs, nestjs, node, image]
     WorkloadType:
       type: string
-      description: The Release workload discriminator. Later types (worker, stateful, manifests, helm, image) are added without changing these.
-      enum: [spa, node-server]
+      description: The Release workload discriminator. Later types (stateful, manifests, helm) are added without changing these.
+      enum: [spa, node-server, worker, image]
     PreviewMode:
       type: string
       enum: [none, pr, branch]
@@ -2512,6 +2611,11 @@ components:
         databaseSeedPreviews:
           type: boolean
           description: New previews start with a copy of the production database instead of an empty one. Off by default.
+        githubWriteAccess:
+          type: boolean
+          description: |
+            Ployd may open pull requests in the repository through the GitHub App (the Vercel import, WP-26). Off by default;
+            the App also needs the Contents and Pull requests write permissions. Only a project admin can turn it on.
         productionUrl: { type: string, format: uri }
         definedInRepo:
           type: array
@@ -2559,6 +2663,27 @@ components:
         databaseSeedPreviews:
           type: boolean
           description: New previews start with a copy of the production database instead of an empty one. Off by default.
+        githubWriteAccess:
+          type: boolean
+          description: |
+            Ployd may open pull requests in the repository through the GitHub App (the Vercel import, WP-26). Off by default;
+            the App also needs the Contents and Pull requests write permissions. Only a project admin can turn it on.
+    VercelImportInput:
+      type: object
+      properties:
+        vercelJson: { type: string, maxLength: 262144, description: "Contents of vercel.json." }
+        packageJson: { type: string, maxLength: 262144, description: "Contents of package.json (framework detection)." }
+        fromRepo: { type: boolean, default: false, description: "Read vercel.json and package.json from the repository for any not uploaded." }
+        dotenv: { type: string, maxLength: 262144, description: "Contents of a .env file (preview only lists its keys)." }
+    VercelImportPreview:
+      type: object
+      required: [ploydToml, warnings, envKeys, skippedEnvKeys]
+      properties:
+        ploydToml: { type: string }
+        current: { type: string, description: "ployd.toml now in the repository, when there is one (for a diff)." }
+        warnings: { type: array, items: { type: string } }
+        envKeys: { type: array, items: { type: string } }
+        skippedEnvKeys: { type: array, items: { type: string }, description: "Vercel system variables that are not imported." }
     ProjectList:
       type: object
       required: [items]

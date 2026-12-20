@@ -459,6 +459,9 @@ func (s *Server) UpdateProject(w http.ResponseWriter, r *http.Request, _ apiv1.P
 		dbChanged = dbChanged || *in.DatabaseSeedPreviews != p.DatabaseSeedPreviews
 		p.DatabaseSeedPreviews = *in.DatabaseSeedPreviews
 	}
+	if in.GithubWriteAccess != nil {
+		p.GithubWriteAccess = *in.GithubWriteAccess
+	}
 	err := s.store.WithTx(ctx, func(rp *db.Repos) error {
 		var err error
 		if p, err = rp.Projects.Update(ctx, p); err != nil {
