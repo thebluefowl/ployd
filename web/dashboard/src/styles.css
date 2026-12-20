@@ -37,6 +37,7 @@ h3 { font-size: 12px; margin: 0; font-weight: 600; }
 .grow2 { flex: 2; }
 .row { display: flex; align-items: center; }
 .gap { gap: 8px; }
+.field { display: flex; flex-direction: column; gap: 3px; }
 .end { justify-content: flex-end; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
