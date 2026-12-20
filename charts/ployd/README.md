@@ -230,17 +230,10 @@ yourself.
 
 ### Upgrading
 
-Helm installs the CRDs in `charts/ployd/crds` on the first install and never
-updates them afterwards. Before every `helm upgrade` to a new chart version,
-apply them:
-
-```sh
-kubectl apply --server-side -f charts/ployd/crds
-helm upgrade --install ployd charts/ployd -n ployd-system -f ... 
-```
-
-A chart whose templates or operator expect a CRD field the cluster does not
-have fails, or silently drops the field.
+`helm upgrade` is all it takes: a pre-upgrade hook Job migrates Postgres
+(forward only) and the operator applies the CRDs itself. See
+[docs/UPGRADING.md](../../docs/UPGRADING.md) for the procedure, what runs
+in which order and the per-release notes.
 
 ## Trying it on kind
 
