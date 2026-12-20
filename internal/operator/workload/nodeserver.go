@@ -136,10 +136,10 @@ func (d NodeServer) Render(in Input) ([]client.Object, error) {
 	if hpa {
 		objs = append(objs, d.hpa(in))
 	}
-	if edge {
-		return objs, nil
+	if !edge {
+		objs = d.withStatic(in, ns, objs)
 	}
-	return d.withStatic(in, ns, objs), nil
+	return WithSidecars(in, objs)
 }
 
 // viaEdge: the environment's route goes through ployd-edge (a preview, or a

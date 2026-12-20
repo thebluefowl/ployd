@@ -173,6 +173,38 @@ func TestWorkerAndImageFixtures(t *testing.T) {
 	}
 }
 
+// WP-29: stateful-app plans a stateful workload with a 1Gi volume, and
+// sidecar-app a node-server with one native nginx sidecar.
+func TestStatefulAndSidecarFixtures(t *testing.T) {
+	for _, dir := range []string{"stateful-app", "sidecar-app"} {
+		b, err := os.ReadFile(dir + "/ployd.toml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		validatePloydToml(t, b)
+	}
+	p, err := plan.Resolve(plan.Dir("stateful-app"), plan.Project{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Workload != plan.WorkloadStateful || p.Stateful.Size != "1Gi" || p.Stateful.MountPath != "/data" || p.Server.Port != 3000 {
+		t.Fatalf("stateful plan %+v %+v", p, p.Stateful)
+	}
+	p, err = plan.Resolve(plan.Dir("sidecar-app"), plan.Project{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Workload != plan.WorkloadNodeServer || len(p.Sidecars) != 1 || !p.Sidecars[0].StartBefore || p.Sidecars[0].Ports[0] != 8080 {
+		t.Fatalf("sidecar plan %+v %+v", p, p.Sidecars)
+	}
+	for dir, fsys := range map[string]fs.FS{"stateful-app": fixtures.StatefulApp(), "sidecar-app": fixtures.SidecarApp()} {
+		b, _ := fs.ReadFile(fsys, "server.js")
+		if !strings.Contains(string(b), `"v1"`) {
+			t.Errorf("%s/server.js does not name its generation", dir)
+		}
+	}
+}
+
 // WP-15: next-isr is a repository (no build output), a Next.js server
 // whose config does not say standalone (the builder adds it), with a
 // public file and maxDuration on its health route.

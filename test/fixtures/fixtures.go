@@ -17,6 +17,8 @@ import (
 //go:embed next-isr/package.json next-isr/package-lock.json next-isr/ployd.toml next-isr/next.config.mjs next-isr/tsconfig.json next-isr/app next-isr/public
 //go:embed worker-app/package.json worker-app/package-lock.json worker-app/ployd.toml worker-app/worker.js
 //go:embed image-app/ployd.toml
+//go:embed stateful-app/package.json stateful-app/package-lock.json stateful-app/ployd.toml stateful-app/server.js
+//go:embed sidecar-app/package.json sidecar-app/package-lock.json sidecar-app/ployd.toml sidecar-app/server.js
 var files embed.FS
 
 // Repo is a fixture repository the fake GitHub serves.
@@ -35,6 +37,8 @@ func Repos() []Repo {
 		{Owner: "acme", Name: "sqlite-app", Files: sub("sqlite-app")},
 		{Owner: "acme", Name: "worker-app", Files: sub("worker-app")},
 		{Owner: "acme", Name: "image-app", Files: sub("image-app")},
+		{Owner: "acme", Name: "stateful-app", Files: sub("stateful-app")},
+		{Owner: "acme", Name: "sidecar-app", Files: sub("sidecar-app")},
 	}, BenchRepos()...)
 }
 
@@ -67,6 +71,22 @@ func ImageApp() fs.FS { return sub("image-app") }
 
 // ImageAppText is a sentence of the image's home page.
 const ImageAppText = "Welcome to nginx!"
+
+// StatefulApp is test/fixtures/stateful-app (WP-29), served as
+// acme/stateful-app: a Node server that keeps a note on its volume.
+func StatefulApp() fs.FS { return sub("stateful-app") }
+
+// StatefulAppText is what stateful-app's first generation answers "/" with,
+// before the note.
+const StatefulAppText = "stateful-app v1 note: "
+
+// SidecarApp is test/fixtures/sidecar-app (WP-29), served as
+// acme/sidecar-app: a Node server with an nginx sidecar.
+func SidecarApp() fs.FS { return sub("sidecar-app") }
+
+// SidecarAppText is what /via-sidecar answers with when it reached the
+// sidecar (nginx's home page follows).
+const SidecarAppText = "sidecar-app v1 reached the sidecar: 200"
 
 // NextISR is test/fixtures/next-isr (WP-15), served as acme/next-isr: a
 // Next.js server with an ISR page and revalidatePath, whose config the

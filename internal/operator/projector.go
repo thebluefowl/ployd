@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -238,7 +240,19 @@ func releaseCR(prj ProjectRow, env EnvironmentRow, rel ReleaseRow) (*v1alpha1.Re
 		ns := nodeServerSpec(prj, rel)
 		spec.Workload.Image = &v1alpha1.ImageWorkload{Image: ns.Image, Command: ns.Command, Port: ns.Port, HealthPath: ns.HealthPath,
 			TerminationGracePeriodSeconds: ns.TerminationGracePeriodSeconds, RouteTimeoutSeconds: ns.RouteTimeoutSeconds}
+	case v1alpha1.WorkloadStateful:
+		ns := nodeServerSpec(prj, rel)
+		size, _ := str(rel.ResolvedConfig, "stateful", "size")
+		mount, _ := str(rel.ResolvedConfig, "stateful", "mountPath")
+		st := &v1alpha1.StatefulWorkload{Image: ns.Image, Command: ns.Command, Port: ns.Port, HealthPath: ns.HealthPath,
+			TerminationGracePeriodSeconds: ns.TerminationGracePeriodSeconds, RouteTimeoutSeconds: ns.RouteTimeoutSeconds,
+			Size: size, MountPath: mount}
+		if n, ok := number(rel.ResolvedConfig, "stateful", "replicas"); ok && n > 0 && n <= 100 {
+			st.Replicas = int32(n)
+		}
+		spec.Workload.Stateful = st
 	}
+	spec.Workload.Sidecars = sidecarSpecs(rel.ResolvedConfig)
 	if len(rel.ResolvedConfig) > 0 {
 		b, err := json.Marshal(rel.ResolvedConfig)
 		if err != nil {
@@ -317,6 +331,45 @@ func nodeServerSpec(prj ProjectRow, rel ReleaseRow) *v1alpha1.NodeServerWorkload
 	}
 	ns.StaticMounts = staticMounts(rel)
 	return ns
+}
+
+// sidecarSpecs are the plan's [[sidecars]] (resolved_config "sidecars"),
+// pinned by the scheduler (the CRD refuses one without a digest).
+func sidecarSpecs(cfg map[string]any) []v1alpha1.Sidecar {
+	list, _ := cfg["sidecars"].([]any)
+	var out []v1alpha1.Sidecar
+	for _, v := range list {
+		m, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		sc := v1alpha1.Sidecar{}
+		sc.Name, _ = str(m, "name")
+		sc.Image, _ = str(m, "pinned")
+		sc.CPU, _ = str(m, "cpu")
+		sc.Memory, _ = str(m, "memory")
+		sc.StartBefore, _ = m["startBefore"].(bool)
+		for _, c := range anySlice(m["command"]) {
+			sc.Command = append(sc.Command, fmt.Sprint(c))
+		}
+		for _, p := range anySlice(m["ports"]) {
+			if f, ok := p.(float64); ok {
+				sc.Ports = append(sc.Ports, int32(f)) //nolint:gosec // the plan bounds ports to 1-65535
+			}
+		}
+		if env, ok := m["env"].(map[string]any); ok {
+			for _, k := range slices.Sorted(maps.Keys(env)) {
+				sc.Env = append(sc.Env, v1alpha1.SidecarEnv{Name: k, Value: fmt.Sprint(env[k])})
+			}
+		}
+		out = append(out, sc)
+	}
+	return out
+}
+
+func anySlice(v any) []any {
+	l, _ := v.([]any)
+	return l
 }
 
 // StaticPrefix is the path prefix of Next.js's build assets.

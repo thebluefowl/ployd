@@ -33,6 +33,10 @@ type PloydConfigSpec struct {
 	// change it.
 	// +optional
 	ImageRegistries []string `json:"imageRegistries,omitempty"`
+	// StorageClass of the volumes of stateful workloads; empty uses the
+	// cluster's default StorageClass.
+	// +optional
+	StorageClass string `json:"storageClass,omitempty"`
 	// MaxPreviews caps running server-app previews install-wide.
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:default=10

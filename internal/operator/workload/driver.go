@@ -14,8 +14,10 @@
 //
 // v1 drivers: spa (no pods; an HTTPRoute to ployd-edge) and node-server
 // (Deployment, Service, HTTPRoute, HPA; scale-to-zero for previews); WP-29
-// adds worker (a Deployment with no port) and image (node-server's objects
-// for a prebuilt image).
+// adds worker (a Deployment with no port), image (node-server's objects
+// for a prebuilt image) and stateful (a StatefulSet with volumes). Sidecars
+// (sidecars.go) are not a driver: the drivers with a pod add a release's
+// extra containers to it.
 package workload
 
 import (
@@ -81,6 +83,18 @@ type Input struct {
 	RolloutTimeoutSeconds int32
 	// Features are per-release switches later packages turn on.
 	Features Features
+	// Storage is what a stateful workload's volumes are made with.
+	Storage Storage
+}
+
+// Storage is the install's and the team's say over persistent volumes.
+type Storage struct {
+	// Class is the StorageClass (PloydConfig spec.storageClass); "" uses
+	// the cluster's default.
+	Class string
+	// Quota is the team's storage quota (requests.storage) as a Kubernetes
+	// quantity, "" for none: a volume is never made larger than it.
+	Quota string
 }
 
 // Scaling is the replica policy. Production uses an HPA between Min and Max;

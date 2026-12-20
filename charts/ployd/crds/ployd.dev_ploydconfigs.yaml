@@ -163,6 +163,11 @@ spec:
                     minimum: 0
                     type: integer
                 type: object
+              storageClass:
+                description: |-
+                  StorageClass of the volumes of stateful workloads; empty uses the
+                  cluster's default StorageClass.
+                type: string
               teamQuota:
                 description: |-
                   TeamQuota is the default limit of every team namespace (WP-18):

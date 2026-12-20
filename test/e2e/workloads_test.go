@@ -247,3 +247,150 @@ func TestImageDeploysAndRollsBack(t *testing.T) {
 	}
 	waitForPage(t, client, "https://"+host+"/", fixtures.ImageAppText)
 }
+
+// WP-29, stateful and sidecars:
+//
+//   - stateful (acme/stateful-app): a Node server with a 1Gi volume at
+//     /data. A note written through the first release survives a second
+//     release and a rollback to the first (the release switch keeps the
+//     data); it runs as pod <env>-0 of a StatefulSet whose production
+//     volumes are retained.
+//   - sidecars (acme/sidecar-app): a Node server whose pod has a native
+//     nginx sidecar (public image, pinned by digest) that the app reaches
+//     on localhost:8080, through a second release and a rollback.
+
+const (
+	statefulRepo = "acme/stateful-app"
+	statefulSlug = "stateful-app"
+	sidecarRepo  = "acme/sidecar-app"
+	sidecarSlug  = "sidecar-app"
+)
+
+func kubectlOut(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := runE(30*time.Second, "kubectl", args...)
+	if err != nil {
+		t.Fatalf("kubectl %s: %v %s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(out)
+}
+
+func replaceGeneration(t *testing.T, fsys fs.FS) map[string]string {
+	t.Helper()
+	src, err := fs.ReadFile(fsys, "server.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[string]string{"server.js": strings.Replace(string(src), `"v1"`, `"v2"`, 1)}
+}
+
+func TestStatefulDeploysAndRollsBack(t *testing.T) {
+	api, gh, team := workloadsE2E(t)
+	p := ensureProject(t, api, gh, team, statefulRepo, statefulSlug)
+	ns := teamNamespace(t, team)
+	host := statefulSlug + "." + env("PLOYD_E2E_MAIN_DOMAIN", "ployd.test")
+	var lastBuild string
+	t.Cleanup(func() {
+		if t.Failed() {
+			extra := []string{}
+			if lastBuild != "" {
+				extra = append(extra, api.buildLog(lastBuild))
+			}
+			out, _ := runE(30*time.Second, "kubectl", "-n", ns, "get", "sts,pods,pvc,svc,httproute,penv,prel", "-o", "wide")
+			desc, _ := runE(30*time.Second, "kubectl", "-n", ns, "describe", "sts,pods,pvc")
+			dumpDiagnostics(t, "workload-stateful", append(extra, out, desc)...)
+		}
+	})
+
+	sha := fakePush(t, gh, map[string]any{"repo": statefulRepo, "branch": "main"})
+	lastBuild = waitForServerBuild(t, api, p.ID, sha)
+	envID, first, firstID := runningRelease(t, ns, p.ID, "the stateful app's first release to run", "")
+	client := edgeClient(t)
+	url := "https://" + host
+	waitForPage(t, client, url+"/", fixtures.StatefulAppText+"(none)")
+
+	// A StatefulSet with a retained 1Gi volume, pod <env>-0.
+	sel := "ployd.dev/project=" + p.ID
+	if got := kubectlOut(t, "-n", ns, "get", "sts", "-l", sel, "-o",
+		`jsonpath={.items[0].spec.persistentVolumeClaimRetentionPolicy.whenDeleted}/{.items[0].spec.volumeClaimTemplates[0].spec.resources.requests.storage}/{.items[0].spec.podManagementPolicy}`); got != "Retain/1Gi/OrderedReady" {
+		t.Fatalf("StatefulSet retention/size/policy %q", got)
+	}
+	if got := kubectlOut(t, "-n", ns, "get", "pvc", "-l", sel, "-o", `jsonpath={range .items[*]}{.metadata.name} {.status.phase} {.spec.resources.requests.storage}{"\n"}{end}`); !strings.HasSuffix(got, " Bound 1Gi") || strings.Count(got, "\n") != 0 {
+		t.Fatalf("PVCs %q, want one bound 1Gi volume", got)
+	}
+	if pods := podsOf(t, ns, firstID); len(pods) != 1 || !strings.HasSuffix(pods[0], "-0") {
+		t.Fatalf("pods %v, want <env>-0", pods)
+	}
+
+	// Write a note, deploy generation 2, roll back: the note stays.
+	waitForPage(t, client, url+"/write?text=kept-across-rollback", "wrote the note")
+	waitForPage(t, client, url+"/", fixtures.StatefulAppText+"kept-across-rollback")
+	sha2 := fakePush(t, gh, map[string]any{"repo": statefulRepo, "branch": "main", "message": "Second generation",
+		"files": replaceGeneration(t, fixtures.StatefulApp())})
+	lastBuild = waitForServerBuild(t, api, p.ID, sha2)
+	_, second, _ := runningRelease(t, ns, p.ID, "the stateful app's second release to run", first)
+	waitForPage(t, client, url+"/", "stateful-app v2 note: kept-across-rollback")
+
+	rollbackTo(t, api, envID, firstID)
+	runningRelease(t, ns, p.ID, "the rollback to run", second)
+	waitForPage(t, client, url+"/", fixtures.StatefulAppText+"kept-across-rollback")
+	if n := len(strings.Fields(kubectlOut(t, "-n", ns, "get", "pvc", "-l", sel, "-o", "name"))); n != 1 {
+		t.Fatalf("%d PVCs after the rollback, want the one volume", n)
+	}
+}
+
+func TestSidecarsDeployAndRollBack(t *testing.T) {
+	api, gh, team := workloadsE2E(t)
+	p := ensureProject(t, api, gh, team, sidecarRepo, sidecarSlug)
+	ns := teamNamespace(t, team)
+	host := sidecarSlug + "." + env("PLOYD_E2E_MAIN_DOMAIN", "ployd.test")
+	var lastBuild string
+	t.Cleanup(func() {
+		if t.Failed() {
+			extra := []string{}
+			if lastBuild != "" {
+				extra = append(extra, api.buildLog(lastBuild))
+			}
+			out, _ := runE(30*time.Second, "kubectl", "-n", ns, "get", "deploy,pods,svc,httproute,penv,prel", "-o", "wide")
+			desc, _ := runE(30*time.Second, "kubectl", "-n", ns, "describe", "pods")
+			dumpDiagnostics(t, "workload-sidecars", append(extra, out, desc)...)
+		}
+	})
+	sidecarOf := func(relID string) string {
+		pods := podsOf(t, ns, relID)
+		if len(pods) == 0 {
+			return ""
+		}
+		return kubectlOut(t, "-n", ns, "get", "pod", pods[0], "-o",
+			`jsonpath={.spec.initContainers[?(@.name=="nginx")].restartPolicy} {.spec.initContainers[?(@.name=="nginx")].image} {.spec.initContainers[?(@.name=="nginx")].securityContext.privileged} {.spec.hostNetwork}`)
+	}
+	const want = "Always " + nginxImage // the empty privileged and hostNetwork fields trim away
+
+	sha := fakePush(t, gh, map[string]any{"repo": sidecarRepo, "branch": "main"})
+	lastBuild = waitForServerBuild(t, api, p.ID, sha)
+	envID, first, firstID := runningRelease(t, ns, p.ID, "the sidecar app's first release to run", "")
+	client := edgeClient(t)
+	url := "https://" + host
+	// The app reaches the sidecar on localhost.
+	waitForPage(t, client, url+"/via-sidecar", fixtures.SidecarAppText)
+	waitForPage(t, client, url+"/via-sidecar", fixtures.ImageAppText)
+	if got := sidecarOf(firstID); got != want {
+		t.Fatalf("sidecar %q, want a native sidecar of %q: %q", got, nginxImage, want)
+	}
+
+	sha2 := fakePush(t, gh, map[string]any{"repo": sidecarRepo, "branch": "main", "message": "Second generation",
+		"files": replaceGeneration(t, fixtures.SidecarApp())})
+	lastBuild = waitForServerBuild(t, api, p.ID, sha2)
+	_, second, secondID := runningRelease(t, ns, p.ID, "the sidecar app's second release to run", first)
+	waitForPage(t, client, url+"/via-sidecar", "sidecar-app v2 reached the sidecar: 200")
+	if got := sidecarOf(secondID); got != want {
+		t.Fatalf("second release's sidecar %q, want %q", got, want)
+	}
+
+	rollbackTo(t, api, envID, firstID)
+	_, _, third := runningRelease(t, ns, p.ID, "the rollback to run", second)
+	waitForPage(t, client, url+"/via-sidecar", fixtures.SidecarAppText)
+	if got := sidecarOf(third); got != want {
+		t.Fatalf("sidecar after the rollback %q, want %q", got, want)
+	}
+}

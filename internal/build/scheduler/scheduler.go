@@ -449,13 +449,14 @@ func (s *Scheduler) prepare(ctx context.Context, j db.BuildJob, buf *logs.Buffer
 		NodeVersion: deref(p.project.NodeVersion)}); err != nil {
 		return nil, fail(pods.ReasonError, "%v", err)
 	}
-	switch p.plan.Workload {
-	case plan.WorkloadSPA:
-	case plan.WorkloadImage:
+	switch {
+	case p.plan.Workload == plan.WorkloadSPA:
+	case p.plan.Image != nil:
+		// An image project, or a stateful one from an [image].
 		if err := s.resolveImage(ctx, p); err != nil {
 			return nil, err
 		}
-	case plan.WorkloadNodeServer, plan.WorkloadWorker:
+	case plan.IsServerImage(p.plan.Workload):
 		if s.cfg.Registry == "" {
 			return nil, fail(pods.ReasonError, "%s is a server app and this install has no image registry (values registry)", p.plan.Framework)
 		}
@@ -466,6 +467,10 @@ func (s *Scheduler) prepare(ctx context.Context, j db.BuildJob, buf *logs.Buffer
 		p.imageRepo = ImageRepo(s.cfg.Registry, team.Slug, p.project.Slug)
 	default:
 		return nil, fail(pods.ReasonError, "workload %q is not supported", p.plan.Workload)
+	}
+
+	if err := s.resolveSidecars(ctx, p); err != nil {
+		return nil, err
 	}
 
 	// Fork builds never get the project's env (build-time secrets or
@@ -509,7 +514,7 @@ func (s *Scheduler) prepare(ctx context.Context, j db.BuildJob, buf *logs.Buffer
 			}
 		}
 	}
-	if !ok && p.plan.Workload != plan.WorkloadImage {
+	if !ok && p.plan.Image == nil {
 		return nil, fail(pods.ReasonError, "Node.js %s is not available in the builder (available: %s)",
 			p.plan.Node, strings.Join(keys(s.cfg.Images), ", "))
 	}
@@ -1203,5 +1208,28 @@ func (s *Scheduler) resolveImage(ctx context.Context, p *prepared) error {
 	}
 	p.plan.Image.Digest = ref.Digest
 	p.imageRef = ref.Repo() + "@" + ref.Digest
+	return nil
+}
+
+// resolveSidecars checks every sidecar's registry against the allowlist and
+// pins its tag to a digest, like resolveImage; the pinned reference goes into
+// the plan (and so the build key).
+func (s *Scheduler) resolveSidecars(ctx context.Context, p *prepared) error {
+	for i := range p.plan.Sidecars {
+		sc := &p.plan.Sidecars[i]
+		ref, err := plan.ParseImageRef(sc.Image)
+		if err != nil {
+			return fail(pods.ReasonError, "%v", err)
+		}
+		if !ref.Allowed(s.cfg.ImageRegistries) {
+			return fail(pods.ReasonError, "sidecar %s: image registry %s is not allowed on this install (ask a platform admin to add it to ployd.imageRegistries)", sc.Name, ref.Host)
+		}
+		if ref.Digest == "" {
+			if ref.Digest, err = s.cfg.ResolveImage(ctx, ref); err != nil {
+				return fail(pods.ReasonError, "sidecar %s: %v", sc.Name, err)
+			}
+		}
+		sc.Pinned = ref.Repo() + "@" + ref.Digest
+	}
 	return nil
 }

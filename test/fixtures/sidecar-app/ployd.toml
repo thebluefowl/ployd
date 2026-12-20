@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# A server with an nginx sidecar from a public registry (pinned by digest),
+# started before the app and reached on localhost:8080.
+[build]
+framework = "node"
+
+[server]
+port = 3000
+health_path = "/healthz"
+
+[[sidecars]]
+name = "nginx"
+image = "docker.io/nginxinc/nginx-unprivileged:1.27-alpine@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0"
+ports = [8080]
+start_before = true
