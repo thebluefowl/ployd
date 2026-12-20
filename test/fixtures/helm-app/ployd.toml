@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# A chart in the repository, rendered at build time (no hooks run) and
+# applied like manifests. name is .Release.Name.
+[helm]
+chart = "chart"
+values = ["values.yaml"]
+name = "hello"
+
+[helm.expose]
+service = "hello-web"
+port = 80

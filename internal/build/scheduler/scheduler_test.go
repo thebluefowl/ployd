@@ -23,9 +23,12 @@ import (
 	"github.com/thebluefowl/ployd/internal/build/buildtest"
 	"github.com/thebluefowl/ployd/internal/build/logs"
 	"github.com/thebluefowl/ployd/internal/build/objstore"
+	"github.com/thebluefowl/ployd/internal/build/plan"
 	"github.com/thebluefowl/ployd/internal/build/pods"
 	"github.com/thebluefowl/ployd/internal/build/scheduler"
 	"github.com/thebluefowl/ployd/internal/build/source"
+	"github.com/thebluefowl/ployd/internal/build/turbocache"
+	"github.com/thebluefowl/ployd/internal/bundle"
 	"github.com/thebluefowl/ployd/internal/crypto/envelope"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/db/dbtest"
@@ -455,7 +458,7 @@ func TestClaimSkipsLockedRows(t *testing.T) {
 	if _, err := tx.Exec(ctx, `SELECT id FROM builds WHERE id = $1 FOR UPDATE`, a.ID); err != nil {
 		t.Fatal(err)
 	}
-	got, err := f.store.Builds.ClaimNext(ctx, "me", db.NewID(db.PrefixRelease))
+	got, err := f.store.Builds.ClaimNext(ctx, "me", db.NewID(db.PrefixRelease), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -822,7 +825,7 @@ func TestAdoptsStaleRunningBuild(t *testing.T) {
 	ctx := context.Background()
 	b := f.queue("main", nil, 1, viteTree(t, "1"), false)
 	// A replica that died after claiming.
-	if _, err := f.store.Builds.ClaimNext(ctx, "dead:8080", db.NewID(db.PrefixRelease)); err != nil {
+	if _, err := f.store.Builds.ClaimNext(ctx, "dead:8080", db.NewID(db.PrefixRelease), nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.store.Pool.Exec(ctx, `UPDATE builds SET heartbeat_at = now() - interval '1 hour', attempts = 1 WHERE id = $1`, b.ID); err != nil {
@@ -1023,5 +1026,389 @@ func TestHugeLogLineIsCut(t *testing.T) {
 	got, _ := io.ReadAll(rd)
 	if len(got) > 2<<20 || !strings.Contains(string(got), "line cut") {
 		t.Fatalf("log is %d bytes", len(got))
+	}
+}
+
+func TestTurboCacheEnv(t *testing.T) {
+	f := newFx(t)
+	key := []byte("0123456789abcdef0123456789abcdef")
+	f.sched = scheduler.New(f.store, f.runner, f.src, f.src, f.objects, scheduler.Config{
+		Owner: "127.0.0.1:0", Images: map[string]string{"24": "ployd.local/ployd-builder:e2e"},
+		BaseImageDigest: "sha256:base", BuilderVersion: "test", PollInterval: 5 * time.Millisecond,
+		TurboURL: "http://ployd-build.ployd:8081", TurboKey: key,
+	})
+	f.queue("main", nil, 1, viteTree(t, "1"), false)
+	f.queue("fork", ptr(9), 2, viteTree(t, "2"), true)
+	f.tick()
+	specs := f.runner.started()
+	if len(specs) != 1 {
+		t.Fatalf("specs %+v", specs)
+	}
+	e := specs[0].BuildEnv
+	if e["TURBO_API"] != "http://ployd-build.ployd:8081" || e["TURBO_TEAM"] != f.team.ID ||
+		e["TURBO_TOKEN"] != turbocache.Token(key, f.team.ID) {
+		t.Fatalf("turbo env %v", e)
+	}
+}
+
+// WP-24 acceptance: a push touching only package A does not rebuild the
+// project of package B (here the project's root is apps/web), while a
+// change to its workspace dependency or a watched path does.
+func TestMonorepoRebuildsOnlyAffectedProject(t *testing.T) {
+	f := newFx(t)
+	tree := func(files map[string]string) []byte {
+		base := map[string]string{
+			"package.json":                `{"private":true,"workspaces":["apps/*","packages/*"]}`,
+			"package-lock.json":           `{}`,
+			"apps/web/package.json":       `{"name":"web","scripts":{"build":"vite build"},"dependencies":{"ui":"*"},"devDependencies":{"vite":"^7"}}`,
+			"apps/web/src/main.js":        "web",
+			"apps/web/ployd.toml":         "[build]\nwatch = [\"config/*\"]\n",
+			"packages/ui/package.json":    `{"name":"ui"}`,
+			"packages/ui/index.js":        "ui",
+			"packages/other/package.json": `{"name":"other"}`,
+			"packages/other/index.js":     "other",
+			"config/a.json":               "a",
+		}
+		for k, v := range files {
+			base[k] = v
+		}
+		return buildtest.TarGz(t, base)
+	}
+	if _, err := f.store.Pool.Exec(context.Background(), `UPDATE projects SET root_directory = 'apps/web' WHERE id = $1`, f.project.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.queue("main", nil, 1, tree(nil), false)
+	f.tick()
+	for i, c := range []struct {
+		file    string
+		rebuild bool
+	}{
+		{"packages/other/index.js", false}, // package B: not a dependency
+		{"packages/ui/index.js", true},     // workspace dependency
+		{"config/a.json", true},            // watched path
+		{"README.md", false},
+	} {
+		before := len(f.runner.started())
+		f.queue("main", nil, i+2, tree(map[string]string{c.file: "changed " + c.file}), false)
+		f.tick()
+		got := len(f.runner.started()) - before
+		if (got == 1) != c.rebuild || got > 1 {
+			t.Errorf("changing %s: %d pods, rebuild want %v", c.file, got, c.rebuild)
+		}
+	}
+}
+
+const (
+	imageToml  = "[image]\nref = \"registry.example.com/acme/app:1.0\"\n[server]\nport = 8080\nhealth_path = \"/\"\n"
+	imageDig   = "sha256:7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a"
+	imageRepo  = "registry.example.com/acme/app"
+	workerToml = "[worker]\ncommand = \"node queue.js\"\nreplicas = 2\n"
+)
+
+func imageFx(t *testing.T, allow ...string) (*fx, *int) {
+	f := newFx(t)
+	resolved := new(int)
+	f.sched = scheduler.New(f.store, f.runner, f.src, f.src, f.objects, scheduler.Config{
+		Owner: "127.0.0.1:0", PollInterval: 5 * time.Millisecond, MaxConcurrent: 4, BuilderVersion: "test",
+		ImageRegistries: allow,
+		ResolveImage: func(_ context.Context, r plan.ImageRef) (string, error) {
+			*resolved++
+			return imageDig, nil
+		},
+	})
+	return f, resolved
+}
+
+// WP-29: an image project's "build" resolves the tag to a digest and
+// publishes an image release, with no build pod and no registry of its own.
+func TestImageBuildPublishesImageRelease(t *testing.T) {
+	f, resolved := imageFx(t, "registry.example.com/acme")
+	ctx := context.Background()
+	b := f.queue("main", nil, 1, buildtest.TarGz(t, map[string]string{"ployd.toml": imageToml}), false)
+	f.tick()
+	j := f.job(b.ID)
+	if j.Status != "succeeded" || len(f.runner.started()) != 0 || *resolved != 1 {
+		t.Fatalf("build %+v pods %d resolved %d", j, len(f.runner.started()), *resolved)
+	}
+	rel, err := f.store.Releases.Get(ctx, *j.ReleaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel.Workload != "image" || rel.ImageRef == nil || *rel.ImageRef != imageRepo+"@"+imageDig || rel.Port != 8080 ||
+		rel.HealthPath == nil || *rel.HealthPath != "/" {
+		t.Fatalf("release %+v", rel)
+	}
+	if env, _ := f.store.Environments.Get(ctx, f.prod.ID); env.CurrentReleaseID == nil || *env.CurrentReleaseID != rel.ID {
+		t.Fatal("environment does not point at the release")
+	}
+	// The same tag and digest again reuses the release.
+	again := f.queue("main", nil, 2, buildtest.TarGz(t, map[string]string{"ployd.toml": imageToml}), false)
+	f.tick()
+	if a := f.job(again.ID); a.Status != "succeeded" || a.ReusedReleaseID == nil || *a.ReusedReleaseID != rel.ID {
+		t.Fatalf("reuse %+v", a)
+	}
+}
+
+func TestImageBuildRefusals(t *testing.T) {
+	tree := func(toml string) []byte { return buildtest.TarGz(t, map[string]string{"ployd.toml": toml}) }
+	for name, c := range map[string]struct {
+		allow []string
+		toml  string
+		want  string
+	}{
+		"empty allowlist":  {nil, imageToml, "not allowed"},
+		"other registry":   {[]string{"ghcr.io"}, imageToml, "registry.example.com is not allowed"},
+		"other path":       {[]string{"registry.example.com/other"}, imageToml, "not allowed"},
+		"unpinned latest":  {[]string{"registry.example.com"}, "[image]\nref = \"registry.example.com/acme/app:latest\"\n", "latest"},
+		"no registry host": {[]string{"registry.example.com"}, "[image]\nref = \"app:1\"\n", "registry-host"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, resolved := imageFx(t, c.allow...)
+			b := f.queue("main", nil, 1, tree(c.toml), false)
+			f.tick()
+			j := f.job(b.ID)
+			if j.Status != "failed" || !strings.Contains(*j.FailureReason, c.want) || *resolved != 0 {
+				t.Fatalf("build %+v resolved %d", j, *resolved)
+			}
+			if env, _ := f.store.Environments.Get(context.Background(), f.prod.ID); env.CurrentReleaseID != nil {
+				t.Fatal("published a release for a refused image")
+			}
+		})
+	}
+}
+
+// A digest-pinned ref is not resolved.
+func TestImageBuildPinnedIsNotResolved(t *testing.T) {
+	f, resolved := imageFx(t, "registry.example.com")
+	pinned := "[image]\nref = \"registry.example.com/acme/app@" + imageDig + "\"\n"
+	b := f.queue("main", nil, 1, buildtest.TarGz(t, map[string]string{"ployd.toml": pinned}), false)
+	f.tick()
+	if j := f.job(b.ID); j.Status != "succeeded" || *resolved != 0 {
+		t.Fatalf("build %+v resolved %d", j, *resolved)
+	}
+}
+
+// WP-29: a worker is built like a server (one pod, the pushed image) and
+// publishes a worker release.
+func TestWorkerBuildPublishesWorkerRelease(t *testing.T) {
+	f := serverFx(t)
+	ctx := context.Background()
+	b := f.queue("main", nil, 1, buildtest.TarGz(t, map[string]string{
+		"package.json": `{"scripts":{"start":"node queue.js"}}`, "package-lock.json": `{}`, "ployd.toml": workerToml}), false)
+	f.tick()
+	j := f.job(b.ID)
+	if j.Status != "succeeded" || len(f.runner.started()) != 1 {
+		t.Fatalf("build %+v", j)
+	}
+	rel, err := f.store.Releases.Get(ctx, *j.ReleaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel.Workload != "worker" || rel.ImageRef == nil || !strings.HasSuffix(*rel.ImageRef, "@"+testDigest) {
+		t.Fatalf("release %+v", rel)
+	}
+	if w, _ := rel.ResolvedConfig["worker"].(map[string]any); w["replicas"] != float64(2) {
+		t.Fatalf("resolved config %v", rel.ResolvedConfig["worker"])
+	}
+}
+
+const (
+	manifestsToml = "[manifests]\npath = \"k8s\"\n[manifests.expose]\nservice = \"web\"\nport = 80\n"
+	webDeployment = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec:\n  selector: {matchLabels: {app: web}}\n  template:\n    metadata: {labels: {app: web}}\n    spec:\n      containers: [{name: web, image: \"registry.example.com/web@sha256:00\"}]\n"
+	webService    = "apiVersion: v1\nkind: Service\nmetadata: {name: web}\nspec:\n  selector: {app: web}\n  ports: [{port: 80}]\n"
+)
+
+func manifestsTree(t *testing.T, extra map[string]string) []byte {
+	files := map[string]string{"ployd.toml": manifestsToml, "k8s/deployment.yaml": webDeployment, "k8s/service.yaml": webService}
+	for k, v := range extra {
+		files[k] = v
+	}
+	return buildtest.TarGz(t, files)
+}
+
+// WP-29: a manifests project's "build" renders the YAML into a bundle in
+// object storage and publishes a manifests release, with no build pod.
+func TestManifestsBuildPublishesBundle(t *testing.T) {
+	f := newFx(t)
+	ctx := context.Background()
+	b := f.queue("main", nil, 1, manifestsTree(t, nil), false)
+	f.tick()
+	j := f.job(b.ID)
+	if j.Status != "succeeded" || len(f.runner.started()) != 0 {
+		t.Fatalf("build %+v", j)
+	}
+	rel, err := f.store.Releases.Get(ctx, *j.ReleaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := rel.ResolvedConfig["bundleKey"].(string)
+	digest, _ := rel.ResolvedConfig["bundleDigest"].(string)
+	if rel.Workload != "manifests" || key != bundle.Key(digest) || rel.ImageRef != nil {
+		t.Fatalf("release %+v", rel)
+	}
+	data, err := f.objects.Get(ctx, key)
+	if err != nil || bundle.Digest(data) != digest {
+		t.Fatalf("stored bundle %v", err)
+	}
+	if objs, err := bundle.Decode(data); err != nil || len(objs) != 2 {
+		t.Fatalf("bundle %v %v", objs, err)
+	}
+	if m, _ := rel.ResolvedConfig["manifests"].(map[string]any); m["digest"] != digest {
+		t.Fatalf("plan %v", rel.ResolvedConfig["manifests"])
+	}
+	if env, _ := f.store.Environments.Get(ctx, f.prod.ID); env.CurrentReleaseID == nil || *env.CurrentReleaseID != rel.ID {
+		t.Fatal("environment does not point at the release")
+	}
+	// The same source reuses the release; changed YAML is another bundle.
+	again := f.queue("main", nil, 2, manifestsTree(t, nil), false)
+	f.tick()
+	if a := f.job(again.ID); a.Status != "succeeded" || a.ReusedReleaseID == nil || *a.ReusedReleaseID != rel.ID {
+		t.Fatalf("reuse %+v", a)
+	}
+	other := f.queue("main", nil, 3, manifestsTree(t, map[string]string{"k8s/service.yaml": webService + "---\napiVersion: v1\nkind: ConfigMap\nmetadata: {name: extra}\n"}), false)
+	f.tick()
+	if o := f.job(other.ID); o.Status != "succeeded" || o.ReusedReleaseID != nil {
+		t.Fatalf("changed %+v", o)
+	}
+}
+
+func TestManifestsBuildRefusals(t *testing.T) {
+	for name, c := range map[string]struct {
+		branch string
+		pr     *int
+		files  map[string]string
+		want   string
+	}{
+		"namespace escape": {"main", nil, map[string]string{"k8s/ns.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: a, namespace: kube-system}\n"}, `team namespace "ployd-t-acme"`},
+		"cluster-scoped":   {"main", nil, map[string]string{"k8s/crb.yaml": "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata: {name: a}\n"}, "not allowed"},
+		"privileged":       {"main", nil, map[string]string{"k8s/deployment.yaml": strings.Replace(webDeployment, "{name: web, image", "{name: web, securityContext: {privileged: true}, image", 1)}, "privileged"},
+		"expose missing":   {"main", nil, map[string]string{"ployd.toml": strings.Replace(manifestsToml, "port = 80", "port = 81", 1)}, "does not have"},
+		"preview":          {"feature", ptr(7), nil, "production only"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFx(t)
+			b := f.queue(c.branch, c.pr, 1, manifestsTree(t, c.files), false)
+			f.tick()
+			j := f.job(b.ID)
+			if j.Status != "failed" || !strings.Contains(*j.FailureReason, c.want) {
+				t.Fatalf("build %+v reason %v", j, j.FailureReason)
+			}
+			if env, _ := f.store.Environments.Get(context.Background(), f.prod.ID); env.CurrentReleaseID != nil {
+				t.Fatal("published a release for a refused bundle")
+			}
+		})
+	}
+}
+
+// WP-29: a helm project in the repository renders with no hooks; a chart
+// reference needs its registry on the allowlist.
+func TestHelmBuild(t *testing.T) {
+	chart := map[string]string{
+		"chart/Chart.yaml":          "apiVersion: v2\nname: web\nversion: 0.1.0\n",
+		"chart/templates/cm.yaml":   "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: \"{{ .Release.Name }}-cfg\", namespace: \"{{ .Release.Namespace }}\"}\n",
+		"chart/templates/hook.yaml": "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: h\n  annotations: {helm.sh/hook: pre-install}\n",
+	}
+	f := newFx(t)
+	b := f.queue("main", nil, 1, buildtest.TarGz(t, mergeFiles(chart, map[string]string{"ployd.toml": "[helm]\nchart = \"chart\"\n"})), false)
+	f.tick()
+	j := f.job(b.ID)
+	if j.Status != "succeeded" {
+		t.Fatalf("build %+v %v", j, j.FailureReason)
+	}
+	rel, _ := f.store.Releases.Get(context.Background(), *j.ReleaseID)
+	data, _ := f.objects.Get(context.Background(), rel.ResolvedConfig["bundleKey"].(string))
+	objs, _ := bundle.Decode(data)
+	if rel.Workload != "helm" || len(objs) != 1 || objs[0].GetName() != "web-cfg" || objs[0].GetNamespace() != "ployd-t-acme" {
+		t.Fatalf("release %s objects %v", rel.Workload, objs)
+	}
+	if log, _ := f.sched.ReadLog(context.Background(), b.ID); log != nil {
+		out, _ := io.ReadAll(log)
+		if !strings.Contains(string(out), "Helm hooks are not run") {
+			t.Fatalf("log %q", out)
+		}
+	}
+	oci := f.queue("main", nil, 2, buildtest.TarGz(t, map[string]string{"ployd.toml": "[helm]\nchart = \"oci://charts.example.com/acme/web\"\nversion = \"1.0.0\"\n"}), false)
+	f.tick()
+	if o := f.job(oci.ID); o.Status != "failed" || !strings.Contains(*o.FailureReason, "ployd.chartRegistries") {
+		t.Fatalf("build %+v %v", o, o.FailureReason)
+	}
+}
+
+func mergeFiles(a, b map[string]string) map[string]string {
+	for k, v := range b {
+		a[k] = v
+	}
+	return a
+}
+
+func (f *fx) setQuota(q map[string]any) {
+	f.t.Helper()
+	f.team.Quota = q
+	team, err := f.store.Teams.Update(context.Background(), f.team)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.team = team
+}
+
+func (f *fx) countEvents(typ string) (n int) {
+	for _, e := range f.events() {
+		if e.Type == typ {
+			n++
+		}
+	}
+	return n
+}
+
+// WP-22: a team at its build-minute limit queues builds with a reason, they
+// start once the limit is raised, and the 80% and 100% warnings are sent once.
+func TestBuildMinuteLimitQueuesWithReasonThenStarts(t *testing.T) {
+	f := newFx(t)
+	ctx := context.Background()
+	used := f.queue("old", nil, 1, viteTree(t, "1"), false)
+	if _, err := f.store.Pool.Exec(ctx, `UPDATE builds SET status = 'succeeded',
+		started_at = now() - interval '3 minutes', finished_at = now() - interval '1 minute' WHERE id = $1`, used.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.setQuota(map[string]any{"buildMinutes": 2}) // 2 minutes used of 2
+	b := f.queue("main", nil, 2, viteTree(t, "2"), false)
+	f.tick()
+	f.tick()
+	j := f.job(b.ID)
+	if j.Status != "queued" || j.QueueReason == nil || !strings.Contains(*j.QueueReason, "build-minute limit") {
+		t.Fatalf("want queued with a build-minute reason, got %s %v", j.Status, j.QueueReason)
+	}
+	if n := len(f.runner.started()); n != 0 {
+		t.Fatalf("%d builds started at the limit", n)
+	}
+	if got := f.countEvents("usage.warning"); got != 2 { // 80% and 100%, once each
+		t.Fatalf("%d usage.warning events, want 2", got)
+	}
+	f.setQuota(map[string]any{"buildMinutes": 60})
+	f.tick()
+	j = f.job(b.ID)
+	if j.Status == "queued" || j.QueueReason != nil {
+		t.Fatalf("after raising the limit: %s %v", j.Status, j.QueueReason)
+	}
+}
+
+// WP-22: the concurrent-build limit holds a team's other builds back.
+func TestConcurrentBuildLimitQueues(t *testing.T) {
+	f := newFx(t)
+	f.setQuota(map[string]any{"concurrentBuilds": 1})
+	f.runner.block = make(chan struct{})
+	a := f.queue("a", nil, 1, viteTree(t, "1"), false)
+	b := f.queue("b", nil, 2, viteTree(t, "2"), false)
+	if n, err := f.sched.Tick(context.Background()); err != nil || n != 1 {
+		t.Fatalf("started %d, %v", n, err)
+	}
+	if j := f.job(b.ID); j.Status != "queued" || j.QueueReason == nil || !strings.Contains(*j.QueueReason, "concurrent build limit") {
+		t.Fatalf("second build: %s %v", j.Status, j.QueueReason)
+	}
+	close(f.runner.block)
+	f.sched.Wait()
+	f.tick()
+	if j := f.job(b.ID); j.Status == "queued" || f.job(a.ID).Status != "succeeded" {
+		t.Fatalf("after the first finished: %s", j.Status)
 	}
 }

@@ -38,7 +38,19 @@ const DefaultNode = "24"
 const (
 	WorkloadSPA        = "spa"
 	WorkloadNodeServer = "node-server"
+	WorkloadWorker     = "worker"
+	WorkloadImage      = "image"
+	WorkloadManifests  = "manifests"
+	WorkloadHelm       = "helm"
+	WorkloadStateful   = "stateful"
 )
+
+// IsServerImage says whether a workload runs an image the build pod makes
+// (node-server, worker and stateful; a stateful release of an [image] project
+// is made by none, see Plan.Image).
+func IsServerImage(workload string) bool {
+	return workload == WorkloadNodeServer || workload == WorkloadWorker || workload == WorkloadStateful
+}
 
 // Files is a read-only view of a source tree, by repo-relative "/" paths.
 type Files interface {
@@ -74,9 +86,12 @@ type Project struct {
 // build pod and store it on the release.
 type Plan struct {
 	// Root is the app directory inside the repo ("." for the repo root).
-	Root      string `json:"root"`
-	Framework string `json:"framework"`
-	Workload  string `json:"workload"`
+	Root string `json:"root"`
+	// Watch is ployd.toml [build] watch: repo-root globs whose files count
+	// towards the build key like the workspace dependencies do.
+	Watch     []string `json:"watch,omitempty"`
+	Framework string   `json:"framework"`
+	Workload  string   `json:"workload"`
 	// PackageManager is npm, pnpm, yarn, bun or none (no package.json).
 	PackageManager string `json:"packageManager"`
 	// InstallDir is where install runs: the directory holding the lockfile
@@ -96,6 +111,20 @@ type Plan struct {
 	// Server is set for node-server workloads: how the image starts and
 	// is probed (ployd.toml [server] over the framework's defaults).
 	Server *Server `json:"server,omitempty"`
+	// Worker is set for worker workloads (its image is built like a
+	// node-server's, from Server).
+	Worker *Worker `json:"worker,omitempty"`
+	// Image is set for image workloads, and stateful ones with [image]:
+	// nothing is built.
+	Image *Image `json:"image,omitempty"`
+	// Manifests and Helm are set for those workloads: the build renders a
+	// bundle of Kubernetes objects.
+	Manifests *Manifests `json:"manifests,omitempty"`
+	Helm      *Helm      `json:"helm,omitempty"`
+	// Stateful is set for stateful workloads (a volume per replica).
+	Stateful *Stateful `json:"stateful,omitempty"`
+	// Sidecars are ployd.toml's [[sidecars]], on any workload with a pod.
+	Sidecars []Sidecar `json:"sidecars,omitempty"`
 	// Next is set for Next.js apps (WP-15).
 	Next *Next `json:"next,omitempty"`
 	// Jobs are ployd.toml's [[jobs]] (jobs.go), imported by ployd-api from
@@ -129,12 +158,13 @@ func (NotImplementedServerBuilder) BuildImage(context.Context, Plan, string, str
 // builder reads.
 type tomlFile struct {
 	Build struct {
-		Framework string `toml:"framework"`
-		Root      string `toml:"root"`
-		Install   string `toml:"install"`
-		Command   string `toml:"command"`
-		Output    string `toml:"output"`
-		Node      string `toml:"node"`
+		Framework string   `toml:"framework"`
+		Root      string   `toml:"root"`
+		Watch     []string `toml:"watch"`
+		Install   string   `toml:"install"`
+		Command   string   `toml:"command"`
+		Output    string   `toml:"output"`
+		Node      string   `toml:"node"`
 	} `toml:"build"`
 	SPA struct {
 		Fallback any `toml:"fallback"`
@@ -153,9 +183,18 @@ type tomlFile struct {
 		Cache  string            `toml:"cache"`
 		Values map[string]string `toml:"values"`
 	} `toml:"headers"`
-	Server tomlServer `toml:"server"`
-	Jobs   []Job      `toml:"jobs"`
-	Deploy tomlDeploy `toml:"deploy"`
+	Server tomlServer  `toml:"server"`
+	Worker *tomlWorker `toml:"worker"`
+	Image  *tomlImage  `toml:"image"`
+	// Stateful and Sidecars are modifiers (stateful.go).
+	Stateful *tomlStateful `toml:"stateful"`
+	Sidecars []tomlSidecar `toml:"sidecars"`
+	// [manifests] and [helm] (WP-29): render Kubernetes YAML, Kustomize or
+	// a Helm chart into a bundle the operator applies.
+	Manifests *tomlManifests `toml:"manifests"`
+	Helm      *tomlHelm      `toml:"helm"`
+	Jobs      []Job          `toml:"jobs"`
+	Deploy    tomlDeploy     `toml:"deploy"`
 }
 
 type packageJSON struct {
@@ -192,13 +231,29 @@ func cleanRoot(r string) (string, error) {
 // Resolve builds the plan for files. ployd.toml is read from the project
 // root (the setting), whose [build] root may move it further.
 func Resolve(files Files, proj Project) (Plan, error) {
+	var cfg tomlFile
+	p, err := resolve(files, proj, &cfg)
+	if err != nil {
+		return Plan{}, err
+	}
+	if cfg.Stateful != nil {
+		if err := resolveStateful(&p, *cfg.Stateful); err != nil {
+			return Plan{}, err
+		}
+	}
+	if err := resolveSidecars(&p, cfg.Sidecars); err != nil {
+		return Plan{}, err
+	}
+	return p, nil
+}
+
+func resolve(files Files, proj Project, cfg *tomlFile) (Plan, error) {
 	root, err := cleanRoot(proj.Root)
 	if err != nil {
 		return Plan{}, err
 	}
-	var cfg tomlFile
 	if b, err := files.Read(join(root, "ployd.toml")); err == nil {
-		if _, err := toml.Decode(string(b), &cfg); err != nil {
+		if _, err := toml.Decode(string(b), cfg); err != nil {
 			return Plan{}, fmt.Errorf("plan: ployd.toml: %w", err)
 		}
 		if cfg.Build.Root != "" {
@@ -209,7 +264,25 @@ func Resolve(files Files, proj Project) (Plan, error) {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return Plan{}, err
 	}
-	p := Plan{Root: root}
+	p := Plan{Root: root, Watch: cfg.Build.Watch}
+	if cfg.Worker != nil && (cfg.Image != nil || cfg.Stateful != nil) {
+		return Plan{}, errors.New("plan: ployd.toml has both [worker] and [image] or [stateful]: a project is one workload")
+	}
+	n := 0
+	for _, set := range []bool{cfg.Worker != nil, cfg.Image != nil, cfg.Manifests != nil, cfg.Helm != nil} {
+		if set {
+			n++
+		}
+	}
+	if n > 1 {
+		return Plan{}, errors.New("plan: ployd.toml has more than one of [worker], [image], [manifests] and [helm]: a project is one workload")
+	}
+	if cfg.Manifests != nil || cfg.Helm != nil {
+		return resolveBundle(p, *cfg)
+	}
+	if cfg.Image != nil {
+		return resolveImage(p, *cfg)
+	}
 
 	var pkg packageJSON
 	hasPkg := false
@@ -222,10 +295,19 @@ func Resolve(files Files, proj Project) (Plan, error) {
 
 	p.Framework = firstNonEmpty(cfg.Build.Framework, proj.Framework, detectFramework(hasPkg, pkg))
 	p.Workload = WorkloadSPA
-	if p.Framework == "nextjs" {
+	if cfg.Worker != nil {
+		if !hasPkg {
+			return Plan{}, errors.New("plan: [worker] needs a package.json (workers are built like Node servers)")
+		}
+		if err := resolveWorker(&p, *cfg.Worker, cfg.Server, cfg.Build.Framework); err != nil {
+			return Plan{}, err
+		}
+		p.Server.InstallCommand = cfg.Build.Install
+		p.Server.BuildCommand = cfg.Build.Command
+	} else if p.Framework == "nextjs" {
 		p.Next = readNext(files, root, pkg)
 	}
-	if sf, ok := serverFramework(p.Framework); ok && (p.Next == nil || !p.Next.Export) {
+	if sf, ok := serverFramework(p.Framework); ok && cfg.Worker == nil && (p.Next == nil || !p.Next.Export) {
 		p.Workload = WorkloadNodeServer
 		if p.Server, err = resolveServer(sf, cfg.Server, pkg); err != nil {
 			return Plan{}, err
@@ -263,7 +345,7 @@ func Resolve(files Files, proj Project) (Plan, error) {
 	}
 	p.Node, p.NodeRequest = selectNode(files, cfg.Build.Node, proj.NodeVersion, pkg.Engines.Node, root, p.InstallDir)
 
-	p.Sync, err = syncConfig(cfg)
+	p.Sync, err = syncConfig(*cfg)
 	if err != nil {
 		return Plan{}, err
 	}

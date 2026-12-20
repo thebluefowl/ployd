@@ -37,6 +37,7 @@ h3 { font-size: 12px; margin: 0; font-weight: 600; }
 .grow2 { flex: 2; }
 .row { display: flex; align-items: center; }
 .gap { gap: 8px; }
+.field { display: flex; flex-direction: column; gap: 3px; }
 .end { justify-content: flex-end; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
@@ -147,3 +148,9 @@ fieldset:disabled .btn { display: none; }
 
 .login { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
 .login-card { width: 340px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+
+.usage-row { margin-bottom: 14px; }
+.usage-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.usage-bar { height: 8px; background: #eceff3; border-radius: 4px; overflow: hidden; }
+.usage-fill { height: 100%; background: var(--ok); }
+.usage-fill-warn { background: var(--warn); }

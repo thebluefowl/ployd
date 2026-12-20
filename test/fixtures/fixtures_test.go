@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io/fs"
+	"os"
 	"strings"
 	"testing"
 
@@ -139,6 +140,94 @@ func TestExpressAppFixture(t *testing.T) {
 	}
 	if !found {
 		t.Error("the fake GitHub does not serve acme/express-app")
+	}
+}
+
+// WP-29: worker-app plans a worker (no port, two replicas, a 20 s grace),
+// and image-app plans an image project that builds nothing.
+func TestWorkerAndImageFixtures(t *testing.T) {
+	for _, dir := range []string{"worker-app", "image-app"} {
+		b, err := os.ReadFile(dir + "/ployd.toml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		validatePloydToml(t, b)
+	}
+	p, err := plan.Resolve(plan.Dir("worker-app"), plan.Project{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Workload != plan.WorkloadWorker || p.Worker.Replicas != 2 || p.Server.ShutdownGraceSeconds != 20 || p.Server.Start != "node worker.js" {
+		t.Fatalf("worker plan %+v %+v", p, p.Server)
+	}
+	w, _ := fs.ReadFile(fixtures.WorkerApp(), "worker.js")
+	if !strings.Contains(string(w), `"v1"`) || !strings.Contains(fixtures.WorkerAppLog, "v1") {
+		t.Error("worker.js does not log its generation")
+	}
+	p, err = plan.Resolve(plan.Dir("image-app"), plan.Project{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Workload != plan.WorkloadImage || p.Server.Port != 8080 || !strings.Contains(p.Image.Ref, "@sha256:") {
+		t.Fatalf("image plan %+v %+v", p, p.Server)
+	}
+}
+
+// WP-29: manifests-app and helm-app plan render-only workloads whose bundle
+// service and port exist (internal/build/render renders them in its tests).
+func TestManifestsAndHelmFixtures(t *testing.T) {
+	for _, dir := range []string{"manifests-app", "helm-app"} {
+		b, err := os.ReadFile(dir + "/ployd.toml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		validatePloydToml(t, b)
+	}
+	p, err := plan.Resolve(plan.Dir("manifests-app"), plan.Project{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Workload != plan.WorkloadManifests || p.Manifests.Path != "k8s" || p.Manifests.Expose.Service != "web" || p.Manifests.Expose.Port != 80 {
+		t.Fatalf("manifests plan %+v %+v", p, p.Manifests)
+	}
+	p, err = plan.Resolve(plan.Dir("helm-app"), plan.Project{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Workload != plan.WorkloadHelm || p.Helm.Chart != "chart" || p.Helm.Values[0] != "values.yaml" || p.Helm.Expose.Service != "hello-web" {
+		t.Fatalf("helm plan %+v %+v", p, p.Helm)
+	}
+}
+
+// WP-29: stateful-app plans a stateful workload with a 1Gi volume, and
+// sidecar-app a node-server with one native nginx sidecar.
+func TestStatefulAndSidecarFixtures(t *testing.T) {
+	for _, dir := range []string{"stateful-app", "sidecar-app"} {
+		b, err := os.ReadFile(dir + "/ployd.toml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		validatePloydToml(t, b)
+	}
+	p, err := plan.Resolve(plan.Dir("stateful-app"), plan.Project{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Workload != plan.WorkloadStateful || p.Stateful.Size != "1Gi" || p.Stateful.MountPath != "/data" || p.Server.Port != 3000 {
+		t.Fatalf("stateful plan %+v %+v", p, p.Stateful)
+	}
+	p, err = plan.Resolve(plan.Dir("sidecar-app"), plan.Project{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Workload != plan.WorkloadNodeServer || len(p.Sidecars) != 1 || !p.Sidecars[0].StartBefore || p.Sidecars[0].Ports[0] != 8080 {
+		t.Fatalf("sidecar plan %+v %+v", p, p.Sidecars)
+	}
+	for dir, fsys := range map[string]fs.FS{"stateful-app": fixtures.StatefulApp(), "sidecar-app": fixtures.SidecarApp()} {
+		b, _ := fs.ReadFile(fsys, "server.js")
+		if !strings.Contains(string(b), `"v1"`) {
+			t.Errorf("%s/server.js does not name its generation", dir)
+		}
 	}
 }
 

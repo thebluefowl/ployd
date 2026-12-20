@@ -186,7 +186,7 @@ func TestForkPullRequestWaitsForApproval(t *testing.T) {
 	if b.Status != "awaiting_approval" || !b.FromFork {
 		t.Fatalf("fork build: %+v", b)
 	}
-	if _, err := e.store.Builds.ClaimNext(e.ctx, "test", db.NewID(db.PrefixRelease)); err == nil {
+	if _, err := e.store.Builds.ClaimNext(e.ctx, "test", db.NewID(db.PrefixRelease), nil); err == nil {
 		t.Fatal("an unapproved fork build was claimed")
 	}
 	// A Viewer-less check: bob (Developer) holds deploy:preview.
@@ -197,7 +197,7 @@ func TestForkPullRequestWaitsForApproval(t *testing.T) {
 	if code, body := e.bob.do("POST", "/builds/"+b.ID+"/approve", nil, nil); code != http.StatusConflict {
 		t.Fatalf("approve twice: %d %s", code, body)
 	}
-	job, err := e.store.Builds.ClaimNext(e.ctx, "test", db.NewID(db.PrefixRelease))
+	job, err := e.store.Builds.ClaimNext(e.ctx, "test", db.NewID(db.PrefixRelease), nil)
 	if err != nil || job.ID != b.ID || !job.FromFork || job.Approval != "approved" {
 		t.Fatalf("approved fork build not runnable: %+v %v", job, err)
 	}
@@ -267,7 +267,7 @@ func TestBranchPreviewMode(t *testing.T) {
 func TestEnvVarScopesAndPromote(t *testing.T) {
 	e := newPreviewEnv(t)
 	mk := func(c *client, key, kind, scope, value string) int {
-		code, _ := c.do("POST", "/projects/"+e.p.Id+"/env-vars", apiv1.EnvVarCreate{Key: key, Value: value,
+		code, _ := c.do("POST", "/projects/"+e.p.Id+"/env-vars", apiv1.EnvVarCreate{Key: key, Value: new(value),
 			Kind: apiv1.EnvKind(kind), Scope: scope}, nil)
 		return code
 	}

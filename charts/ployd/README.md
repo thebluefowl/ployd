@@ -110,6 +110,9 @@ Put these in `my-install.yaml` (or pass them with `--set`):
 | ----- | ---------- |
 | `ployd.mainDomain` | Projects get `<project>.<mainDomain>`; point a wildcard DNS record at the Envoy Service. Empty: custom domains only, no previews. |
 | `ployd.previewDomain` | Optional separate domain for previews. |
+| `ployd.imageRegistries` | Registries (host, or host/path prefix) projects may deploy prebuilt images from (`[image]` in ployd.toml). Empty refuses image projects. |
+| `ployd.chartRegistries` | OCI registries (host, or host/path prefix) helm projects may pull a chart from (`[helm]` in ployd.toml). Empty refuses chart references; charts in the repository need no entry. |
+| `ployd.storageClass` | StorageClass of stateful workloads' volumes (`[stateful]` in ployd.toml). Empty uses the cluster default. |
 | `ployd.platformAdmins` | Emails or GitHub logins of the install's admins (required). |
 | `ployd.maxPreviews` | The preview cap (small 5, standard 20). |
 | `gateway.acme.enabled`, `.email` | Let's Encrypt with DNS-01 on Cloudflare (on in standard). |
@@ -152,6 +155,94 @@ level and the two URLs reach ployd-api and ployd-build as
 `PLOYD_OBSERVABILITY_LEVEL`, `PLOYD_LOKI_URL` and `PLOYD_PROMETHEUS_URL`.
 Pass the same level to `install-prereqs.sh --observability`.
 
+Logs (WP-20 a): for `lite`, `full` and `external` with a `lokiURL`, an OTel
+Collector DaemonSet (`observability.collector`, image pinned) tails the
+containers of the team namespaces (`ployd-t-*`; build logs go through
+ployd-build) and pushes to Loki's OTLP endpoint (`<lokiURL>/otlp`). It reads
+`/var/log/pods` through a hostPath volume as root, so the release namespace
+must allow that. Pods get the labels `ployd_team`, `ployd_project`,
+`ployd_environment` and `ployd_release` in Loki (from the pods' `ployd.dev/*`
+labels); the pod name and stream are structured metadata. The bundled Loki is
+configured so; an external Loki needs
+`limits_config.otlp_config.resource_attributes` with `ignore_defaults: true`
+and an `index_label` action for `ployd.team`, `ployd.project`,
+`ployd.environment` and `ployd.release` (see `hack/prereqs/observability.yaml`).
+`GET /environments/{id}/logs` and `.../logs/stream` read Loki; with `off`
+they read the pods' logs from the Kubernetes API.
+
+Log retention: the bundled Loki keeps what the level says (lite 7 days, full
+14); install with `LOGS_RETENTION_DAYS=<n>` to change that. ployd-api never
+shows logs older than `retention.logsDays` of the PloydConfig (admin area),
+so lower it there to hide history sooner.
+
+External endpoints with authentication (WP-28): put the credentials in a
+Secret in the release namespace and name it in `observability.auth`:
+`type: bearer` reads key `token`, `type: basic` reads `username` and
+`password`, and `ca: true` also trusts the PEM CA in key `ca.crt`. ployd-api
+(`PLOYD_OBSERVABILITY_TOKEN`, `_USERNAME`, `_PASSWORD`, `_CA_FILE`, read by
+`internal/obsauth` for every external endpoint) sends them with its Loki
+queries and tail, and the collector's OTLP exporter uses them
+(`bearertokenauth` or `basicauth` extension, `tls.ca_file`). One credential
+serves both the Loki and the Prometheus URL.
+
+### External secrets (WP-28)
+
+An environment variable can reference a secret in Vault, AWS Secrets Manager
+or GCP Secret Manager instead of holding a value:
+`{"key": "DB_PASSWORD", "kind": "runtime", "scope": "production", "external":
+{"store": "vault", "key": "kv/app/db", "property": "password"}}`. It needs
+[External Secrets Operator](https://external-secrets.io) (ESO 0.17 or later,
+`hack/install-external-secrets.sh`) and a store you create. Only stores listed
+in `ployd.externalSecrets.allowedStores` (`name`, `kind` ClusterSecretStore or
+SecretStore) can be referenced: ployd-api refuses others, and so does the
+operator. Without ESO installed, an environment with external variables does
+not deploy and its `Ready` condition says why (`ExternalSecretsUnavailable`);
+the release that serves keeps serving.
+
+For such an environment the operator renders an ExternalSecret
+`<environment>-ext` (refreshing every minute) in the team namespace; ESO fills
+the Secret of the same name, which the pods read after the env Secret. The
+pod template carries a hash of that Secret's data
+(`ployd.dev/external-env-hash`), checked every 30 seconds: a rotated value
+rolls the pods, an unchanged one does not. External variables are runtime
+only (not for builds), apply to server apps, and an environment may use one
+store.
+
+Metrics and alerts (WP-20 b): `GET /environments/{id}/metrics?series=` offers
+a fixed set of named series (`requests`, `errors`, `error_rate`,
+`latency_p50`, `latency_p95`, `cpu`, `memory`); ployd-api builds the PromQL
+itself, scoped to the environment, and callers never send any. Request, error
+and latency series come from ployd-edge's per-environment metrics
+(`ployd_edge_environment_*{environment}`), so they cover what the edge serves
+(static sites, previews, protected apps); a production server app the Gateway
+routes straight to its Service has CPU and memory only. CPU and memory come
+from cAdvisor, by the team namespace and the environment's pod names. With
+`off` only `cpu` and `memory` answer, one point from metrics-server.
+
+Alert rules (a named series, a threshold, a duration, a severity and channels)
+are rows in Postgres. ployd-operator writes the enabled ones into the
+ConfigMap `ployd-alert-rules` in `ployd-observability` (the bundled Prometheus
+is the plain server, so there is no PrometheusRule CRD: it mounts that
+ConfigMap as a rule file, runs with `--web.enable-lifecycle`, and the operator
+asks it to reload; the kubelet needs up to about 2 minutes to show a change in
+the pod). Prometheus sends firing and resolved alerts to ployd-api
+(`POST /api/v2/alerts`, the one Alertmanager endpoint it needs), which writes
+`alert.fired` / `alert.resolved` events and notifies the rule's channels: email
+(needs `observability.smtp.addr`), Slack incoming webhooks and webhooks (called
+through the outbound guard, so private addresses are refused). No Alertmanager
+runs. With `external`, load `ployd-alert-rules` into your Prometheus (or copy
+it into a PrometheusRule) and point its `alerting` at
+`ployd-api.<namespace>.svc:80` with `authorization.credentials` set to the
+token in Secret `ployd-alert-token` (key `token`, release namespace; the chart
+generates it, or set `secrets.alertToken`): ployd-api answers 401 to any other
+request and serves the receiver only when the token is set. For lite and full
+the chart copies the Secret into `ployd-observability`, where the bundled
+Prometheus reads it, and a NetworkPolicy there lets only the release namespace
+and that namespace reach Prometheus (including its unauthenticated `/-/reload`
+and `/-/quit`; enforced by CNIs that support NetworkPolicy). A rule fires within about 3 minutes of its
+series crossing the threshold (30 s scrape and evaluation, a 2 minute rate
+window and the rule's `forSeconds`).
+
 ### The install key
 
 The Secret `ployd-install-key` encrypts every environment variable. It is
@@ -174,17 +265,10 @@ yourself.
 
 ### Upgrading
 
-Helm installs the CRDs in `charts/ployd/crds` on the first install and never
-updates them afterwards. Before every `helm upgrade` to a new chart version,
-apply them:
-
-```sh
-kubectl apply --server-side -f charts/ployd/crds
-helm upgrade --install ployd charts/ployd -n ployd-system -f ... 
-```
-
-A chart whose templates or operator expect a CRD field the cluster does not
-have fails, or silently drops the field.
+`helm upgrade` is all it takes: a pre-upgrade hook Job migrates Postgres
+(forward only) and the operator applies the CRDs itself. See
+[docs/UPGRADING.md](../../docs/UPGRADING.md) for the procedure, what runs
+in which order and the per-release notes.
 
 ## Trying it on kind
 

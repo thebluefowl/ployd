@@ -18,6 +18,8 @@ ployd:
   mainDomain: ployd.test
   # The dev bootstrap user (dev.bootstrapToken) is ployd-dev-admin.
   platformAdmins: [ployd-dev-admin]
+  # WP-29: the e2e image project pulls nginx from Docker Hub.
+  imageRegistries: [docker.io]
 
 # Shared Gateway "ployd" with a wildcard HTTPS listener for *.ployd.test.
 gateway:
@@ -28,6 +30,9 @@ gateway:
 workloads:
   minReplicas: 1
   rolloutTimeout: 2m
+  sqlite:
+    # SeaweedFS and the API server sit on kind's service, pod and node ranges.
+    egressCIDRs: [10.96.0.0/16, 10.244.0.0/16, 172.18.0.0/16]
 
 postgres:
   mode: dev

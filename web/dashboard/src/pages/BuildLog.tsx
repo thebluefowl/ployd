@@ -86,6 +86,7 @@ export function BuildLog() {
             )}
           </div>
         )}
+        {status === "queued" && b.queueReason && <div className="note note-warn pad">Waiting: {b.queueReason}</div>}
         {status === "failed" && b.failureReason && <div className="note note-bad pad">{b.failureReason}</div>}
         <ErrorNote error={cancel.error} />
       </section>

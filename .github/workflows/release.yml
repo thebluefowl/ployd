@@ -1,15 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# WP-34: a v* tag publishes Ployd. Every image is built reproducibly and
-# pushed to ghcr.io/<owner>/<name>:<tag>, gets an SPDX SBOM (syft) and is
-# signed with cosign keyless (this workflow's GitHub OIDC identity, Fulcio
-# and Rekor), the SBOM attached as a signed attestation; the chart is
-# pushed as an OCI artifact to ghcr.io/<owner>/charts/ployd and signed the
-# same way; every signature is verified before the GitHub release, whose
-# notes come from conventional commits. The steps are
-# hack/release/release.sh, which the CI job release-pipeline rehearses on
-# every pull request against a local registry with a throwaway key.
-# Actions and tools are pinned (tools: hack/release/tools.sh).
+# A v* tag builds, signs (cosign keyless), and publishes the images and the
+# chart to ghcr.io/thebluefowl, verifies the signatures, then cuts the release.
 name: Release
 
 on:
@@ -19,63 +11,142 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+env:
+  REGISTRY: ghcr.io/thebluefowl
+  # Identity every signature must carry: this workflow, run for a tag.
+  IDENTITY_RE: ^https://github\.com/thebluefowl/ployd/\.github/workflows/release\.yml@refs/tags/v
+  OIDC_ISSUER: https://token.actions.githubusercontent.com
 
 jobs:
-  release:
-    name: Signed images, SBOMs, chart and release notes
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
+  images:
+    name: Image ${{ matrix.image }}
+    runs-on: ubuntu-latest
     permissions:
-      contents: write # the GitHub release
-      packages: write # ghcr.io
-      id-token: write # cosign keyless: GitHub OIDC token for Fulcio
-    env:
-      VERSION: ${{ github.ref_name }}
-      SIGN_MODE: keyless
-      # The certificate's subject is this workflow at this tag.
-      CERT_IDENTITY: ${{ github.server_url }}/${{ github.workflow_ref }}
-      CERT_OIDC_ISSUER: https://token.actions.githubusercontent.com
-      OUT: dist/release
+      contents: read
+      packages: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep in step with GO_IMAGES and BUILDER_IMAGE in the Makefile.
+        image: [ployd-api, ployd-operator, ployd-build, fake-github, ployd-preflight, ployd-edge, ployd-builder]
     steps:
-      - uses: actions/checkout@v5.0.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
-          # The release notes walk back to the previous tag.
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+      - name: Commit time
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)" >> "$GITHUB_ENV"
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ${{ matrix.image == 'ployd-builder' && 'build/builder.Dockerfile' || 'build/go.Dockerfile' }}
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            CMD=${{ matrix.image }}
+            VERSION=${{ github.ref_name }}
+            COMMIT=${{ github.sha }}
+            SOURCE_DATE_EPOCH=${{ env.SOURCE_DATE_EPOCH }}
+          tags: ${{ env.REGISTRY }}/${{ matrix.image }}:${{ github.ref_name }}
+          # Fixed layer timestamps and no provenance attestation keep the digest stable.
+          outputs: type=image,push=true,rewrite-timestamp=true
+          provenance: false
+      - name: SBOM
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          image: ${{ env.REGISTRY }}/${{ matrix.image }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Sign and attest
+        env:
+          REF: ${{ env.REGISTRY }}/${{ matrix.image }}@${{ steps.build.outputs.digest }}
+        run: |
+          cosign sign --yes "$REF"
+          cosign attest --yes --type spdxjson --predicate sbom.spdx.json "$REF"
+
+  chart:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+      - name: Package, push and sign
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package charts/ployd --version "${TAG#v}" --app-version "$TAG"
+          digest=$(helm push "ployd-${TAG#v}.tgz" "oci://$REGISTRY/charts" 2>&1 | tee /dev/stderr | sed -n 's/^Digest: //p')
+          test -n "$digest"
+          cosign sign --yes "$REGISTRY/charts/ployd@$digest"
+
+  verify:
+    name: Verify signatures
+    needs: [images, chart]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+      - name: cosign verify
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          flags=(--certificate-identity-regexp "$IDENTITY_RE" --certificate-oidc-issuer "$OIDC_ISSUER")
+          for img in ployd-api ployd-operator ployd-build fake-github ployd-preflight ployd-edge ployd-builder; do
+            cosign verify "${flags[@]}" "$REGISTRY/$img:$TAG" > /dev/null
+            cosign verify-attestation --type spdxjson "${flags[@]}" "$REGISTRY/$img:$TAG" > /dev/null
+          done
+          cosign verify "${flags[@]}" "$REGISTRY/charts/ployd:${TAG#v}" > /dev/null
+
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
           fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-go@v6.0.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
-      - name: Registry (ghcr.io wants a lower-case owner)
-        run: echo "REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
-      - name: Release tools (pinned)
-        run: hack/release/tools.sh >> "$GITHUB_PATH"
-      - name: Sign in to ghcr.io
+      - name: ployd CLI binaries
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
         run: |
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - name: Build and push the images (reproducible)
-        timeout-minutes: 50
-        run: hack/release/release.sh images
-      - name: SBOMs
-        run: hack/release/release.sh sbom
-      - name: Sign the images and attest their SBOMs
-        run: hack/release/release.sh sign
-      - name: Package, push and sign the chart
-        run: hack/release/release.sh chart
-      - name: Verify every signature, attestation and tag
-        run: hack/release/release.sh verify
-      - name: Release notes
-        run: hack/release/release.sh notes
-      - name: GitHub release
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            os=${t%/*}; arch=${t#*/}; ext=; [[ $os == windows ]] && ext=.exe
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
+              -ldflags "-s -w -X github.com/thebluefowl/ployd/internal/version.Version=$TAG -X github.com/thebluefowl/ployd/internal/version.Commit=$GITHUB_SHA" \
+              -o "dist/ployd-$os-$arch$ext" ./cmd/ployd
+          done
+          (cd dist && sha256sum ./* > checksums.txt)
+      - name: GitHub Release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
         run: |
-          flags=(--verify-tag --title "$VERSION" --notes-file "$OUT/notes.md")
-          if [[ $VERSION == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" "${flags[@]}" \
-            "$OUT/images.txt" "$OUT/chart.txt" "$OUT/ployd-${VERSION#v}.tgz" "$OUT"/sbom/*.spdx.json
+          go run ./hack/changelog -to "$TAG" > notes.md
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md \
+            $([[ $TAG == *-* ]] && echo --prerelease) dist/*

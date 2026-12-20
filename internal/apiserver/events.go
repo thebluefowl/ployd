@@ -24,6 +24,8 @@ func (s *Server) auditTx(ctx context.Context, r *db.Repos, c *Caller, teamID, ac
 	a := db.AuditEvent{Action: action, TargetType: targetType, TargetID: targetID, Details: details, ActorType: "system"}
 	if c != nil {
 		switch {
+		case c.Workflow != "":
+			a.ActorType, a.ActorID = "workflow", &c.Workflow
 		case c.Token != nil:
 			a.ActorType, a.ActorID = "token", &c.Token.ID
 		case c.PlatformAdmin && (teamID == "" || !c.isMember(teamID)):

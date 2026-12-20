@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -87,5 +88,19 @@ func TestConfigOIDCFromEnv(t *testing.T) {
 	delete(env, "PLOYD_OIDC_ISSUER")
 	if c, err := configFromEnv(func(k string) string { return env[k] }); err != nil || c.OIDC != nil {
 		t.Fatalf("OIDC off: %+v %v", c.OIDC, err)
+	}
+}
+
+func TestHandlerPassesPrometheusAlertsToTheAPI(t *testing.T) {
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusAccepted) })
+	srv := httptest.NewServer(handler(api, nil))
+	defer srv.Close()
+	resp, err := http.Post(srv.URL+"/api/v2/alerts", "application/json", strings.NewReader("[]"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("POST /api/v2/alerts: %d", resp.StatusCode)
 	}
 }

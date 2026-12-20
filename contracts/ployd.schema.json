@@ -52,6 +52,84 @@
         "shutdown_grace": { "$ref": "#/$defs/duration", "description": "terminationGracePeriodSeconds; waitUntil work is drained within it. Default 90s for Next.js, 30s otherwise." }
       }
     },
+    "worker": {
+      "type": "object",
+      "description": "A long-running process with no HTTP port (a queue consumer), built from the repo like a Node server. Replaces [server].",
+      "additionalProperties": false,
+      "properties": {
+        "command": { "type": "string", "description": "Start command. Default: the start script." },
+        "replicas": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "Pods per environment. Default: the environment's (one for previews)." },
+        "shutdown_grace": { "$ref": "#/$defs/duration", "description": "terminationGracePeriodSeconds: the time to finish after SIGTERM. Default 30s." }
+      }
+    },
+    "image": {
+      "type": "object",
+      "description": "Deploy a prebuilt container image: nothing is built. The registry must be on the install's allowlist (ployd.imageRegistries). [server] says how it runs (port, health_path, start, shutdown_grace, route_timeout).",
+      "required": ["ref"],
+      "additionalProperties": false,
+      "properties": {
+        "ref": { "type": "string", "pattern": "^[^/]+/[^@]+(:[^:@/]+)?(@sha256:[0-9a-f]{64})?$", "description": "<registry-host>/<repository>:<tag> or @sha256:<digest>. A tag is resolved to its digest at each deploy; latest is refused." }
+      }
+    },
+    "manifests": {
+      "type": "object",
+      "description": "Deploy Kubernetes YAML or a Kustomize directory from the repo. The build renders it into a bundle the operator applies to the team namespace (production only). Objects must be in the team namespace (or name none) and of an allowed kind: Deployment, StatefulSet, Service (ClusterIP), ConfigMap, ServiceAccount, HorizontalPodAutoscaler, PodDisruptionBudget, Job, CronJob. Pods may not use hostPath, host namespaces, privileged mode or added capabilities. Ployd sets its labels on every object and adds the environment's variables to every container. Objects a later release no longer has are deleted. Replaces [server].",
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "description": "Directory with a kustomization.yaml, or with the YAML files (relative to the project root). Default: the root." },
+        "expose": { "$ref": "#/$defs/expose" }
+      }
+    },
+    "helm": {
+      "type": "object",
+      "description": "Deploy a Helm chart, rendered at build time like [manifests] (same guardrails, prune and rollback). Helm hooks are not run (skipped with a warning); chart CRDs are not installed.",
+      "required": ["chart"],
+      "additionalProperties": false,
+      "properties": {
+        "chart": { "type": "string", "description": "A chart directory in the repo, or oci://<registry-host>/<repository> (the registry must be on the install's ployd.chartRegistries)." },
+        "version": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$", "description": "The chart version; required for an oci:// chart, not allowed for one in the repo." },
+        "values": { "type": "array", "items": { "type": "string" }, "description": "Values files in the repo, merged in order (later wins)." },
+        "name": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 53, "description": "The Helm release name (.Release.Name). Default: the project's slug." },
+        "expose": { "$ref": "#/$defs/expose" }
+      }
+    },
+    "stateful": {
+      "type": "object",
+      "description": "A server app that keeps files on a persistent volume: a StatefulSet with one volume per replica. Built like a Node server, or from [image] when that is set. [server] says how it runs. Never scales to zero; a preview's volumes are deleted with it, production's are kept. Rollback switches the release and the data stays.",
+      "required": ["size", "mount_path"],
+      "additionalProperties": false,
+      "properties": {
+        "size": { "type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi|Ti)$", "description": "Size of each replica's volume, e.g. \"5Gi\". Capped by the team's storage quota." },
+        "mount_path": { "type": "string", "pattern": "^/[A-Za-z0-9._/-]*$", "description": "Where the volume is mounted in the container." },
+        "replicas": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Pods, rolled out in order. Default 1." }
+      }
+    },
+    "sidecars": {
+      "type": "array",
+      "maxItems": 8,
+      "description": "Extra containers next to the main one (server, image, worker or stateful). They share the pod's network: the main container reaches a sidecar on localhost. The image's registry must be on the install's allowlist (ployd.imageRegistries); a tag is resolved to its digest at each deploy. No privileges, no host access.",
+      "items": {
+        "type": "object",
+        "required": ["name", "image"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z]([-a-z0-9]{0,30}[a-z0-9])?$", "description": "Container name; \"app\" is the main container's." },
+          "image": { "type": "string", "pattern": "^[^/]+/[^@]+(:[^:@/]+)?(@sha256:[0-9a-f]{64})?$", "description": "<registry-host>/<repository>:<tag> or @sha256:<digest>. latest is refused." },
+          "command": { "type": "array", "items": { "type": "string" }, "description": "Overrides the image's entrypoint, as an argv list (no shell)." },
+          "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Plain environment variables. Not for secrets." },
+          "ports": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 }, "maxItems": 8 },
+          "resources": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "cpu": { "type": "string", "description": "CPU request, e.g. \"100m\". Default 50m." },
+              "memory": { "type": "string", "description": "Memory request and limit, e.g. \"128Mi\". Default 64Mi." }
+            }
+          },
+          "start_before": { "type": "boolean", "description": "Run as a native sidecar that starts, and is ready, before the main container. Default false." }
+        }
+      }
+    },
     "deploy": {
       "type": "object",
       "additionalProperties": false,
@@ -130,6 +208,16 @@
     }
   },
   "$defs": {
+    "expose": {
+      "type": "object",
+      "description": "The Service of the bundle that takes HTTP traffic; Ployd routes the environment's hostnames to it.",
+      "required": ["service", "port"],
+      "additionalProperties": false,
+      "properties": {
+        "service": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "One of the Service's ports." }
+      }
+    },
     "duration": {
       "type": "string",
       "description": "Go duration: \"90s\", \"10m\", \"1h30m\".",

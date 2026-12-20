@@ -77,6 +77,11 @@ func projectToAPI(p db.Project, prodHostname string) apiv1.Project {
 	if p.Workload != nil {
 		out.Workload = new(apiv1.WorkloadType(*p.Workload))
 	}
+	out.Database, out.DatabaseSeedPreviews = new(apiv1.ProjectDatabaseNone), new(p.DatabaseSeedPreviews)
+	out.GithubWriteAccess = new(p.GithubWriteAccess)
+	if p.Database != nil {
+		out.Database = new(apiv1.ProjectDatabase(*p.Database))
+	}
 	out.Preview.Mode, out.Preview.Branch = apiv1.PreviewMode(p.PreviewMode), p.PreviewBranch
 	out.Protection.Previews, out.Protection.Production = p.ProtectPreviews, p.ProtectProduction
 	return out
@@ -94,6 +99,15 @@ func envToAPI(e db.Environment) apiv1.Environment {
 		CurrentReleaseId: e.CurrentReleaseID, LastRequestAt: e.LastRequestAt, CountsTowardCap: new(false),
 		CreatedAt: new(e.CreatedAt.UTC())}
 	out.Ref.Branch, out.Ref.PullRequest = e.RefBranch, e.RefPR
+	if e.DBSizeBytes != nil {
+		out.Database = &struct {
+			SizeBytes *int64  `json:"sizeBytes,omitempty"`
+			Warning   *string `json:"warning,omitempty"`
+		}{SizeBytes: e.DBSizeBytes}
+		if *e.DBSizeBytes > DatabaseWarnBytes {
+			out.Database.Warning = new("the database is over 250 MB: restores and cold starts slow down as it grows")
+		}
+	}
 	return out
 }
 
@@ -102,7 +116,7 @@ func buildToAPI(b db.Build) apiv1.Build {
 		Branch: b.Branch, PullRequest: b.PRNumber, FromFork: new(b.FromFork), Status: apiv1.BuildStatus(b.Status),
 		Trigger: apiv1.BuildTrigger(b.Trigger), TriggeredBy: b.TriggeredBy, BuildKey: b.BuildKey,
 		ReusedReleaseId: b.ReusedReleaseID, FailureReason: b.FailureReason, CreatedAt: b.CreatedAt.UTC(),
-		StartedAt: b.StartedAt, FinishedAt: b.FinishedAt}
+		StartedAt: b.StartedAt, FinishedAt: b.FinishedAt, QueueReason: b.QueueReason}
 }
 
 func releaseToAPI(r db.Release, env db.Environment, commitSHA string) apiv1.Release {
@@ -118,6 +132,10 @@ func releaseToAPI(r db.Release, env db.Environment, commitSHA string) apiv1.Rele
 }
 
 func envVarToAPI(v db.EnvVar, p db.Project) apiv1.EnvVar {
-	return apiv1.EnvVar{Id: v.ID, Key: v.Key, Kind: apiv1.EnvKind(v.Kind), Scope: v.Scope, UpdatedAt: v.UpdatedAt.UTC(),
+	out := apiv1.EnvVar{Id: v.ID, Key: v.Key, Kind: apiv1.EnvKind(v.Kind), Scope: v.Scope, UpdatedAt: v.UpdatedAt.UTC(),
 		UpdatedBy: v.UpdatedBy, ReachesBrowser: new(v.Kind == "runtime_public" && p.RuntimePublicEnv)}
+	if v.Source == db.SourceExternal && v.ExtStore != nil && v.ExtKey != nil {
+		out.External = &apiv1.ExternalSecretRef{Store: *v.ExtStore, Key: *v.ExtKey, Property: v.ExtProperty}
+	}
+	return out
 }

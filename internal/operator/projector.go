@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
+	"github.com/thebluefowl/ployd/internal/alerting"
 	"github.com/thebluefowl/ployd/internal/jobs"
 	"github.com/thebluefowl/ployd/internal/operator/workload"
 )
@@ -37,6 +40,9 @@ type Projector struct {
 	Store  *Store
 	// Network, when set, is applied to every team namespace.
 	Network *workload.NetworkRules
+	// AlertRules is where the Prometheus rule file goes (WP-20 b); the zero
+	// value turns it off.
+	AlertRules AlertRulesConfig
 	// Runs starts a command job's "run now" (outbox kind "job_run",
 	// CommandJobs.ApplyRun); nil drops those rows.
 	Runs func(ctx context.Context, runID string) error
@@ -61,6 +67,8 @@ func (p *Projector) Apply(ctx context.Context, kind, id string) error {
 		return p.ApplyJob(ctx, id)
 	case "domain":
 		return p.ApplyDomain(ctx, id)
+	case alerting.OutboxKind:
+		return p.ApplyAlertRules(ctx)
 	case jobs.OutboxJobRun:
 		if p.Runs != nil {
 			return p.Runs(ctx, id)
@@ -147,6 +155,20 @@ func (p *Projector) applyEnvironment(ctx context.Context, prj ProjectRow, env En
 	}
 	// Only previews sleep; production never does.
 	spec.Asleep = env.Asleep && env.Kind == string(v1alpha1.EnvironmentPreview)
+	if deref(prj.Database) == "sqlite" {
+		spec.Database = "sqlite"
+		if env.DBRestoreTo != nil && !env.DBRestoreApplied {
+			t := metav1.NewTime(env.DBRestoreTo.UTC())
+			spec.DatabaseRestoreTo = &t
+		}
+		if env.Kind == string(v1alpha1.EnvironmentPreview) && prj.DatabaseSeedPreviews {
+			id, err := p.Store.ProductionEnvironmentID(ctx, prj.ID)
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				return nil, err
+			}
+			spec.DatabaseSeedFrom = id
+		}
+	}
 	if env.CurrentReleaseID != nil {
 		spec.ReleaseRef = &v1alpha1.ObjectRef{Name: CRName(*env.CurrentReleaseID)}
 	}
@@ -213,7 +235,37 @@ func releaseCR(prj ProjectRow, env EnvironmentRow, rel ReleaseRow) (*v1alpha1.Re
 		spec.Workload.SPA = &v1alpha1.SPAWorkload{ManifestKey: ManifestKey(rel.ID)}
 	case v1alpha1.WorkloadNodeServer:
 		spec.Workload.NodeServer = nodeServerSpec(prj, rel)
+	case v1alpha1.WorkloadWorker:
+		ns := nodeServerSpec(prj, rel)
+		w := &v1alpha1.WorkerWorkload{Image: ns.Image, Command: ns.Command, TerminationGracePeriodSeconds: ns.TerminationGracePeriodSeconds}
+		if n, ok := number(rel.ResolvedConfig, "worker", "replicas"); ok && n > 0 && n <= 1000 {
+			w.Replicas = int32(n)
+		}
+		spec.Workload.Worker = w
+	case v1alpha1.WorkloadImage:
+		ns := nodeServerSpec(prj, rel)
+		spec.Workload.Image = &v1alpha1.ImageWorkload{Image: ns.Image, Command: ns.Command, Port: ns.Port, HealthPath: ns.HealthPath,
+			TerminationGracePeriodSeconds: ns.TerminationGracePeriodSeconds, RouteTimeoutSeconds: ns.RouteTimeoutSeconds}
+	case v1alpha1.WorkloadManifests, v1alpha1.WorkloadHelm:
+		b := bundleSpec(rel)
+		if spec.Workload.Type == v1alpha1.WorkloadHelm {
+			spec.Workload.Helm = b
+		} else {
+			spec.Workload.Manifests = b
+		}
+	case v1alpha1.WorkloadStateful:
+		ns := nodeServerSpec(prj, rel)
+		size, _ := str(rel.ResolvedConfig, "stateful", "size")
+		mount, _ := str(rel.ResolvedConfig, "stateful", "mountPath")
+		st := &v1alpha1.StatefulWorkload{Image: ns.Image, Command: ns.Command, Port: ns.Port, HealthPath: ns.HealthPath,
+			TerminationGracePeriodSeconds: ns.TerminationGracePeriodSeconds, RouteTimeoutSeconds: ns.RouteTimeoutSeconds,
+			Size: size, MountPath: mount}
+		if n, ok := number(rel.ResolvedConfig, "stateful", "replicas"); ok && n > 0 && n <= 100 {
+			st.Replicas = int32(n)
+		}
+		spec.Workload.Stateful = st
 	}
+	spec.Workload.Sidecars = sidecarSpecs(rel.ResolvedConfig)
 	if len(rel.ResolvedConfig) > 0 {
 		b, err := json.Marshal(rel.ResolvedConfig)
 		if err != nil {
@@ -229,6 +281,20 @@ func releaseCR(prj ProjectRow, env EnvironmentRow, rel ReleaseRow) (*v1alpha1.Re
 		ObjectMeta: metav1.ObjectMeta{Namespace: prj.Namespace, Name: CRName(rel.ID), Labels: l},
 		Spec:       spec,
 	}, nil
+}
+
+// bundleSpec is a manifests or helm release's bundle, from the resolved
+// config the build wrote (bundleKey, bundleDigest and the plan's expose).
+func bundleSpec(rel ReleaseRow) *v1alpha1.BundleWorkload {
+	cfg := rel.ResolvedConfig
+	b := &v1alpha1.BundleWorkload{}
+	b.BundleKey, _ = str(cfg, "bundleKey")
+	b.Digest, _ = str(cfg, "bundleDigest")
+	svc, _ := str(cfg, rel.Workload, "expose", "service")
+	if port, ok := number(cfg, rel.Workload, "expose", "port"); ok && svc != "" && port > 0 && port < 65536 {
+		b.Expose = &v1alpha1.BundleExpose{Service: svc, Port: int32(port)}
+	}
+	return b
 }
 
 // Grace periods (terminationGracePeriodSeconds) when ployd.toml sets no
@@ -292,6 +358,45 @@ func nodeServerSpec(prj ProjectRow, rel ReleaseRow) *v1alpha1.NodeServerWorkload
 	}
 	ns.StaticMounts = staticMounts(rel)
 	return ns
+}
+
+// sidecarSpecs are the plan's [[sidecars]] (resolved_config "sidecars"),
+// pinned by the scheduler (the CRD refuses one without a digest).
+func sidecarSpecs(cfg map[string]any) []v1alpha1.Sidecar {
+	list, _ := cfg["sidecars"].([]any)
+	var out []v1alpha1.Sidecar
+	for _, v := range list {
+		m, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		sc := v1alpha1.Sidecar{}
+		sc.Name, _ = str(m, "name")
+		sc.Image, _ = str(m, "pinned")
+		sc.CPU, _ = str(m, "cpu")
+		sc.Memory, _ = str(m, "memory")
+		sc.StartBefore, _ = m["startBefore"].(bool)
+		for _, c := range anySlice(m["command"]) {
+			sc.Command = append(sc.Command, fmt.Sprint(c))
+		}
+		for _, p := range anySlice(m["ports"]) {
+			if f, ok := p.(float64); ok {
+				sc.Ports = append(sc.Ports, int32(f)) //nolint:gosec // the plan bounds ports to 1-65535
+			}
+		}
+		if env, ok := m["env"].(map[string]any); ok {
+			for _, k := range slices.Sorted(maps.Keys(env)) {
+				sc.Env = append(sc.Env, v1alpha1.SidecarEnv{Name: k, Value: fmt.Sprint(env[k])})
+			}
+		}
+		out = append(out, sc)
+	}
+	return out
+}
+
+func anySlice(v any) []any {
+	l, _ := v.([]any)
+	return l
 }
 
 // StaticPrefix is the path prefix of Next.js's build assets.

@@ -43,6 +43,9 @@
 //   - External databases (WP-23, dbcheck.go): each reachability test
 //     ployd-api asks for runs as a short-lived Job in the team namespace;
 //     linked connections join the runtime env (Store.RuntimeEnv).
+//   - Alert rules (alertrules.go, WP-20 b): the outbox kind "alert_rules"
+//     writes every enabled rule into the ConfigMap ployd-alert-rules, the
+//     rule file of the bundled Prometheus, and asks it to reload.
 //   - The PloydConfig controller owns the shared Gateway "ployd", its
 //     HTTP-to-HTTPS redirect and the wildcard Certificate "ployd-wildcard".
 package operator
@@ -83,6 +86,8 @@ type Config struct {
 	CommandJobs CommandJobConfig
 	// DBCheck configures external database reachability tests (WP-23).
 	DBCheck DBCheckConfig
+	// AlertRules is where alert rules are written (WP-20 b).
+	AlertRules AlertRulesConfig
 	// OutboxPoll and Resync: see Outbox.
 	OutboxPoll time.Duration
 	Resync     time.Duration
@@ -101,7 +106,7 @@ type DBCheckConfig struct {
 
 // Setup adds the controllers and the outbox reconciler to mgr.
 func Setup(mgr ctrl.Manager, store *Store, cfg Config) error {
-	p := &Projector{Client: mgr.GetClient(), Store: store, Network: cfg.Workloads.Network}
+	p := &Projector{Client: mgr.GetClient(), Store: store, Network: cfg.Workloads.Network, AlertRules: cfg.AlertRules}
 	var cs kubernetes.Interface
 	clientset := func() (kubernetes.Interface, error) {
 		if cs != nil {

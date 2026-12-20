@@ -69,6 +69,12 @@ type GitHub interface {
 	Permission(ctx context.Context, installationID int64, owner, name, login string) (string, error)
 	// BranchHead is the commit SHA a branch points at.
 	BranchHead(ctx context.Context, installationID int64, owner, name, branch string) (string, error)
+	// FileContent is a file at ref, or ErrFileNotFound (WP-26).
+	FileContent(ctx context.Context, installationID int64, owner, name, ref, path string) ([]byte, error)
+	// OpenPullRequest commits one file to a new branch and opens a pull
+	// request for it; needs the App's Contents and Pull requests write
+	// permissions (WP-26).
+	OpenPullRequest(ctx context.Context, installationID int64, owner, name string, in PullRequestSpec) (PullRequestRef, error)
 
 	// AuthorizeURL is where to send the browser to sign in.
 	AuthorizeURL(state, redirectURI string) string

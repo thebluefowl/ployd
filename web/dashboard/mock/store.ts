@@ -693,7 +693,7 @@ export class MockStore {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(c.key)) throw new MockError(400, "bad_request", `${c.key} is not a valid variable name`);
     if (!/^(production|preview|branch:.+)$/.test(c.scope)) throw new MockError(400, "bad_request", `${c.scope} is not a valid scope`);
     if ([...this.envVars.values()].some((v) => v.projectId === projectId && v.key === c.key && v.scope === c.scope)) throw new MockError(409, "conflict", `${c.key} is already set for ${c.scope}`);
-    const v = { id: newId("var"), projectId, key: c.key, value: c.value, kind: c.kind, scope: c.scope, updatedAt: now(), updatedBy: this.me.user.id };
+    const v = { id: newId("var"), projectId, key: c.key, value: c.value ?? "", kind: c.kind, scope: c.scope, updatedAt: now(), updatedBy: this.me.user.id };
     this.envVars.set(v.id, v);
     return this.view(v);
   }

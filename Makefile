@@ -37,6 +37,10 @@ build: ## Build Go, Rust and TS
 	$(CARGO) build --workspace
 	$(PNPM) -r run build
 
+.PHONY: cli
+cli: ## Build the ployd CLI into bin/ployd
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-X github.com/thebluefowl/ployd/internal/version.Version=$(VERSION) -X github.com/thebluefowl/ployd/internal/version.Commit=$(COMMIT)" -o bin/ployd ./cmd/ployd
+
 .PHONY: test
 test: test-go test-rust test-ts ## Run all unit tests
 
@@ -135,6 +139,10 @@ image-builder: ## Build the builder pod image as $(IMAGE_REPO)/$(BUILDER_IMAGE):
 	  --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) \
 	  -t $(IMAGE_REPO)/$(BUILDER_IMAGE):$(IMAGE_TAG) .
 
+.PHONY: changelog
+changelog: ## Print release notes since the previous tag
+	$(GO) run ./hack/changelog
+
 .PHONY: kind-up
 kind-up: ## Create the kind cluster with Envoy Gateway, cert-manager and SeaweedFS
 	hack/kind-up.sh
@@ -166,6 +174,10 @@ kind-up-small: ## Create a 3-node kind cluster with the small profile's prerequi
 e2e-install-small: kind-load ## helm install the small profile on the kind-up-small cluster: Ready < 5 min, idle footprint
 	PLOYD_E2E_PROFILE=small PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
 	  $(GO) test -tags e2e -count=1 -timeout 20m -v -run TestInstallSmallProfile ./test/e2e/...
+
+.PHONY: e2e-upgrade
+e2e-upgrade: ## WP-33: upgrade from the previous release (latest v* tag, else origin/main) under load (make kind-up first)
+	hack/e2e-upgrade.sh $(PREV_REF)
 
 .PHONY: footprint-baseline
 footprint-baseline: ## Rewrite charts/ployd/footprint/small.json from the small profile (needs helm)
@@ -208,7 +220,3 @@ e2e-next: kind-load ## WP-15 Next.js and NestJS e2e on the kind cluster (run mak
 e2e-drain-jobs: kind-load ## WP-16 waitUntil drain and WP-19a HTTP jobs e2e on the kind cluster (run make kind-up first)
 	PLOYD_E2E_DRAIN=1 PLOYD_E2E_JOBS=1 PLOYD_IMAGE_REPO=$(IMAGE_REPO) PLOYD_IMAGE_TAG=$(IMAGE_TAG) \
 	  $(GO) test -tags e2e -count=1 -timeout 38m -v -run 'TestWaitUntilSurvivesADeploy|TestHTTPJobs' ./test/e2e/...
-
-.PHONY: release-rehearsal
-release-rehearsal: ## WP-34: the release pipeline against a local registry with a throwaway cosign key (needs docker and a registry, e.g. docker run -d -p 5000:5000 registry:3.0.0)
-	PLOYD_E2E_RELEASE=1 $(GO) test -tags e2e -count=1 -timeout 60m -v ./test/release/...

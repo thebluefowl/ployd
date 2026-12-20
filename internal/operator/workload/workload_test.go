@@ -12,6 +12,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -55,6 +56,15 @@ func TestDriversConform(t *testing.T) {
 	})
 	t.Run("node-server", func(t *testing.T) {
 		drivertest.Run(t, drivertest.Case{Driver: workload.NodeServer{}, Input: nodeInput()})
+	})
+	t.Run("worker", func(t *testing.T) {
+		drivertest.Run(t, drivertest.Case{Driver: workload.Worker{}, Input: workerInput(), Headless: true})
+	})
+	t.Run("image", func(t *testing.T) {
+		drivertest.Run(t, drivertest.Case{Driver: workload.Image{}, Input: imageInput()})
+	})
+	t.Run("node-server with SQLite", func(t *testing.T) {
+		drivertest.Run(t, drivertest.Case{Driver: sqliteDriver(), Input: sqliteInput()})
 	})
 }
 
@@ -150,13 +160,35 @@ func TestNodeServerRender(t *testing.T) {
 	}
 }
 
+// An external Secret is read after the env Secret, and a rotated value
+// (another hash) changes the pod template, so the pods roll.
+func TestNodeServerExternalSecret(t *testing.T) {
+	template := func(hash string) corev1.PodTemplateSpec {
+		in := nodeInput()
+		in.EnvSecret, in.EnvHash, in.ExternalSecret, in.ExternalHash = "env-x", "h1", "env-x-ext", hash
+		objs, err := workload.NodeServer{}.Render(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return find[*appsv1.Deployment](objs).Spec.Template
+	}
+	a, same, rotated := template("e1"), template("e1"), template("e2")
+	from := a.Spec.Containers[0].EnvFrom
+	if len(from) != 2 || from[0].SecretRef.Name != "env-x" || from[1].SecretRef.Name != "env-x-ext" ||
+		a.Annotations[workload.AnnotationExternalEnvHash] != "e1" {
+		t.Fatal(from, a.Annotations)
+	}
+	if !equality.Semantic.DeepEqual(a, same) || equality.Semantic.DeepEqual(a, rotated) {
+		t.Fatal("the template changes with the external hash and only with it")
+	}
+}
+
 func TestNodeServerVariants(t *testing.T) {
 	grace := int64(90)
 	in := nodeInput()
 	in.Release.Spec.Workload.NodeServer.HealthPath = ""
 	in.Release.Spec.Workload.NodeServer.TerminationGracePeriodSeconds = &grace
 	in.Release.Spec.Workload.NodeServer.RouteTimeoutSeconds = 120
-	in.Features.SQLite = true
 	objs, _ := workload.NodeServer{}.Render(in)
 	dep := find[*appsv1.Deployment](objs)
 	if dep.Spec.Template.Spec.Containers[0].ReadinessProbe.TCPSocket == nil {
@@ -164,9 +196,6 @@ func TestNodeServerVariants(t *testing.T) {
 	}
 	if *dep.Spec.Template.Spec.TerminationGracePeriodSeconds != 90 {
 		t.Fatal("grace from the release")
-	}
-	if find[*autoscalingv2.HorizontalPodAutoscaler](objs) != nil || dep.Spec.Replicas == nil || *dep.Spec.Replicas != 1 {
-		t.Fatal("SQLite: one pod, no HPA")
 	}
 	route := find[*unstructured.Unstructured](objs)
 	to, _, _ := unstructured.NestedString(route.Object["spec"].(map[string]any)["rules"].([]any)[0].(map[string]any), "timeouts", "request")

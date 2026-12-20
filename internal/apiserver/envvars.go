@@ -4,15 +4,16 @@
 package apiserver
 
 import (
-	"bufio"
+	"context"
 	"errors"
 	"net/http"
 	"regexp"
-	"strconv"
+	"slices"
 	"strings"
 
 	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
 	"github.com/thebluefowl/ployd/internal/db"
+	"github.com/thebluefowl/ployd/internal/vercelimport"
 )
 
 var envKeyRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -47,6 +48,30 @@ func checkEnvVar(p db.Project, key, kind, scope, value string) error {
 		return errBadRequest("value is longer than 64 KiB")
 	}
 	return nil
+}
+
+// checkExternal validates an env var that references an External Secrets
+// Operator store: runtime only (builds do not read ESO), and only a store
+// the platform admin allowed.
+func (s *Server) checkExternal(ctx context.Context, ext apiv1.ExternalSecretRef, kind string) error {
+	if kind != "runtime" {
+		return errBadRequest("an external secret must be a runtime variable")
+	}
+	info, err := s.cfg.Install.Get(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(info.ExternalStores, ext.Store) {
+		return errBadRequest("store " + ext.Store + " is not allowed; ask a platform admin to add it to PloydConfig spec.externalSecrets.allowedStores")
+	}
+	if ext.Key == "" || len(ext.Key) > 1024 || (ext.Property != nil && len(*ext.Property) > 256) {
+		return errBadRequest("external key is required (at most 1024 bytes) and property at most 256")
+	}
+	return nil
+}
+
+func externalVar(ext apiv1.ExternalSecretRef) db.EnvVar {
+	return db.EnvVar{Source: db.SourceExternal, ExtStore: &ext.Store, ExtKey: &ext.Key, ExtProperty: ext.Property}
 }
 
 // maxBranchName bounds a branch:<name> scope (git allows much longer
@@ -102,15 +127,29 @@ func (s *Server) CreateEnvVar(w http.ResponseWriter, r *http.Request, _ apiv1.Pr
 		s.fail(w, r, err)
 		return
 	}
-	if err := checkEnvVar(p, in.Key, string(in.Kind), in.Scope, in.Value); err != nil {
+	if (in.Value == nil) == (in.External == nil) {
+		s.fail(w, r, errBadRequest("set exactly one of value and external"))
+		return
+	}
+	nv := db.EnvVar{ProjectID: p.ID, Key: in.Key, Kind: string(in.Kind), Scope: in.Scope, UpdatedBy: optString(c.ActorID())}
+	if in.External != nil {
+		e := externalVar(*in.External)
+		nv.Source, nv.ExtStore, nv.ExtKey, nv.ExtProperty = e.Source, e.ExtStore, e.ExtKey, e.ExtProperty
+	} else {
+		nv.Value = *in.Value
+	}
+	err := checkEnvVar(p, in.Key, string(in.Kind), in.Scope, nv.Value)
+	if err == nil && in.External != nil {
+		err = s.checkExternal(ctx, *in.External, string(in.Kind))
+	}
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	var v db.EnvVar
-	err := s.store.WithTx(ctx, func(rp *db.Repos) error {
+	err = s.store.WithTx(ctx, func(rp *db.Repos) error {
 		var err error
-		v, err = rp.EnvVars.Create(ctx, db.EnvVar{ProjectID: p.ID, Key: in.Key, Kind: string(in.Kind), Scope: in.Scope,
-			Value: in.Value, UpdatedBy: optString(c.ActorID())})
+		v, err = rp.EnvVars.Create(ctx, nv)
 		if errors.Is(err, db.ErrConflict) {
 			return errConflict("conflict", in.Key+" is already set for "+in.Scope)
 		}
@@ -118,7 +157,7 @@ func (s *Server) CreateEnvVar(w http.ResponseWriter, r *http.Request, _ apiv1.Pr
 			return err
 		}
 		return s.auditTx(ctx, rp, c, p.TeamID, "env_var.create", "env_var", v.ID,
-			map[string]any{"key": v.Key, "scope": v.Scope, "kind": v.Kind})
+			map[string]any{"key": v.Key, "scope": v.Scope, "kind": v.Kind, "source": v.Source})
 	})
 	if err != nil {
 		s.fail(w, r, err)
@@ -159,11 +198,26 @@ func (s *Server) UpdateEnvVar(w http.ResponseWriter, r *http.Request, _ string) 
 		if err := checkEnvVar(*t.Project, cur.Key, kind, cur.Scope, value); err != nil {
 			return err
 		}
-		if v, err = rp.EnvVars.Update(ctx, cur.ID, value, kind, optString(c.ActorID())); err != nil {
+		switch {
+		case in.External != nil && in.Value != nil:
+			return errBadRequest("set at most one of value and external")
+		case in.External != nil:
+			if err := s.checkExternal(ctx, *in.External, kind); err != nil {
+				return err
+			}
+			e := externalVar(*in.External)
+			e.Kind = kind
+			v, err = rp.EnvVars.UpdateExternal(ctx, cur.ID, e, optString(c.ActorID()))
+		case cur.Source == db.SourceExternal && in.Value == nil:
+			return errBadRequest("an external variable changes only with a new external or a value")
+		default:
+			v, err = rp.EnvVars.Update(ctx, cur.ID, value, kind, optString(c.ActorID()))
+		}
+		if err != nil {
 			return err
 		}
 		return s.auditTx(ctx, rp, c, t.Project.TeamID, "env_var.update", "env_var", v.ID,
-			map[string]any{"key": v.Key, "scope": v.Scope, "kind": v.Kind, "valueChanged": in.Value != nil})
+			map[string]any{"key": v.Key, "scope": v.Scope, "kind": v.Kind, "source": v.Source, "valueChanged": in.Value != nil})
 	})
 	if err != nil {
 		s.fail(w, r, err)
@@ -194,16 +248,9 @@ func (s *Server) DeleteEnvVar(w http.ResponseWriter, r *http.Request, _ string) 
 // ImportEnvVars implements POST /projects/{project}/env-vars/import from
 // the contents of a .env file.
 func (s *Server) ImportEnvVars(w http.ResponseWriter, r *http.Request, _ apiv1.ProjectId) {
-	ctx := r.Context()
-	c, _ := CallerFrom(ctx)
-	p := *targetFrom(r).Project
 	var in apiv1.ImportEnvVarsJSONRequestBody
 	if err := decode(r, &in); err != nil {
 		s.fail(w, r, err)
-		return
-	}
-	if len(in.Dotenv) > 262144 {
-		s.fail(w, r, errBadRequest("dotenv is longer than 256 KiB"))
 		return
 	}
 	pairs, err := parseDotenv(in.Dotenv)
@@ -211,50 +258,7 @@ func (s *Server) ImportEnvVars(w http.ResponseWriter, r *http.Request, _ apiv1.P
 		s.fail(w, r, err)
 		return
 	}
-	for _, kv := range pairs {
-		if err := checkEnvVar(p, kv[0], string(in.Kind), in.Scope, kv[1]); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-	}
-	overwrite := in.Overwrite != nil && *in.Overwrite
-	res := struct {
-		Created []string `json:"created"`
-		Updated []string `json:"updated"`
-		Skipped []string `json:"skipped"`
-	}{[]string{}, []string{}, []string{}}
-	err = s.store.WithTx(ctx, func(rp *db.Repos) error {
-		existing, err := rp.EnvVars.ListByProject(ctx, p.ID)
-		if err != nil {
-			return err
-		}
-		byKey := map[string]db.EnvVar{}
-		for _, v := range existing {
-			if v.Scope == in.Scope {
-				byKey[v.Key] = v
-			}
-		}
-		for _, kv := range pairs {
-			cur, ok := byKey[kv[0]]
-			switch {
-			case !ok:
-				if _, err := rp.EnvVars.Create(ctx, db.EnvVar{ProjectID: p.ID, Key: kv[0], Kind: string(in.Kind),
-					Scope: in.Scope, Value: kv[1], UpdatedBy: optString(c.ActorID())}); err != nil {
-					return err
-				}
-				res.Created = append(res.Created, kv[0])
-			case overwrite:
-				if _, err := rp.EnvVars.Update(ctx, cur.ID, kv[1], string(in.Kind), optString(c.ActorID())); err != nil {
-					return err
-				}
-				res.Updated = append(res.Updated, kv[0])
-			default:
-				res.Skipped = append(res.Skipped, kv[0])
-			}
-		}
-		return s.auditTx(ctx, rp, c, p.TeamID, "env_var.import", "project", p.ID,
-			map[string]any{"scope": in.Scope, "created": res.Created, "updated": res.Updated})
-	})
+	res, err := s.importEnv(r.Context(), *targetFrom(r).Project, pairs, in.Scope, string(in.Kind), in.Overwrite != nil && *in.Overwrite)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -262,78 +266,65 @@ func (s *Server) ImportEnvVars(w http.ResponseWriter, r *http.Request, _ apiv1.P
 	writeJSON(w, http.StatusOK, res)
 }
 
-// parseDotenv reads KEY=VALUE lines: blank lines and # comments are
-// skipped, `export ` is allowed, double-quoted values understand \n, \t,
-// \" and \\, single-quoted values are literal, an unquoted value ends at
-// " #". A later duplicate key wins.
-func parseDotenv(src string) ([][2]string, error) {
-	var out [][2]string
-	idx := map[string]int{}
-	sc := bufio.NewScanner(strings.NewReader(src))
-	sc.Buffer(make([]byte, 0, 64*1024), 300*1024)
-	n := 0
-	for sc.Scan() {
-		n++
-		line := strings.TrimSpace(sc.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		line = strings.TrimPrefix(line, "export ")
-		key, val, ok := strings.Cut(line, "=")
-		key = strings.TrimSpace(key)
-		if !ok || !envKeyRE.MatchString(key) {
-			return nil, errBadRequest("line " + strconv.Itoa(n) + " is not KEY=VALUE")
-		}
-		val, err := dotenvValue(strings.TrimSpace(val))
-		if err != nil {
-			return nil, errBadRequest("line " + strconv.Itoa(n) + ": " + err.Error())
-		}
-		if i, dup := idx[key]; dup {
-			out[i][1] = val
-			continue
-		}
-		idx[key] = len(out)
-		out = append(out, [2]string{key, val})
+// parseDotenv parses a .env upload (at most 256 KiB).
+func parseDotenv(src string) ([]vercelimport.Pair, error) {
+	if len(src) > 262144 {
+		return nil, errBadRequest("dotenv is longer than 256 KiB")
 	}
-	if err := sc.Err(); err != nil {
-		return nil, errBadRequest("cannot read dotenv: " + err.Error())
+	pairs, err := vercelimport.ParseDotenv(src)
+	if err != nil {
+		return nil, errBadRequest(err.Error())
 	}
-	return out, nil
+	return pairs, nil
 }
 
-// dotenvValue reads one value: quoted (then anything after the closing
-// quote must be a comment) or bare (ending at " #").
-func dotenvValue(val string) (string, error) {
-	if val == "" || (val[0] != '"' && val[0] != '\'') {
-		if i := strings.Index(val, " #"); i >= 0 {
-			val = strings.TrimSpace(val[:i])
+type envImportResult struct {
+	Created []string `json:"created"`
+	Updated []string `json:"updated"`
+	Skipped []string `json:"skipped"`
+}
+
+// importEnv creates (or with overwrite updates) pairs in one scope, in one
+// transaction, and audits the keys, never the values.
+func (s *Server) importEnv(ctx context.Context, p db.Project, pairs []vercelimport.Pair, scope, kind string, overwrite bool) (envImportResult, error) {
+	c, _ := CallerFrom(ctx)
+	for _, kv := range pairs {
+		if err := checkEnvVar(p, kv.Key, kind, scope, kv.Value); err != nil {
+			return envImportResult{}, err
 		}
-		return val, nil
 	}
-	q := val[0]
-	var b strings.Builder
-	for i := 1; i < len(val); i++ {
-		c := val[i]
-		switch {
-		case c == q:
-			rest := strings.TrimSpace(val[i+1:])
-			if rest != "" && !strings.HasPrefix(rest, "#") {
-				return "", errors.New("text after the closing quote")
+	res := envImportResult{[]string{}, []string{}, []string{}}
+	err := s.store.WithTx(ctx, func(rp *db.Repos) error {
+		existing, err := rp.EnvVars.ListByProject(ctx, p.ID)
+		if err != nil {
+			return err
+		}
+		byKey := map[string]db.EnvVar{}
+		for _, v := range existing {
+			if v.Scope == scope {
+				byKey[v.Key] = v
 			}
-			return b.String(), nil
-		case c == '\\' && q == '"' && i+1 < len(val):
-			i++
-			switch val[i] {
-			case 'n':
-				b.WriteByte('\n')
-			case 't':
-				b.WriteByte('\t')
+		}
+		for _, kv := range pairs {
+			cur, ok := byKey[kv.Key]
+			switch {
+			case !ok:
+				if _, err := rp.EnvVars.Create(ctx, db.EnvVar{ProjectID: p.ID, Key: kv.Key, Kind: kind,
+					Scope: scope, Value: kv.Value, UpdatedBy: optString(c.ActorID())}); err != nil {
+					return err
+				}
+				res.Created = append(res.Created, kv.Key)
+			case overwrite:
+				if _, err := rp.EnvVars.Update(ctx, cur.ID, kv.Value, kind, optString(c.ActorID())); err != nil {
+					return err
+				}
+				res.Updated = append(res.Updated, kv.Key)
 			default:
-				b.WriteByte(val[i])
+				res.Skipped = append(res.Skipped, kv.Key)
 			}
-		default:
-			b.WriteByte(c)
 		}
-	}
-	return "", errors.New("unterminated quote")
+		return s.auditTx(ctx, rp, c, p.TeamID, "env_var.import", "project", p.ID,
+			map[string]any{"scope": scope, "created": res.Created, "updated": res.Updated})
+	})
+	return res, err
 }

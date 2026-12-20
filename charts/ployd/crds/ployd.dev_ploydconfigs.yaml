@@ -90,6 +90,55 @@ spec:
                 required:
                 - enabled
                 type: object
+              chartRegistries:
+                description: |-
+                  ChartRegistries are the OCI registries (host, or host/path prefix) a
+                  helm project may pull a chart from. Empty refuses chart references;
+                  charts inside the repo need no entry.
+                items:
+                  type: string
+                type: array
+              externalSecrets:
+                description: |-
+                  ExternalSecrets lists the External Secrets Operator stores teams may
+                  reference from env vars (WP-28). Only Helm or kubectl change it.
+                properties:
+                  allowedStores:
+                    description: |-
+                      AllowedStores are the only stores an env var may reference; a store
+                      not listed is refused by the API.
+                    items:
+                      description: |-
+                        ExternalSecretStore names an ESO ClusterSecretStore, or a SecretStore in
+                        every team namespace.
+                      properties:
+                        kind:
+                          default: ClusterSecretStore
+                          enum:
+                          - ClusterSecretStore
+                          - SecretStore
+                          type: string
+                        name:
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                type: object
+              imageRegistries:
+                description: |-
+                  ImageRegistries are the registries (host, or host/path prefix) a
+                  project may deploy prebuilt images from (workload type image). Empty
+                  refuses every image deploy. Like PlatformAdmins, only Helm or kubectl
+                  change it.
+                items:
+                  type: string
+                type: array
               mainDomain:
                 description: |-
                   MainDomain gives projects and previews hostnames (<project>.<domain>).
@@ -154,6 +203,11 @@ spec:
                     minimum: 0
                     type: integer
                 type: object
+              storageClass:
+                description: |-
+                  StorageClass of the volumes of stateful workloads; empty uses the
+                  cluster's default StorageClass.
+                type: string
               teamQuota:
                 description: |-
                   TeamQuota is the default limit of every team namespace (WP-18):
@@ -161,6 +215,21 @@ spec:
                   LimitRange, with a team's own overrides (teams.quota) on top. Set
                   from the chart's ployd.teamQuota and from PATCH /install.
                 properties:
+                  buildMinutes:
+                    description: |-
+                      BuildMinutes is the most build minutes a team may use in a calendar
+                      month (UTC); at the limit new builds queue. Enforced by ployd-build
+                      from the team's own override only (0: unlimited).
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  concurrentBuilds:
+                    description: |-
+                      ConcurrentBuilds is the most builds of the team running at once; the
+                      rest queue (0: unlimited). Team override only, like BuildMinutes.
+                    format: int32
+                    minimum: 0
+                    type: integer
                   cpu:
                     description: CPU is the namespace's total CPU requests (requests.cpu).
                     type: string

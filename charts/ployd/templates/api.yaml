@@ -38,6 +38,32 @@ spec:
             {{- include "ployd.env.githubWeb" . | nindent 12 }}
             {{- include "ployd.env.oidc" . | nindent 12 }}
             {{- include "ployd.env.edgeToken" . | nindent 12 }}
+            {{- if ne .Values.observability.level "off" }}
+            # The alert receiver is served only with this token (WP-20 b).
+            - name: PLOYD_ALERT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: ployd-alert-token
+                  key: token
+            {{- end }}
+            {{- with .Values.observability.smtp }}
+            {{- if .addr }}
+            # Email channels of alert rules (WP-20 b).
+            - name: PLOYD_SMTP_ADDR
+              value: {{ .addr | quote }}
+            - name: PLOYD_SMTP_FROM
+              value: {{ .from | quote }}
+            - name: PLOYD_SMTP_USERNAME
+              value: {{ .username | quote }}
+            {{- if .existingSecret }}
+            - name: PLOYD_SMTP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecret }}
+                  key: password
+            {{- end }}
+            {{- end }}
+            {{- end }}
             - name: PLOYD_INSTALL_CONFIG
               value: kubernetes
             - name: PLOYD_GRPC_ADDR
@@ -94,6 +120,11 @@ spec:
             - name: install-key
               mountPath: /var/run/ployd/install-key
               readOnly: true
+            {{- if and .Values.observability.auth.secretName .Values.observability.auth.ca }}
+            - name: observability-ca
+              mountPath: /var/run/ployd/observability-ca
+              readOnly: true
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /readyz
@@ -113,6 +144,12 @@ spec:
           secret:
             secretName: {{ include "ployd.secret.installKey" . }}
             optional: true
+        {{- if and .Values.observability.auth.secretName .Values.observability.auth.ca }}
+        - name: observability-ca
+          secret:
+            secretName: {{ .Values.observability.auth.secretName | quote }}
+            items: [{ key: ca.crt, path: ca.crt }]
+        {{- end }}
       {{- with .Values.api.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -147,7 +184,9 @@ spec:
       protocol: TCP
 ---
 # ployd-api reads the PloydConfig "ployd" (main domain, platform admins)
-# and writes its spec from PATCH /install (never platformAdmins).
+# and writes its spec from PATCH /install (never platformAdmins). It reads
+# the logs of environments' pods (observability off, WP-20): ployd-api
+# only ever selects pods by an environment's Ployd labels.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -159,6 +198,15 @@ rules:
   - apiGroups: ["ployd.dev"]
     resources: ["ploydconfigs"]
     verbs: ["get", "list", "watch", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["resourcequotas"]
+    verbs: ["list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

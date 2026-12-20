@@ -13,7 +13,11 @@
 // conformance suite in workload/drivertest.
 //
 // v1 drivers: spa (no pods; an HTTPRoute to ployd-edge) and node-server
-// (Deployment, Service, HTTPRoute, HPA; scale-to-zero for previews).
+// (Deployment, Service, HTTPRoute, HPA; scale-to-zero for previews); WP-29
+// adds worker (a Deployment with no port), image (node-server's objects
+// for a prebuilt image) and stateful (a StatefulSet with volumes). Sidecars
+// (sidecars.go) are not a driver: the drivers with a pod add a release's
+// extra containers to it.
 package workload
 
 import (
@@ -47,6 +51,14 @@ type Driver interface {
 	Endpoints(in Input) []Endpoint
 }
 
+// Pruner is implemented by drivers whose objects have names of their own
+// (manifests, helm), so the operator cannot find the ones a newer release
+// dropped by name: it deletes objects of these kinds that carry the
+// environment and bundle labels and are not in the new render.
+type Pruner interface {
+	PruneKinds() []client.Object
+}
+
 // Sleeper is implemented by drivers that can scale to zero (previews).
 // Sleep and Wake transform rendered objects; they never add or remove an
 // object kind the driver does not list in Kinds.
@@ -70,6 +82,11 @@ type Input struct {
 	// none. EnvHash changes when its content does; pods roll on a change.
 	EnvSecret string
 	EnvHash   string
+	// ExternalSecret names the Secret External Secrets Operator fills from
+	// the environment's external variables (WP-28), "" for none;
+	// ExternalHash is the hash of its data.
+	ExternalSecret string
+	ExternalHash   string
 	// Scaling is the replica policy for this environment.
 	Scaling Scaling
 	// Route is how the environment's hostnames reach it; nil means no route
@@ -79,6 +96,22 @@ type Input struct {
 	RolloutTimeoutSeconds int32
 	// Features are per-release switches later packages turn on.
 	Features Features
+	// Bundle is the release's manifest bundle (workload types manifests and
+	// helm), read from object storage by the operator.
+	Bundle []byte
+
+	// Storage is what a stateful workload's volumes are made with.
+	Storage Storage
+}
+
+// Storage is the install's and the team's say over persistent volumes.
+type Storage struct {
+	// Class is the StorageClass (PloydConfig spec.storageClass); "" uses
+	// the cluster's default.
+	Class string
+	// Quota is the team's storage quota (requests.storage) as a Kubernetes
+	// quantity, "" for none: a volume is never made larger than it.
+	Quota string
 }
 
 // Scaling is the replica policy. Production uses an HPA between Min and Max;
@@ -98,6 +131,10 @@ type Features struct {
 	// SQLite (WP-21): the app keeps a SQLite file, so it runs exactly one pod
 	// and gets no HPA.
 	SQLite bool
+	// PreDeploy is the release's pre-deploy command, for a SQLite app: it
+	// runs as an init container of the new pod on the restored file (empty
+	// for none, and for a rollback).
+	PreDeploy string
 }
 
 // Route attaches the environment's hostnames to the shared Gateway.

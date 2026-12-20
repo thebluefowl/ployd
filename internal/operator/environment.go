@@ -10,9 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"sync"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -27,7 +30,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
+	"github.com/thebluefowl/ployd/internal/bundle"
 	"github.com/thebluefowl/ployd/internal/operator/workload"
+	"github.com/thebluefowl/ployd/internal/teamquota"
 )
 
 // WorkloadConfig configures how environments run their releases (WP-13).
@@ -47,11 +52,19 @@ type WorkloadConfig struct {
 	Hooks workload.Hooks
 	// FeaturesOf turns on per-release features (SQLite, WP-21); nil: none.
 	FeaturesOf func(*v1alpha1.Release) workload.Features
+	// Bundles reads the manifest bundles of manifests and helm releases
+	// (WP-29) from object storage; nil refuses those releases.
+	Bundles BundleReader
 	// Network, when set, is the NetworkPolicy of every team namespace.
 	Network *workload.NetworkRules
 	// Inflight, when set, holds a preview's sleep until its pods report no
 	// pending waitUntil work or requests (WP-16, workload.InflightProbe).
 	Inflight PendingProbe
+}
+
+// BundleReader reads an object by key (internal/build/objstore.Store's Get).
+type BundleReader interface {
+	Get(ctx context.Context, key string) ([]byte, error)
 }
 
 // PendingProbe reads the pending work of an environment's pods.
@@ -84,6 +97,10 @@ type EnvironmentReconciler struct {
 	Workloads WorkloadConfig
 	// Keep is how many releases GC keeps (default KeepReleases).
 	Keep int
+
+	// bundles caches bundles by digest (content-addressed, so never stale).
+	bundleMu sync.Mutex
+	bundles  map[string][]byte
 }
 
 // phaseOf maps a Postgres environment state to the CR phase.
@@ -206,6 +223,11 @@ func (r *EnvironmentReconciler) serve(ctx context.Context, env *v1alpha1.Environ
 	drv workload.Driver, row EnvironmentRow) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
 	in, err := r.input(ctx, env, rel, drv, row)
+	var ext *externalPending
+	if errors.As(err, &ext) {
+		meta.SetStatusCondition(&env.Status.Conditions, cond(metav1.ConditionFalse, ext.Reason, ext.Message, env.Generation))
+		return ctrl.Result{RequeueAfter: externalWait}, nil
+	}
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -259,6 +281,19 @@ func (r *EnvironmentReconciler) serve(ctx context.Context, env *v1alpha1.Environ
 	}
 	rd := drv.Ready(in, live)
 	env.Status.ReadyReplicas = rd.ReadyReplicas
+	var requeue time.Duration
+	if in.ExternalSecret != "" {
+		requeue = externalRecheck // a rotated value rolls the pods
+	}
+	if in.Features.SQLite && rd.Ready && !asleep {
+		after, err := r.sqliteServing(ctx, env, row)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if requeue == 0 || after < requeue {
+			requeue = after
+		}
+	}
 
 	relRow, err := r.Store.Release(ctx, IDFromCRName(rel.Name))
 	if err != nil {
@@ -301,9 +336,9 @@ func (r *EnvironmentReconciler) serve(ctx context.Context, env *v1alpha1.Environ
 			return ctrl.Result{}, err
 		}
 		if row.State == "sleeping" {
-			return ctrl.Result{}, r.Store.SetState(ctx, row.ID, "running")
+			return ctrl.Result{RequeueAfter: requeue}, r.Store.SetState(ctx, row.ID, "running")
 		}
-		return ctrl.Result{}, nil
+		return ctrl.Result{RequeueAfter: requeue}, nil
 	case rd.Failed:
 		env.Status.Phase = v1alpha1.PhaseFailed
 		meta.SetStatusCondition(&env.Status.Conditions, cond(metav1.ConditionFalse, "RolloutFailed",
@@ -330,6 +365,33 @@ func (r *EnvironmentReconciler) serve(ctx context.Context, env *v1alpha1.Environ
 		meta.SetStatusCondition(&env.Status.Conditions, cond(metav1.ConditionFalse, "RollingOut", rd.Message, env.Generation))
 		return ctrl.Result{RequeueAfter: requeueRolling}, nil
 	}
+}
+
+// sqliteRecheck is how often a running SQLite app's database size is read.
+const sqliteRecheck = 5 * time.Minute
+
+// sqliteServing runs while a SQLite app serves: it records that a requested
+// restore was applied (the next render drops the request and the pod
+// restarts once more, to the latest state) and the file's size, which the
+// guard keeps in its Lease.
+func (r *EnvironmentReconciler) sqliteServing(ctx context.Context, env *v1alpha1.Environment, row EnvironmentRow) (time.Duration, error) {
+	if env.Spec.DatabaseRestoreTo != nil {
+		if err := r.Store.DBRestoreApplied(ctx, row.ID); err != nil {
+			return 0, err
+		}
+		if err := r.Projector.ApplyEnvironment(ctx, row.ID); err != nil {
+			return 0, err
+		}
+	}
+	var l coordinationv1.Lease
+	err := r.Reader.Get(ctx, types.NamespacedName{Namespace: env.Namespace, Name: env.Name + workload.SQLiteSuffix}, &l)
+	if err != nil {
+		return sqliteRecheck, client.IgnoreNotFound(err)
+	}
+	if n, err := strconv.ParseInt(l.Annotations[workload.AnnotationDBSize], 10, 64); err == nil {
+		return sqliteRecheck, r.Store.SetDBSize(ctx, row.ID, n)
+	}
+	return sqliteRecheck, nil
 }
 
 // pendingBeforeSleep says why a preview may not sleep yet: its pods still
@@ -422,12 +484,72 @@ func (r *EnvironmentReconciler) input(ctx context.Context, env *v1alpha1.Environ
 	if wc.FeaturesOf != nil {
 		in.Features = wc.FeaturesOf(rel)
 	}
-	if drv.Type() == v1alpha1.WorkloadNodeServer {
+	if env.Spec.Database == "sqlite" {
+		in.Features.SQLite = true
+		// The pre-deploy command runs in the new pod, on the restored file
+		// (a rollback skips it, as for every app).
+		if rel.Spec.Source != v1alpha1.SourceRollback {
+			in.Features.PreDeploy, _ = PreDeployOf(rel, 0)
+		}
+	}
+	if b := bundleOf(rel); b != nil {
+		if in.Bundle, err = r.bundle(ctx, b); err != nil {
+			return workload.Input{}, err
+		}
+	}
+	if drv.Type() == v1alpha1.WorkloadStateful {
+		if in.Storage, err = r.storage(ctx, &cfg, prj.TeamID); err != nil {
+			return workload.Input{}, err
+		}
+	}
+	if drv.Type() != v1alpha1.WorkloadSPA {
 		if in.EnvSecret, in.EnvHash, err = r.envSecret(ctx, env, rel, prj, row); err != nil {
+			return workload.Input{}, err
+		}
+		if in.ExternalSecret, in.ExternalHash, err = r.externalEnv(ctx, env, prj, row); err != nil {
 			return workload.Input{}, err
 		}
 	}
 	return in, nil
+}
+
+func bundleOf(rel *v1alpha1.Release) *v1alpha1.BundleWorkload {
+	if w := rel.Spec.Workload; w.Manifests != nil {
+		return w.Manifests
+	} else if w.Helm != nil {
+		return w.Helm
+	}
+	return nil
+}
+
+// bundle reads a release's manifest bundle, checked against its digest.
+func (r *EnvironmentReconciler) bundle(ctx context.Context, w *v1alpha1.BundleWorkload) ([]byte, error) {
+	r.bundleMu.Lock()
+	b, ok := r.bundles[w.Digest]
+	r.bundleMu.Unlock()
+	if ok {
+		return b, nil
+	}
+	if r.Workloads.Bundles == nil {
+		return nil, errors.New("manifests and helm releases need object storage (PLOYD_S3_ENDPOINT)")
+	}
+	b, err := r.Workloads.Bundles.Get(ctx, w.BundleKey)
+	if err != nil {
+		return nil, fmt.Errorf("reading bundle %s: %w", w.BundleKey, err)
+	}
+	if got := bundle.Digest(b); got != w.Digest {
+		return nil, fmt.Errorf("bundle %s has digest %s, not %s", w.BundleKey, got, w.Digest)
+	}
+	r.bundleMu.Lock()
+	if len(r.bundles) >= 32 {
+		clear(r.bundles)
+	}
+	if r.bundles == nil {
+		r.bundles = map[string][]byte{}
+	}
+	r.bundles[w.Digest] = b
+	r.bundleMu.Unlock()
+	return b, nil
 }
 
 // envSecret materialises the environment's runtime env (decrypted from
@@ -445,13 +567,12 @@ func (r *EnvironmentReconciler) envSecret(ctx context.Context, env *v1alpha1.Env
 	if err != nil {
 		return "", "", err
 	}
-	var dep appsv1.Deployment
-	err = r.Client.Get(ctx, types.NamespacedName{Namespace: env.Namespace, Name: env.Name}, &dep)
-	if err != nil && !apierrors.IsNotFound(err) {
+	tpl, err := r.podTemplate(ctx, env)
+	if err != nil {
 		return "", "", err
 	}
-	if err == nil && dep.Spec.Template.Labels[v1alpha1.LabelRelease] == rel.Spec.ID {
-		if h := dep.Spec.Template.Annotations[workload.AnnotationEnvHash]; h != "" {
+	if tpl != nil && tpl.Labels[v1alpha1.LabelRelease] == rel.Spec.ID {
+		if h := tpl.Annotations[workload.AnnotationEnvHash]; h != "" {
 			var sec corev1.Secret
 			err := r.Reader.Get(ctx, types.NamespacedName{Namespace: env.Namespace, Name: name}, &sec)
 			if err == nil && sec.Annotations[workload.AnnotationEnvHash] == h && sameKeys(sec.Data, values) {
@@ -479,6 +600,25 @@ func (r *EnvironmentReconciler) envSecret(ctx context.Context, env *v1alpha1.Env
 		return "", "", err
 	}
 	return name, h, nil
+}
+
+// podTemplate is the pod template of the environment's live Deployment (or
+// StatefulSet, for a SQLite app); nil when it has neither.
+func (r *EnvironmentReconciler) podTemplate(ctx context.Context, env *v1alpha1.Environment) (*corev1.PodTemplateSpec, error) {
+	key := types.NamespacedName{Namespace: env.Namespace, Name: env.Name}
+	var dep appsv1.Deployment
+	err := r.Client.Get(ctx, key, &dep)
+	if err == nil {
+		return &dep.Spec.Template, nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return nil, err
+	}
+	var sts appsv1.StatefulSet
+	if err = r.Client.Get(ctx, key, &sts); err == nil {
+		return &sts.Spec.Template, nil
+	}
+	return nil, client.IgnoreNotFound(err)
 }
 
 // sameKeys reports whether the Secret holds exactly the variables in values.
@@ -591,6 +731,49 @@ func (r *EnvironmentReconciler) prune(ctx context.Context, env *v1alpha1.Environ
 			}
 		}
 	}
+	return r.pruneBundle(ctx, env, keep)
+}
+
+// pruneBundle deletes the objects of a manifests or helm release a newer
+// release no longer has: those of the Pruner drivers' kinds that carry the
+// environment's and the bundle label and are not in keep.
+func (r *EnvironmentReconciler) pruneBundle(ctx context.Context, env *v1alpha1.Environment, keep []client.Object) error {
+	kept := map[string]bool{}
+	for _, o := range keep {
+		kept[kindName(r.Client.Scheme(), o)+"/"+o.GetName()] = true
+	}
+	done := map[string]bool{}
+	for _, t := range r.Drivers.Types() {
+		d, _ := r.Drivers.For(t)
+		p, ok := d.(workload.Pruner)
+		if !ok {
+			continue
+		}
+		for _, k := range p.PruneKinds() {
+			gvk, err := apiutil.GVKForObject(k, r.Client.Scheme())
+			if err != nil {
+				return err
+			}
+			if done[gvk.String()] {
+				continue
+			}
+			done[gvk.String()] = true
+			var l unstructured.UnstructuredList
+			l.SetGroupVersionKind(gvk.GroupVersion().WithKind(gvk.Kind + "List"))
+			if err := r.Client.List(ctx, &l, client.InNamespace(env.Namespace), client.MatchingLabels{
+				v1alpha1.LabelEnvironment: env.Spec.ID, v1alpha1.LabelBundle: "true"}); err != nil {
+				return err
+			}
+			for i := range l.Items {
+				o := &l.Items[i]
+				if !kept[gvk.GroupKind().String()+"/"+o.GetName()] {
+					if err := r.Client.Delete(ctx, o); client.IgnoreNotFound(err) != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
 	return nil
 }
 
@@ -628,6 +811,22 @@ func (r *EnvironmentReconciler) live(ctx context.Context, env *v1alpha1.Environm
 		l.Pods = append(l.Pods, &pods.Items[i])
 	}
 	return l, nil
+}
+
+// storage is what a stateful app's volumes are made with: the install's
+// StorageClass and the team's storage quota.
+func (r *EnvironmentReconciler) storage(ctx context.Context, cfg *v1alpha1.PloydConfig, teamID string) (workload.Storage, error) {
+	if cfg.Name == "" {
+		if err := r.Client.Get(ctx, types.NamespacedName{Name: PloydConfigName}, cfg); client.IgnoreNotFound(err) != nil && !meta.IsNoMatchError(err) {
+			return workload.Storage{}, err
+		}
+	}
+	team, err := r.Store.Team(ctx, teamID)
+	if err != nil {
+		return workload.Storage{}, err
+	}
+	q := teamquota.Effective(cfg.Spec.TeamQuota, teamquota.FromMap(team.Quota))
+	return workload.Storage{Class: cfg.Spec.StorageClass, Quota: q.Storage}, nil
 }
 
 // installTeamQuota is PloydConfig spec.teamQuota; cfg is the copy input

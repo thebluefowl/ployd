@@ -304,4 +304,21 @@ describe("mock API", () => {
     expect((await api("DELETE", `/db-connections/${kv.id}`)).status).toBe(204);
     expect((await api<{ items: unknown[] }>("GET", `/projects/${p}/db-links`)).data.items).toHaveLength(0);
   });
+
+  it("keeps workflows, names their secrets only, versions on a change and records manual runs", async () => {
+    const body = { name: "Notify", enabled: true, trigger: { type: "webhook", hmacSecret: "S" }, steps: [{ id: "post", type: "slack", input: { url: "{{secrets.S}}", text: "hi" } }], secrets: { S: "hunter2" } };
+    expect((await api("POST", `/teams/${team}/workflows`, { ...body, steps: [{ id: "Bad", type: "slack" }] })).status).toBe(400);
+    expect((await api("POST", `/teams/${team}/workflows`, { ...body, steps: [{ id: "post", type: "slack", input: { url: "{{secrets.S}}" } }] })).status).toBe(400);
+    const { status, data: w } = await api<{ id: string; version: number; secretNames: string[] }>("POST", `/teams/${team}/workflows`, body);
+    expect(status).toBe(201);
+    expect(w.secretNames).toEqual(["S"]);
+    expect(JSON.stringify((await api("GET", `/teams/${team}/workflows`)).data)).not.toContain("hunter2");
+    expect((await api<{ version: number }>("PUT", `/workflows/${w.id}`, { ...body, name: "Renamed" })).data.version).toBe(1);
+    expect((await api<{ version: number }>("PUT", `/workflows/${w.id}`, { ...body, trigger: { type: "manual" } })).data.version).toBe(2);
+    const { status: rs, data: run } = await api<{ id: string }>("POST", `/workflows/${w.id}/runs`, { x: 1 });
+    expect(rs).toBe(202);
+    expect((await api<{ items: unknown[] }>("GET", `/workflows/${w.id}/runs`)).data.items).toHaveLength(1);
+    expect((await api<{ attempts: unknown[] }>("GET", `/workflow-runs/${run.id}`)).data.attempts).toHaveLength(1);
+    expect((await api("DELETE", `/workflows/${w.id}`)).status).toBe(204);
+  });
 });

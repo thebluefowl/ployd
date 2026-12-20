@@ -11,6 +11,12 @@ const (
 	LabelRelease     = "ployd.dev/release"
 	LabelManagedBy   = "app.kubernetes.io/managed-by"
 	ManagedByValue   = "ployd"
+	// LabelBundle marks an object that came from a manifests or helm
+	// release's bundle: the operator prunes labelled objects a newer
+	// release no longer has.
+	LabelBundle = "ployd.dev/bundle"
+	// AnnotationBundleDigest records the bundle an object was applied from.
+	AnnotationBundleDigest = "ployd.dev/bundle-digest"
 
 	// AnnotationPaused stops the operator reconciling one object, for
 	// debugging. Remove it and the object is put back to match Postgres.

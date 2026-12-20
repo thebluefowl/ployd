@@ -1,0 +1,6 @@
+exit: 0
+--- stdout ---
+API_URL=""
+SECRET=""
+--- stderr ---
+values are sealed; wrote keys only (use --reveal --reason to read them, audited)

@@ -1,0 +1,4 @@
+exit: 0
+--- stdout ---
+updated API_URL (production, runtime)
+--- stderr ---

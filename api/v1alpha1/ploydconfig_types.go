@@ -27,6 +27,21 @@ type PloydConfigSpec struct {
 	// +kubebuilder:validation:MaxLength=253
 	// +kubebuilder:validation:Pattern=`^$|^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$`
 	PreviewDomain string `json:"previewDomain,omitempty"`
+	// ImageRegistries are the registries (host, or host/path prefix) a
+	// project may deploy prebuilt images from (workload type image). Empty
+	// refuses every image deploy. Like PlatformAdmins, only Helm or kubectl
+	// change it.
+	// +optional
+	ImageRegistries []string `json:"imageRegistries,omitempty"`
+	// ChartRegistries are the OCI registries (host, or host/path prefix) a
+	// helm project may pull a chart from. Empty refuses chart references;
+	// charts inside the repo need no entry.
+	// +optional
+	ChartRegistries []string `json:"chartRegistries,omitempty"`
+	// StorageClass of the volumes of stateful workloads; empty uses the
+	// cluster's default StorageClass.
+	// +optional
+	StorageClass string `json:"storageClass,omitempty"`
 	// MaxPreviews caps running server-app previews install-wide.
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:default=10
@@ -55,6 +70,31 @@ type PloydConfigSpec struct {
 	// values. Informational for the API and the admin area.
 	// +optional
 	Backup *BackupSpec `json:"backup,omitempty"`
+	// ExternalSecrets lists the External Secrets Operator stores teams may
+	// reference from env vars (WP-28). Only Helm or kubectl change it.
+	// +optional
+	ExternalSecrets *ExternalSecretsSpec `json:"externalSecrets,omitempty"`
+}
+
+// ExternalSecretsSpec is the External Secrets Operator (ESO) allowlist.
+type ExternalSecretsSpec struct {
+	// AllowedStores are the only stores an env var may reference; a store
+	// not listed is refused by the API.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	AllowedStores []ExternalSecretStore `json:"allowedStores,omitempty"`
+}
+
+// ExternalSecretStore names an ESO ClusterSecretStore, or a SecretStore in
+// every team namespace.
+type ExternalSecretStore struct {
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
+	// +kubebuilder:validation:Enum=ClusterSecretStore;SecretStore
+	// +kubebuilder:default=ClusterSecretStore
+	Kind string `json:"kind,omitempty"`
 }
 
 // TeamQuotaSpec limits one team namespace. Quantities are Kubernetes
@@ -79,6 +119,17 @@ type TeamQuotaSpec struct {
 	// +optional
 	// +kubebuilder:validation:Minimum=0
 	MaxReplicas int32 `json:"maxReplicas,omitempty"`
+	// BuildMinutes is the most build minutes a team may use in a calendar
+	// month (UTC); at the limit new builds queue. Enforced by ployd-build
+	// from the team's own override only (0: unlimited).
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	BuildMinutes int32 `json:"buildMinutes,omitempty"`
+	// ConcurrentBuilds is the most builds of the team running at once; the
+	// rest queue (0: unlimited). Team override only, like BuildMinutes.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	ConcurrentBuilds int32 `json:"concurrentBuilds,omitempty"`
 	// DefaultCPURequest, DefaultMemoryRequest and DefaultMemoryLimit are
 	// the LimitRange defaults of a container that names none.
 	// +optional

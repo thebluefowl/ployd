@@ -58,21 +58,27 @@ func TestOperatorClusterRoleCoversWhatItWatches(t *testing.T) {
 		"ployd.dev/ploydconfigs/finalizers": {"update"},
 		"ployd.dev/domains/finalizers":      {"update"},
 		"ployd.dev/jobs/finalizers":         {"update"},
+		// The operator applies its CRDs at start (WP-33).
+		"apiextensions.k8s.io/customresourcedefinitions": {"get", "create", "patch"},
 		// Team namespaces (WP-18).
 		"/namespaces":     {"get", "list", "watch", "create", "patch", "delete"},
 		"/resourcequotas": {"get", "list", "watch", "create", "patch", "delete"},
 		"/limitranges":    {"get", "list", "watch", "create", "patch", "delete"},
 		// Server apps (WP-13) and pre-deploy Jobs (WP-30).
-		"apps/deployments":                     all,
-		"/services":                            all,
-		"/secrets":                             all,
-		"/pods":                                {"get", "list"},
-		"/pods/log":                            {"get"},
-		"/events":                              {"create", "patch"},
-		"batch/jobs":                           all, // and command jobs (WP-19b), watched
-		"batch/cronjobs":                       all,
-		"autoscaling/horizontalpodautoscalers": all,
-		"networking.k8s.io/networkpolicies":    all,
+		"apps/deployments":                       all,
+		"apps/statefulsets":                      all, // SQLite apps (WP-21)
+		"/serviceaccounts":                       all,
+		"rbac.authorization.k8s.io/rolebindings": all,
+		"coordination.k8s.io/leases":             {"get"},
+		"/services":                              all,
+		"/secrets":                               all,
+		"/pods":                                  {"get", "list"},
+		"/pods/log":                              {"get"},
+		"/events":                                {"create", "patch"},
+		"batch/jobs":                             all, // and command jobs (WP-19b), watched
+		"batch/cronjobs":                         all,
+		"autoscaling/horizontalpodautoscalers":   all,
+		"networking.k8s.io/networkpolicies":      all,
 		// The Gateway, routes, edge and wake ReferenceGrants (WP-08,
 		// WP-16), custom domains' ListenerSets and Certificates (WP-17).
 		"gateway.networking.k8s.io/gateways":        all,
@@ -80,6 +86,8 @@ func TestOperatorClusterRoleCoversWhatItWatches(t *testing.T) {
 		"gateway.networking.k8s.io/referencegrants": all,
 		"gateway.networking.k8s.io/listenersets":    all,
 		"cert-manager.io/certificates":              all,
+		// Env vars backed by External Secrets Operator (WP-28).
+		"external-secrets.io/externalsecrets": all,
 	} {
 		want[res] = vs
 	}

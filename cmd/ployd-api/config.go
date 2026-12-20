@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,15 +13,21 @@ import (
 	"strings"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/thebluefowl/ployd/api/v1alpha1"
+	"github.com/thebluefowl/ployd/internal/alerting"
 	"github.com/thebluefowl/ployd/internal/apiserver"
 	"github.com/thebluefowl/ployd/internal/crypto/envelope"
 	"github.com/thebluefowl/ployd/internal/domains"
+	"github.com/thebluefowl/ployd/internal/metricsq"
+	"github.com/thebluefowl/ployd/internal/obsauth"
 	"github.com/thebluefowl/ployd/internal/oidc"
+	"github.com/thebluefowl/ployd/internal/runtimelogs"
 )
 
 // s3Config is the object storage the edge control server writes
@@ -70,6 +77,19 @@ type config struct {
 	DomainTarget     domains.TargetConfig
 	DomainNameserver string
 	DomainInterval   time.Duration
+	// Runtime logs (WP-20 a): PLOYD_OBSERVABILITY_LEVEL (off, lite, full,
+	// external) and PLOYD_LOKI_URL (empty: read pod logs from the
+	// Kubernetes API).
+	ObservabilityLevel, LokiURL string
+	// Metrics and alerts (WP-20 b): PLOYD_PROMETHEUS_URL (empty: current pod
+	// usage from metrics-server) and the mail server of email channels,
+	// PLOYD_SMTP_ADDR (host:port; empty turns email channels off),
+	// PLOYD_SMTP_FROM, PLOYD_SMTP_USERNAME, PLOYD_SMTP_PASSWORD.
+	PrometheusURL string
+	// AlertToken (PLOYD_ALERT_TOKEN) is the bearer token of the alert
+	// receiver; empty leaves the receiver off.
+	AlertToken string
+	SMTP       alerting.SMTP
 }
 
 func configFromEnv(get func(string) string) (config, error) {
@@ -102,6 +122,10 @@ func configFromEnv(get func(string) string) (config, error) {
 		S3: s3Config{Endpoint: get("PLOYD_S3_ENDPOINT"), Bucket: or("PLOYD_S3_BUCKET", "ployd"),
 			Region: or("PLOYD_S3_REGION", "us-east-1")},
 	}
+	c.ObservabilityLevel, c.LokiURL = or("PLOYD_OBSERVABILITY_LEVEL", "off"), get("PLOYD_LOKI_URL")
+	c.PrometheusURL, c.AlertToken = get("PLOYD_PROMETHEUS_URL"), get("PLOYD_ALERT_TOKEN")
+	c.SMTP = alerting.SMTP{Addr: get("PLOYD_SMTP_ADDR"), From: or("PLOYD_SMTP_FROM", "ployd@localhost"),
+		Username: get("PLOYD_SMTP_USERNAME"), Password: get("PLOYD_SMTP_PASSWORD")}
 	c.JobsOff = get("PLOYD_JOBS") == "off"
 	if v := get("PLOYD_JOB_HISTORY_DAYS"); v != "" {
 		d, err := strconv.Atoi(v)
@@ -206,4 +230,62 @@ func (c config) install(log *slog.Logger) (apiserver.InstallConfig, error) {
 		return nil, err
 	}
 	return &apiserver.KubeInstall{Client: cl}, nil
+}
+
+// logs returns where runtime logs are read from: Loki, else the Kubernetes
+// API; nil outside a cluster (the endpoints answer 501).
+func (c config) logs() (runtimelogs.Source, error) {
+	var kube kubernetes.Interface
+	if rc, err := rest.InClusterConfig(); err == nil {
+		if kube, err = kubernetes.NewForConfig(rc); err != nil {
+			return nil, err
+		}
+	}
+	auth, err := obsauth.FromEnv(os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	src := runtimelogs.New(c.ObservabilityLevel, c.LokiURL, kube, auth.Client(30*time.Second))
+	if l, ok := src.(*runtimelogs.Loki); ok {
+		l.Auth = auth
+	}
+	return src, nil
+}
+
+// metrics returns where metrics are read from: Prometheus, else metrics-server
+// through the Kubernetes API; nil outside a cluster (the endpoints answer 501).
+func (c config) metrics() (metricsq.Source, error) {
+	var kube kubernetes.Interface
+	if rc, err := rest.InClusterConfig(); err == nil {
+		if kube, err = kubernetes.NewForConfig(rc); err != nil {
+			return nil, err
+		}
+	}
+	return metricsq.New(c.ObservabilityLevel, c.PrometheusURL, kube, nil), nil
+}
+
+// quotaUsed reads what a team namespace's ResourceQuotas report in use (the
+// usage page's storage and pods); nil outside a cluster.
+func (c config) quotaUsed() (func(context.Context, string) (map[string]string, error), error) {
+	rc, err := rest.InClusterConfig()
+	if err != nil {
+		return nil, nil //nolint:nilerr // not in a cluster: the usage page says so
+	}
+	kube, err := kubernetes.NewForConfig(rc)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, namespace string) (map[string]string, error) {
+		list, err := kube.CoreV1().ResourceQuotas(namespace).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return nil, err
+		}
+		used := map[string]string{}
+		for _, q := range list.Items {
+			for name, v := range q.Status.Used {
+				used[string(name)] = v.String()
+			}
+		}
+		return used, nil
+	}, nil
 }

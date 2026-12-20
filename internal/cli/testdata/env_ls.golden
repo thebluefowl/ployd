@@ -1,0 +1,7 @@
+exit: 0
+--- stdout ---
+KEY      KIND     SCOPE       UPDATED
+API_URL  runtime  production  2026-01-02T03:04:05Z
+SECRET   build    production  2026-01-03T03:04:05Z
+missing (expected by .env.example): STRIPE_KEY
+--- stderr ---

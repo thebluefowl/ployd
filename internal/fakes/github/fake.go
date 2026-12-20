@@ -144,6 +144,7 @@ type Server struct {
 	heads     map[string]string  // full name + "#" + branch -> sha
 	pushed    map[string]string  // full name + "#" + branch -> last pushed sha
 	downloads map[string]download
+	pulls     map[string][]*Pull // full name -> pull requests opened through the API (pulls.go)
 
 	// OAuth users (oauth.go).
 	oauthClientID     string
@@ -200,6 +201,7 @@ func New(opts Options) *Server {
 		heads:             map[string]string{},
 		pushed:            map[string]string{},
 		downloads:         map[string]download{},
+		pulls:             map[string][]*Pull{},
 		oauthClientID:     opts.OAuthClientID,
 		oauthClientSecret: opts.OAuthClientSecret,
 		users:             map[string]*User{},

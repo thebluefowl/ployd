@@ -164,6 +164,51 @@ func (s *Server) WakeEnvironment(w http.ResponseWriter, r *http.Request, _ apiv1
 	writeJSON(w, http.StatusAccepted, s.envToAPI(ctx, e))
 }
 
+// DatabaseWarnBytes is the SQLite size above which an environment's database
+// carries a warning (250 MB).
+const DatabaseWarnBytes = 250 << 20
+
+// RestoreDatabase implements POST /environments/{environment}/database/restore:
+// the operator restores the environment's SQLite database to the timestamp.
+func (s *Server) RestoreDatabase(w http.ResponseWriter, r *http.Request, _ apiv1.EnvironmentId) {
+	ctx := r.Context()
+	c, _ := CallerFrom(ctx)
+	t := targetFrom(r)
+	var in apiv1.RestoreDatabaseJSONRequestBody
+	if err := decode(r, &in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if in.Timestamp.After(time.Now()) {
+		s.fail(w, r, errBadRequest("timestamp is in the future"))
+		return
+	}
+	if t.Project.Database == nil || t.Env.State == "deleted" {
+		s.fail(w, r, errConflict("conflict", "the environment has no SQLite database"))
+		return
+	}
+	err := s.store.WithTx(ctx, func(rp *db.Repos) error {
+		if err := rp.Environments.RequestDBRestore(ctx, t.Env.ID, in.Timestamp.UTC()); err != nil {
+			return err
+		}
+		if _, err := rp.Outbox.Enqueue(ctx, "environment", t.Env.ID); err != nil {
+			return err
+		}
+		return s.auditTx(ctx, rp, c, t.Project.TeamID, "environment.database.restore", "environment", t.Env.ID,
+			map[string]any{"timestamp": in.Timestamp.UTC().Format(time.RFC3339)})
+	})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	e, err := s.store.Environments.Get(ctx, t.Env.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, s.envToAPI(ctx, e))
+}
+
 // CreateShareLink implements POST /environments/{environment}/share-links:
 // a signed token for the hostname with an expiry, recorded in share_links.
 func (s *Server) CreateShareLink(w http.ResponseWriter, r *http.Request, _ apiv1.EnvironmentId) {

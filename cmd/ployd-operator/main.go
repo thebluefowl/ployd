@@ -6,7 +6,8 @@
 // are safe, serves Prometheus metrics and /healthz, /readyz.
 //
 // Postgres: PLOYD_DATABASE_URL. Only ployd-api migrates; the operator waits
-// until the schema it needs is there.
+// until the schema it needs is there. At start it applies the chart's CRDs
+// (server-side, forward only; --apply-crds, WP-33).
 package main
 
 import (
@@ -22,15 +23,19 @@ import (
 
 	"github.com/go-logr/logr"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	ploydchart "github.com/thebluefowl/ployd/charts/ployd"
 	"github.com/thebluefowl/ployd/internal/build/objstore"
 	"github.com/thebluefowl/ployd/internal/crypto/envelope"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/extdb"
 	"github.com/thebluefowl/ployd/internal/operator"
+	"github.com/thebluefowl/ployd/internal/operator/crds"
 	"github.com/thebluefowl/ployd/internal/operator/workload"
+	"github.com/thebluefowl/ployd/internal/sqliteguard"
 	"github.com/thebluefowl/ployd/internal/version"
 )
 
@@ -40,6 +45,11 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "dbcheck" {
 		os.Exit(extdb.Main())
 	}
+	// A SQLite app's pods run this binary as the guard, and its command jobs
+	// as the exec client (WP-21).
+	if len(os.Args) > 2 && os.Args[1] == "sqlite-guard" {
+		os.Exit(sqliteguard.Main(os.Args[2:]))
+	}
 	var (
 		metricsAddr = flag.String("metrics-addr", ":8080", "Prometheus metrics address")
 		probeAddr   = flag.String("health-addr", ":8081", "/healthz and /readyz address")
@@ -47,6 +57,7 @@ func main() {
 		namespace   = flag.String("namespace", envOr("POD_NAMESPACE", "ployd-system"), "the control-plane namespace (ployd-system)")
 		gw          = operator.GatewayConfig{}
 		keep        = flag.Int("keep-releases", operator.KeepReleases, "releases kept per environment besides pinned ones")
+		applyCRDs   = flag.Bool("apply-crds", true, "apply the CRDs embedded in this release at start (forward only)")
 		showVersion = flag.Bool("version", false, "print the version and exit")
 		wl          = operator.WorkloadConfig{}
 		minRep      = flag.Int("min-replicas", 1, "pods of a production server app at least (2 in the standard profile, 1 in small)")
@@ -57,6 +68,16 @@ func main() {
 		dbImage     = flag.String("dbcheck-image", os.Getenv("PLOYD_DBCHECK_IMAGE"), "image of the external database reachability test (ployd-operator's own)")
 		keyDir      = flag.String("install-key-dir", envOr("PLOYD_INSTALL_KEY_DIR", "/var/run/ployd/install-key"), "install key directory (decrypts runtime env)")
 	)
+	var alerts operator.AlertRulesConfig
+	flag.StringVar(&alerts.Namespace, "alert-rules-namespace", "", "namespace of the ConfigMap ployd-alert-rules (the Prometheus rule file); empty: alert rules are not projected")
+	flag.StringVar(&alerts.PrometheusURL, "prometheus-url", "", "Prometheus to reload after the rule file changes (bundled one only)")
+	flag.StringVar(&wl.NodeServer.SQLite.LitestreamImage, "litestream-image", os.Getenv("PLOYD_LITESTREAM_IMAGE"),
+		"Litestream image of SQLite apps (pinned by version); empty: SQLite apps are refused")
+	flag.StringVar(&wl.NodeServer.SQLite.GuardImage, "sqlite-guard-image", os.Getenv("PLOYD_DBCHECK_IMAGE"),
+		"image of the SQLite guard and exec client (ployd-operator's own)")
+	flag.StringVar(&wl.NodeServer.SQLite.ClusterRole, "sqlite-cluster-role", "ployd-sqlite",
+		"ClusterRole bound to a SQLite app's ServiceAccount (Leases, pods/exec)")
+	sqliteEgress := flag.String("sqlite-egress-cidrs", "", "comma-separated ranges a SQLite app's pod may reach besides the internet (the object store, the API server)")
 	flag.DurationVar(&wl.RolloutTimeout, "rollout-timeout", 5*time.Minute, "how long new pods may take to become ready before the deploy fails")
 	pre := operator.PreDeployConfig{}
 	flag.DurationVar(&pre.DefaultTimeout, "pre-deploy-timeout", operator.DefaultPreDeployTimeout,
@@ -87,20 +108,34 @@ func main() {
 	// without PLOYD_S3_ENDPOINT only its end is kept, in the event.
 	if s3, ok := objstore.FromEnv(); ok {
 		pre.Logs = s3
+		wl.Bundles = s3
+		sq := &wl.NodeServer.SQLite
+		sq.Endpoint, sq.Bucket, sq.Region, sq.AccessKey, sq.SecretKey = s3.Endpoint, s3.Bucket, s3.Region, s3.AccessKey, s3.SecretKey
 	}
+	wl.NodeServer.SQLite.EgressCIDRs = split(*sqliteEgress)
 	dbc := operator.DBCheckConfig{Image: *dbImage, DenyCIDRs: split(*blocked)}
-	if err := run(logger, *metricsAddr, *probeAddr, *leaderElect, *keyDir,
-		operator.Config{Gateway: gw, KeepReleases: *keep, Workloads: wl, PreDeploy: pre, DBCheck: dbc}); err != nil {
+	if err := run(logger, *metricsAddr, *probeAddr, *leaderElect, *keyDir, *applyCRDs,
+		operator.Config{Gateway: gw, KeepReleases: *keep, Workloads: wl, PreDeploy: pre, DBCheck: dbc, AlertRules: alerts,
+			CommandJobs: operator.CommandJobConfig{SQLiteExecImage: wl.NodeServer.SQLite.GuardImage}}); err != nil {
 		logger.Error(err, "ployd-operator stopped")
 		os.Exit(1)
 	}
 }
 
-func run(logger logr.Logger, metricsAddr, probeAddr string, leaderElect bool, keyDir string, cfg operator.Config) error {
+func run(logger logr.Logger, metricsAddr, probeAddr string, leaderElect bool, keyDir string, applyCRDs bool, cfg operator.Config) error {
 	ctx := ctrl.SetupSignalHandler()
 	url := os.Getenv("PLOYD_DATABASE_URL")
 	if url == "" {
 		return errors.New("PLOYD_DATABASE_URL is not set")
+	}
+	if applyCRDs {
+		c, err := client.New(ctrl.GetConfigOrDie(), client.Options{Scheme: crds.Scheme()})
+		if err != nil {
+			return err
+		}
+		if err := crds.Apply(ctx, c, ploydchart.CRDs, "crds", nil); err != nil {
+			return err
+		}
 	}
 	// The install key decrypts env vars into each server app's runtime
 	// Secret. Without it SPAs still deploy; a server app with env vars

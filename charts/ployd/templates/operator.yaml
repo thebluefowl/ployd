@@ -54,6 +54,11 @@ rules:
     resources: ["projects/finalizers", "environments/finalizers", "ploydconfigs/finalizers", "domains/finalizers",
                 "jobs/finalizers"]
     verbs: ["update"]
+  # WP-33: the operator applies the CRDs of its own release at start
+  # (server-side apply; get first, to refuse a downgrade).
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "create", "patch"]
   # Team namespaces ployd-t-<team-slug> (WP-18: watched, and deleted with
   # their team) and their ResourceQuota and LimitRange.
   - apiGroups: [""]
@@ -69,8 +74,24 @@ rules:
   # per-Environment env Secret), the team namespaces' NetworkPolicies, and
   # pods read to judge a rollout.
   - apiGroups: ["apps"]
-    resources: ["deployments"]
+    resources: ["deployments", "statefulsets"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # WP-21: a SQLite app's pod (StatefulSet) has a ServiceAccount bound to
+  # the ployd-sqlite ClusterRole below (the operator may bind exactly that
+  # role, not hold it); its Lease carries the database size.
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["rolebindings"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    verbs: ["bind"]
+    resourceNames: [{{ printf "%s-sqlite" (include "ployd.fullname" .) | quote }}]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get"]
   - apiGroups: [""]
     resources: ["services", "secrets"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
@@ -80,12 +101,25 @@ rules:
   # WP-30: the pre-deploy command runs as a Job in the team namespace; its
   # output is read from the pod's log. WP-19b: command jobs are CronJobs and
   # Jobs there (a Job CR owns them), watched to record each run.
+  # WP-28: env vars backed by External Secrets Operator. The operator writes
+  # the ExternalSecret of an environment; ESO writes the Secret it names.
+  - apiGroups: ["external-secrets.io"]
+    resources: ["externalsecrets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["batch"]
     resources: ["jobs", "cronjobs"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: [""]
     resources: ["pods/log"]
     verbs: ["get"]
+  # WP-29: the ConfigMaps and PodDisruptionBudgets of a manifests or helm
+  # bundle (its other kinds are above).
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["autoscaling"]
     resources: ["horizontalpodautoscalers"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
@@ -103,6 +137,27 @@ rules:
     resources: ["certificates"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   {{- end }}
+---
+# WP-21: what a SQLite app's ServiceAccount may do in its own namespace (a
+# RoleBinding the operator creates): hold its Lease (the guard sidecar) and
+# run a command job's command in its pod (the job's exec client).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "ployd.fullname" . }}-sqlite
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: operator
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "create", "update"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -203,6 +258,19 @@ spec:
             # External database reachability tests run this image as
             # `ployd-operator dbcheck` in the team namespace (WP-23).
             - --dbcheck-image={{ include "ployd.image" (dict "root" . "name" "ployd-operator") }}
+            {{- if has .Values.observability.level (list "lite" "full") }}
+            # The rule file of the bundled Prometheus, and its reload (WP-20 b).
+            - --alert-rules-namespace=ployd-observability
+            - --prometheus-url={{ include "ployd.observability.prometheusURL" . }}
+            {{- end }}
+            # WP-21: SQLite apps: Litestream sidecar, and the guard and exec
+            # client (this image).
+            - --litestream-image={{ .Values.workloads.sqlite.litestreamImage }}
+            - --sqlite-guard-image={{ include "ployd.image" (dict "root" . "name" "ployd-operator") }}
+            {{- with .Values.workloads.sqlite.egressCIDRs }}
+            - --sqlite-egress-cidrs={{ join "," . }}
+            {{- end }}
+            - --sqlite-cluster-role={{ include "ployd.fullname" . }}-sqlite
             - --network-policies={{ .Values.workloads.networkPolicies.enabled }}
             - --ingress-namespaces={{ join "," (prepend .Values.workloads.networkPolicies.ingressNamespaces .Release.Namespace) }}
             {{- with .Values.workloads.networkPolicies.blockedCIDRs }}

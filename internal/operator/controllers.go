@@ -23,6 +23,8 @@ import (
 
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
 	"github.com/thebluefowl/ployd/internal/operator/workload"
+	"github.com/thebluefowl/ployd/internal/operator/workload/helm"
+	"github.com/thebluefowl/ployd/internal/operator/workload/manifests"
 )
 
 // PloydConfigName is the one install-wide PloydConfig.
@@ -107,6 +109,14 @@ func (r *ReleaseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		status, reason, msg = metav1.ConditionTrue, "ManifestRecorded", w.SPA.ManifestKey
 	case w.NodeServer != nil && w.NodeServer.Image != "":
 		status, reason, msg = metav1.ConditionTrue, "ImageRecorded", w.NodeServer.Image
+	case w.Worker != nil && w.Worker.Image != "":
+		status, reason, msg = metav1.ConditionTrue, "ImageRecorded", w.Worker.Image
+	case w.Image != nil && w.Image.Image != "":
+		status, reason, msg = metav1.ConditionTrue, "ImageRecorded", w.Image.Image
+	case bundleOf(&rel) != nil:
+		status, reason, msg = metav1.ConditionTrue, "BundleRecorded", bundleOf(&rel).BundleKey
+	case w.Stateful != nil && w.Stateful.Image != "":
+		status, reason, msg = metav1.ConditionTrue, "ImageRecorded", w.Stateful.Image
 	}
 	return ctrl.Result{}, setReady(ctx, r.Client, &rel, &rel.Status.Conditions, nil, status, reason, msg)
 }
@@ -241,7 +251,7 @@ func setupControllers(mgr ctrl.Manager, store *Store, p *Projector, cfg Config) 
 		Watches(&v1alpha1.Release{}, envOfRelease).
 		Watches(&v1alpha1.PloydConfig{}, allEnvs)
 	cfgB := ctrl.NewControllerManagedBy(mgr).Named("ploydconfig").For(&v1alpha1.PloydConfig{})
-	envB = envB.Owns(&appsv1.Deployment{}).Owns(&corev1.Service{}).Owns(&autoscalingv2.HorizontalPodAutoscaler{})
+	envB = envB.Owns(&appsv1.Deployment{}).Owns(&appsv1.StatefulSet{}).Owns(&corev1.Service{}).Owns(&autoscalingv2.HorizontalPodAutoscaler{})
 	if cfg.Gateway.Enabled {
 		envB = envB.Owns(unstructuredOf(HTTPRouteGVK))
 		cfgB = cfgB.Owns(unstructuredOf(GatewayGVK)).Owns(unstructuredOf(CertificateGVK)).Owns(unstructuredOf(HTTPRouteGVK))
@@ -255,6 +265,12 @@ func setupControllers(mgr ctrl.Manager, store *Store, p *Projector, cfg Config) 
 	drivers, err := workload.NewRegistry(
 		workload.SPA{EdgeNamespace: cfg.Gateway.Namespace, EdgeService: cfg.Gateway.EdgeService, EdgePort: cfg.Gateway.EdgePort},
 		nodeServer,
+		workload.Worker{DefaultGraceSeconds: nodeServer.DefaultGraceSeconds, CPURequest: nodeServer.CPURequest,
+			CrashLoopRestarts: nodeServer.CrashLoopRestarts},
+		workload.Image{NodeServer: nodeServer},
+		manifests.Driver{CrashLoopRestarts: nodeServer.CrashLoopRestarts},
+		helm.New(nodeServer.CrashLoopRestarts),
+		workload.Stateful{NodeServer: nodeServer},
 	)
 	if err != nil {
 		return err

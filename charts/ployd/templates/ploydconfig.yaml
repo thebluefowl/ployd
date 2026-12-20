@@ -22,6 +22,17 @@ spec:
   previewDomain: {{ . | lower | quote }}
   {{- end }}
   maxPreviews: {{ .Values.ployd.maxPreviews }}
+  {{- with compact (.Values.ployd.imageRegistries | default list) }}
+  imageRegistries:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with compact (.Values.ployd.chartRegistries | default list) }}
+  chartRegistries:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.ployd.storageClass }}
+  storageClass: {{ . | quote }}
+  {{- end }}
   {{- with .Values.ployd.teamQuota }}
   # WP-18: the default quota of every team namespace (the operator renders
   # it as each namespace's ResourceQuota and LimitRange).
@@ -33,6 +44,14 @@ spec:
     {{ $k }}: {{ $v }}
     {{- end }}
     {{- end }}
+  {{- end }}
+  {{- with .Values.ployd.externalSecrets }}
+  {{- if .allowedStores }}
+  # WP-28: the External Secrets Operator stores env vars may reference.
+  externalSecrets:
+    allowedStores:
+      {{- toYaml .allowedStores | nindent 6 }}
+  {{- end }}
   {{- end }}
   {{- with .Values.ployd.retention }}
   retention:

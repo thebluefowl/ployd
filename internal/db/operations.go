@@ -4,6 +4,7 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -256,21 +257,28 @@ type Workflow struct {
 	Enabled   bool           `db:"enabled"`
 	CreatedAt time.Time      `db:"created_at"`
 	UpdatedAt time.Time      `db:"updated_at"`
+	Version   int            `db:"version"`
 }
 
-// WorkflowRun is one run of a workflow.
+// WorkflowRun is one run of a workflow. Definition is the workflow's
+// graph and trigger as they were when the run started (WP-25a).
 type WorkflowRun struct {
-	ID         string         `db:"id"`
-	WorkflowID string         `db:"workflow_id"`
-	Status     string         `db:"status"`
-	Input      map[string]any `db:"input"`
-	Output     map[string]any `db:"output"`
-	StartedAt  time.Time      `db:"started_at"`
-	FinishedAt *time.Time     `db:"finished_at"`
+	ID          string         `db:"id"`
+	WorkflowID  string         `db:"workflow_id"`
+	Status      string         `db:"status"`
+	Input       map[string]any `db:"input"`
+	Output      map[string]any `db:"output"`
+	StartedAt   time.Time      `db:"started_at"`
+	FinishedAt  *time.Time     `db:"finished_at"`
+	Version     int            `db:"version"`
+	Definition  map[string]any `db:"definition"`
+	TriggerKind string         `db:"trigger_kind"`
+	DedupeKey   *string        `db:"dedupe_key"`
+	Error       *string        `db:"error"`
 }
 
-// WorkflowRepo stores workflows and runs. Minimal: the workflow engine
-// (Phase 4) extends it.
+// WorkflowRepo stores workflows and runs (workflows.go has the engine's
+// queries).
 type WorkflowRepo struct{ base }
 
 func emptyIfNil(m map[string]any) map[string]any {
@@ -296,8 +304,16 @@ func (r *WorkflowRepo) CreateRun(ctx context.Context, run WorkflowRun) (Workflow
 	if run.Status == "" {
 		run.Status = "running"
 	}
-	return one[WorkflowRun](ctx, r.db, insertSQL("workflow_runs", []string{"id", "workflow_id", "status", "input"},
-		colsOf[WorkflowRun]()), idOr(run.ID, PrefixWorkflowRun), run.WorkflowID, run.Status, emptyIfNil(run.Input))
+	if run.TriggerKind == "" {
+		run.TriggerKind = "manual"
+	}
+	if run.Version == 0 {
+		run.Version = 1
+	}
+	return one[WorkflowRun](ctx, r.db, insertSQL("workflow_runs", []string{"id", "workflow_id", "status", "input",
+		"version", "definition", "trigger_kind", "dedupe_key"}, colsOf[WorkflowRun]()),
+		idOr(run.ID, PrefixWorkflowRun), run.WorkflowID, run.Status, emptyIfNil(run.Input), run.Version,
+		emptyIfNil(run.Definition), run.TriggerKind, run.DedupeKey)
 }
 
 // GetRun returns the run with id.
@@ -305,18 +321,26 @@ func (r *WorkflowRepo) GetRun(ctx context.Context, id string) (WorkflowRun, erro
 	return one[WorkflowRun](ctx, r.db, `SELECT `+colsOf[WorkflowRun]()+` FROM workflow_runs WHERE id = $1`, id)
 }
 
-// AlertRule fires when Expression crosses Threshold (Phase 3; minimal).
+// AlertRule fires when the series named by Expression (internal/metricsq)
+// of the rule's environment is above (Op "gt") or below ("lt") Threshold
+// for ForSeconds (WP-20 b; Channel is unused).
 type AlertRule struct {
-	ID         string         `db:"id"`
-	TeamID     string         `db:"team_id"`
-	ProjectID  *string        `db:"project_id"`
-	Name       string         `db:"name"`
-	Expression string         `db:"expression"`
-	Threshold  *float64       `db:"threshold"`
-	Channel    map[string]any `db:"channel"`
-	Enabled    bool           `db:"enabled"`
-	CreatedAt  time.Time      `db:"created_at"`
-	UpdatedAt  time.Time      `db:"updated_at"`
+	ID            string         `db:"id"`
+	TeamID        string         `db:"team_id"`
+	ProjectID     *string        `db:"project_id"`
+	Name          string         `db:"name"`
+	Expression    string         `db:"expression"`
+	Threshold     *float64       `db:"threshold"`
+	Channel       map[string]any `db:"channel"`
+	Enabled       bool           `db:"enabled"`
+	CreatedAt     time.Time      `db:"created_at"`
+	UpdatedAt     time.Time      `db:"updated_at"`
+	EnvironmentID *string        `db:"environment_id"`
+	Op            string         `db:"op"`
+	ForSeconds    int            `db:"for_seconds"`
+	Severity      string         `db:"severity"`
+	ChannelIDs    []string       `db:"channel_ids"`
+	FiringSince   *time.Time     `db:"firing_since"`
 }
 
 // AlertEvent is one firing of a rule.
@@ -335,8 +359,10 @@ type AlertRepo struct{ base }
 // CreateRule inserts a rule.
 func (r *AlertRepo) CreateRule(ctx context.Context, a AlertRule) (AlertRule, error) {
 	return one[AlertRule](ctx, r.db, insertSQL("alert_rules", []string{"id", "team_id", "project_id", "name", "expression",
-		"threshold", "channel", "enabled"}, colsOf[AlertRule]()), idOr(a.ID, PrefixAlertRule), a.TeamID, a.ProjectID,
-		a.Name, a.Expression, a.Threshold, emptyIfNil(a.Channel), a.Enabled)
+		"threshold", "channel", "enabled", "environment_id", "op", "for_seconds", "severity", "channel_ids"},
+		colsOf[AlertRule]()), idOr(a.ID, PrefixAlertRule), a.TeamID, a.ProjectID,
+		a.Name, a.Expression, a.Threshold, emptyIfNil(a.Channel), a.Enabled, a.EnvironmentID,
+		cmp.Or(a.Op, "gt"), a.ForSeconds, cmp.Or(a.Severity, "warning"), nonNil(a.ChannelIDs))
 }
 
 // GetRule returns the rule with id.

@@ -1,0 +1,229 @@
+{{- /* SPDX-License-Identifier: AGPL-3.0-only */ -}}
+{{- /* Log collector (WP-20 a): an OTel Collector on every node tails the
+       container logs of the team namespaces (ployd-t-*), adds the pod's
+       Ployd labels as resource attributes and pushes to Loki's OTLP
+       endpoint. Loki indexes only ployd.team, .project, .environment and
+       .release (limits_config.otlp_config, hack/prereqs/observability.yaml;
+       an external Loki needs the same, charts/ployd/README.md); the pod
+       name and stream stay structured metadata. Pods without a
+       ployd.dev/team label are dropped. Build logs go through ployd-build,
+       not here. */ -}}
+{{- define "ployd.collector.config" -}}
+receivers:
+  filelog:
+    include: ["/var/log/pods/ployd-t-*_*/*/*.log"]
+    # No checkpoint volume: after a restart the collector continues from
+    # the end, so the seconds in between are not shipped.
+    start_at: end
+    operators:
+      # CRI log format and the pod, namespace, container and uid from
+      # the file path.
+      - type: container
+processors:
+  memory_limiter:
+    check_interval: 5s
+    limit_percentage: 80
+    spike_limit_percentage: 25
+  k8sattributes:
+    auth_type: serviceAccount
+    filter:
+      node_from_env_var: K8S_NODE_NAME
+    pod_association:
+      - sources:
+          - from: resource_attribute
+            name: k8s.pod.uid
+    extract:
+      metadata: [k8s.node.name]
+      labels:
+        - { tag_name: ployd.team, key: ployd.dev/team, from: pod }
+        - { tag_name: ployd.project, key: ployd.dev/project, from: pod }
+        - { tag_name: ployd.environment, key: ployd.dev/environment, from: pod }
+        - { tag_name: ployd.release, key: ployd.dev/release, from: pod }
+  filter/ployd:
+    error_mode: ignore
+    logs:
+      log_record:
+        - 'resource.attributes["ployd.team"] == nil'
+  batch: {}
+{{- $a := .Values.observability.auth }}
+{{- $auth := and $a.secretName (has $a.type (list "bearer" "basic")) }}
+{{- if $auth }}
+extensions:
+  {{- if eq $a.type "bearer" }}
+  bearertokenauth:
+    token: ${env:PLOYD_OBSERVABILITY_TOKEN}
+  {{- else }}
+  basicauth/client:
+    client_auth:
+      username: ${env:PLOYD_OBSERVABILITY_USERNAME}
+      password: ${env:PLOYD_OBSERVABILITY_PASSWORD}
+  {{- end }}
+{{- end }}
+exporters:
+  otlphttp/loki:
+    endpoint: {{ include "ployd.observability.lokiURL" . }}/otlp
+    {{- if $auth }}
+    auth:
+      authenticator: {{ ternary "bearertokenauth" "basicauth/client" (eq $a.type "bearer") }}
+    {{- end }}
+    {{- if and $a.secretName $a.ca }}
+    tls:
+      ca_file: /etc/ployd/observability-ca/ca.crt
+    {{- end }}
+service:
+  {{- if $auth }}
+  extensions: [{{ ternary "bearertokenauth" "basicauth/client" (eq $a.type "bearer") }}]
+  {{- end }}
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    logs:
+      receivers: [filelog]
+      processors: [memory_limiter, k8sattributes, filter/ployd, batch]
+      exporters: [otlphttp/loki]
+{{- end -}}
+{{- if include "ployd.observability.collector" . }}
+{{- $name := printf "%s-collector" (include "ployd.fullname" .) }}
+{{- $c := .Values.observability.collector }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: collector
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: collector
+rules:
+  # The k8sattributes processor: pod labels by pod uid.
+  - apiGroups: [""]
+    resources: ["pods", "namespaces"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: collector
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: collector
+data:
+  config.yaml: |
+    {{- include "ployd.collector.config" . | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ployd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: collector
+spec:
+  selector:
+    matchLabels:
+      {{- include "ployd.selector" (dict "root" . "component" "collector") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ployd.labels" . | nindent 8 }}
+        app.kubernetes.io/component: collector
+      annotations:
+        checksum/config: {{ include "ployd.collector.config" . | sha256sum }}
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: true
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: collector
+          image: {{ $c.image }}
+          args: ["--config=/etc/otelcol/config.yaml"]
+          env:
+            - name: K8S_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            {{- with .Values.observability.auth }}
+            {{- if and .secretName (eq .type "bearer") }}
+            - name: PLOYD_OBSERVABILITY_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ .secretName | quote }}, key: token }
+            {{- else if and .secretName (eq .type "basic") }}
+            - name: PLOYD_OBSERVABILITY_USERNAME
+              valueFrom:
+                secretKeyRef: { name: {{ .secretName | quote }}, key: username }
+            - name: PLOYD_OBSERVABILITY_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .secretName | quote }}, key: password }
+            {{- end }}
+            {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otelcol
+              readOnly: true
+            - name: pod-logs
+              mountPath: /var/log/pods
+              readOnly: true
+            {{- if and .Values.observability.auth.secretName .Values.observability.auth.ca }}
+            - name: observability-ca
+              mountPath: /etc/ployd/observability-ca
+              readOnly: true
+            {{- end }}
+          securityContext:
+            # Root reads the node's log files; nothing else is allowed.
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml $c.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+        - name: pod-logs
+          hostPath:
+            path: /var/log/pods
+        {{- if and .Values.observability.auth.secretName .Values.observability.auth.ca }}
+        - name: observability-ca
+          secret:
+            secretName: {{ .Values.observability.auth.secretName | quote }}
+            items: [{ key: ca.crt, path: ca.crt }]
+        {{- end }}
+      {{- with $c.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

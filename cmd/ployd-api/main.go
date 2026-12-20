@@ -5,7 +5,9 @@
 // (contracts/openapi.yaml) on --addr, and the edge control stream
 // (contracts/edge.proto, WP-03 d) on PLOYD_GRPC_ADDR.
 //
-// It runs the Postgres migrations at start (only ployd-api migrates).
+// It runs the Postgres migrations at start (only ployd-api migrates; forward
+// only, and it refuses a database newer than the binary). With --migrate it
+// runs them and exits: the chart's pre-upgrade hook Job (WP-33).
 // Configuration is read from the environment; see config.go.
 package main
 
@@ -21,23 +23,42 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/thebluefowl/ployd/internal/alerting"
 	"github.com/thebluefowl/ployd/internal/apiserver"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/domains"
 	edgev1 "github.com/thebluefowl/ployd/internal/edge/v1"
+	"github.com/thebluefowl/ployd/internal/egress"
 	"github.com/thebluefowl/ployd/internal/jobs"
 	"github.com/thebluefowl/ployd/internal/oidc"
 	"github.com/thebluefowl/ployd/internal/previews"
 	"github.com/thebluefowl/ployd/internal/version"
+	"github.com/thebluefowl/ployd/internal/workflows"
 	"github.com/thebluefowl/ployd/migrations"
 )
 
 func main() {
 	addr := flag.String("addr", ":8080", "listen address")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	migrateOnly := flag.Bool("migrate", false, "run the Postgres migrations and exit")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version.String())
+		return
+	}
+	if *migrateOnly {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		url := os.Getenv("PLOYD_DATABASE_URL")
+		if url == "" {
+			slog.Error("PLOYD_DATABASE_URL is not set")
+			os.Exit(1)
+		}
+		if err := migrateWithRetry(ctx, url, slog.Default()); err != nil {
+			slog.Error("migrate failed", "err", err)
+			os.Exit(1)
+		}
+		slog.Info("migrations applied", "version", version.String())
 		return
 	}
 	if err := run(*addr); err != nil {
@@ -78,11 +99,18 @@ func run(addr string) error {
 		return err
 	}
 	var runner *jobs.Runner
+	var wfEngine *workflows.Engine
+	var wfRegistry *workflows.Registry
+	wfHTTP := egress.NewHTTPClient(egress.New(egress.Policy{}), egress.ClientOptions{})
 	if !cfg.JobsOff {
 		if err := jobs.Migrate(ctx, store); err != nil {
 			return fmt.Errorf("river migrations: %w", err)
 		}
 		runner = &jobs.Runner{Store: store, Target: jobs.ServiceTargets(store, nil), Log: log.With("component", "jobs")}
+		// Workflows (WP-25 a) run on the jobs scheduler's River client; the
+		// http and slack steps go through the egress guard.
+		wfRegistry = workflows.NewRegistry(wfHTTP)
+		wfEngine = workflows.New(workflows.Config{Store: store, Log: log.With("component", "workflows"), Registry: wfRegistry})
 	}
 	deps := streamDeps{Store: store, Install: install, Logger: log, GRPCAddr: cfg.GRPCAddr,
 		EdgeToken: cfg.EdgeToken, BuilderURL: cfg.BuilderURL, S3: cfg.S3, PublicURL: cfg.PublicURL}
@@ -103,6 +131,27 @@ func run(addr string) error {
 	}
 	if runner != nil {
 		apiCfg.Jobs = runner
+		apiCfg.Workflows = wfEngine
+	}
+	if apiCfg.Logs, err = cfg.logs(); err != nil {
+		return err
+	}
+	if apiCfg.Metrics, err = cfg.metrics(); err != nil {
+		return err
+	}
+	if apiCfg.QuotaUsed, err = cfg.quotaUsed(); err != nil {
+		return err
+	}
+	// Alert notifications go through the outbound guard: webhook and Slack
+	// URLs are what users typed (WP-20 b).
+	apiCfg.EmailChannels = cfg.SMTP.Addr != ""
+	if cfg.AlertToken != "" {
+		apiCfg.Alerts = &alerting.Receiver{Store: store, Token: cfg.AlertToken, Log: log.With("component", "alerts"),
+			Notify: &alerting.Notifier{
+				HTTP: egress.NewHTTPClient(egress.New(egress.Policy{}), egress.ClientOptions{MaxRedirects: -1, Timeout: 15 * time.Second}),
+				SMTP: cfg.SMTP}}
+	} else {
+		log.Info("PLOYD_ALERT_TOKEN is not set: the alert receiver is off")
 	}
 	if cfg.OIDC != nil {
 		if apiCfg.OIDC, err = oidc.New(*cfg.OIDC); err != nil {
@@ -114,12 +163,29 @@ func run(addr string) error {
 		return err
 	}
 	deps.PreviewSettings = api.PreviewSettings
+	if wfRegistry != nil {
+		wfRegistry.Configure(workflows.Integrations{
+			Notifier: &alerting.Notifier{HTTP: wfHTTP, SMTP: cfg.SMTP},
+			Platform: api.WorkflowPlatform(), GitHub: api.WorkflowGitHub()})
+	}
 	if cfg.BootstrapToken != "" {
 		if err := api.Bootstrap(ctx, cfg.BootstrapToken, cfg.BootstrapLogin); err != nil {
 			return fmt.Errorf("dev bootstrap: %w", err)
 		}
 		log.Warn("PLOYD_DEV_BOOTSTRAP_TOKEN is set: a platform-admin token exists (development only)",
 			"login", cfg.BootstrapLogin)
+	}
+
+	// The scheduler (and its River client) exists before the API serves, so
+	// a workflow started by a request can enqueue.
+	var sched *jobs.Scheduler
+	if runner != nil {
+		if sched, err = jobs.New(jobs.Config{Store: store, Runner: runner, HistoryDays: cfg.JobHistoryDays,
+			HistoryDaysOf: apiserver.JobRunsRetentionDays(install), ImportOnStart: true, Register: wfEngine.Register,
+			Log: log.With("component", "jobs")}); err != nil {
+			return err
+		}
+		wfEngine.SetClient(sched.Client())
 	}
 
 	srv := &http.Server{Addr: addr, Handler: handler(api.Handler(), store.Pool.Ping), ReadHeaderTimeout: 5 * time.Second,
@@ -145,15 +211,15 @@ func run(addr string) error {
 	}
 	// WP-17: every custom domain's DNS and TXT check, each minute.
 	go api.DomainChecker().Run(ctx, cfg.DomainInterval)
-	if runner != nil {
-		sched, err := jobs.New(jobs.Config{Store: store, Runner: runner, HistoryDays: cfg.JobHistoryDays,
-			HistoryDaysOf: apiserver.JobRunsRetentionDays(install), ImportOnStart: true, Log: log.With("component", "jobs")})
-		if err != nil {
-			return err
-		}
+	if sched != nil {
 		go func() {
 			if err := sched.Run(ctx); err != nil {
 				errc <- fmt.Errorf("job scheduler: %w", err)
+			}
+		}()
+		go func() {
+			if err := wfEngine.Run(ctx); err != nil {
+				errc <- fmt.Errorf("workflow engine: %w", err)
 			}
 		}()
 	}
@@ -177,7 +243,7 @@ func migrateWithRetry(ctx context.Context, url string, log *slog.Logger) error {
 		if err == nil {
 			return nil
 		}
-		if attempt >= 30 {
+		if attempt >= 30 || errors.Is(err, migrations.ErrDatabaseNewer) {
 			return err
 		}
 		log.Warn("migrations failed; retrying", "attempt", attempt, "err", err)
@@ -253,6 +319,9 @@ func handler(api http.Handler, ready func(context.Context) error) http.Handler {
 	})
 	if api != nil {
 		m.Handle(apiserver.BasePath+"/", api)
+		m.Handle("POST "+apiserver.HookPath, api) // hooks.<main domain>/w/<id>
+		// Prometheus's alerts (WP-20 b); the API serves it only with a token.
+		m.Handle("POST "+alerting.ReceiverPath, api)
 	}
 	return m
 }

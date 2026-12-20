@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
 	"github.com/thebluefowl/ployd/internal/db"
 )
@@ -142,5 +144,114 @@ func TestSameKeys(t *testing.T) {
 	if sameKeys(data, map[string]string{"A": "1", "B": "2", "CRON_SECRET": "x"}) || sameKeys(data, map[string]string{"A": "1"}) ||
 		sameKeys(data, map[string]string{"A": "1", "C": "2"}) {
 		t.Fatal("different keys match")
+	}
+}
+
+func TestExternalEnv(t *testing.T) {
+	ext := func(key, scope, store string) db.EnvVar {
+		return db.EnvVar{Key: key, Kind: "runtime", Scope: scope, Source: db.SourceExternal, ExtStore: &store, ExtKey: new("kv/" + key)}
+	}
+	vars := []db.EnvVar{
+		ext("PW", "production", "vault"),
+		{Key: "PLAIN", Kind: "runtime", Scope: "production", Value: "x"},
+		ext("PLAIN2", "preview", "vault"),
+		{Key: "PLAIN2", Kind: "runtime", Scope: "branch:feat", Value: "y"},
+		ext("BUILD", "production", "vault"),
+	}
+	vars[4].Kind = "build"
+	prod := EnvironmentRow{Kind: "production"}
+	if got := ExternalEnv(vars, prod); len(got) != 1 || got["PW"].ExtKey == nil {
+		t.Fatal("production externals", got)
+	}
+	if got := RuntimeEnv(vars, prod); len(got) != 1 || got["PLAIN"] != "x" {
+		t.Fatal("an external value is never in the plain env", got)
+	}
+	feat := "feat"
+	prev := EnvironmentRow{Kind: "preview", RefBranch: new("other")}
+	if got := ExternalEnv(vars, prev); len(got) != 1 || got["PLAIN2"].ExtKey == nil {
+		t.Fatal("preview", got)
+	}
+	// A later scope replaces a variable of the other source.
+	b := EnvironmentRow{Kind: "preview", RefBranch: &feat}
+	if got := ExternalEnv(vars, b); len(got) != 0 || RuntimeEnv(vars, b)["PLAIN2"] != "y" {
+		t.Fatal("branch override", got)
+	}
+}
+
+func TestRenderExternalSecret(t *testing.T) {
+	env := &v1alpha1.Environment{ObjectMeta: metav1.ObjectMeta{Namespace: "ployd-t-acme", Name: "env-1"}}
+	prop := "password"
+	refs := map[string]db.EnvVar{
+		"B": {Key: "B", ExtStore: new("vault"), ExtKey: new("kv/b"), ExtProperty: &prop},
+		"A": {Key: "A", ExtStore: new("vault"), ExtKey: new("kv/a")},
+	}
+	u := renderExternalSecret(env, "env-1-ext", labels("team_x", "prj_x", "env_x", ""), refs, map[string]string{"vault": "ClusterSecretStore"})
+	spec := u.Object["spec"].(map[string]any)
+	data := spec["data"].([]any)
+	a, b := data[0].(map[string]any), data[1].(map[string]any)
+	if u.GroupVersionKind() != ExternalSecretGVK || u.GetNamespace() != "ployd-t-acme" || u.GetLabels()[v1alpha1.LabelTeam] != "team_x" ||
+		spec["secretStoreRef"].(map[string]any)["kind"] != "ClusterSecretStore" || spec["secretStoreRef"].(map[string]any)["name"] != "vault" ||
+		spec["target"].(map[string]any)["name"] != "env-1-ext" || spec["target"].(map[string]any)["creationPolicy"] != "Owner" ||
+		a["secretKey"] != "A" || a["remoteRef"].(map[string]any)["property"] != nil ||
+		b["secretKey"] != "B" || b["remoteRef"].(map[string]any)["property"] != "password" || b["remoteRef"].(map[string]any)["key"] != "kv/b" {
+		t.Fatalf("%v", u.Object)
+	}
+}
+
+// WP-29: worker and image releases project to their own workload members.
+func TestReleaseCRWorkerAndImage(t *testing.T) {
+	digest, port, health := "r@sha256:00", int32(8080), "/"
+	prj := ProjectRow{ID: "prj_1", TeamID: "team_1", Namespace: "ployd-t-acme", Slug: "web"}
+	env := EnvironmentRow{ID: "env_1"}
+	w, err := releaseCR(prj, env, ReleaseRow{ID: "rel_3", Source: "deploy", Workload: "worker", ImageRef: &digest,
+		ResolvedConfig: map[string]any{"worker": map[string]any{"replicas": float64(3)},
+			"server": map[string]any{"start": "node q.js", "shutdownGraceSeconds": float64(20)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := w.Spec.Workload; got.Worker == nil || got.NodeServer != nil || got.Image != nil || got.Worker.Image != digest ||
+		got.Worker.Replicas != 3 || got.Worker.Command[2] != "node q.js" || *got.Worker.TerminationGracePeriodSeconds != 20 {
+		t.Fatalf("worker release = %+v", got)
+	}
+	i, err := releaseCR(prj, env, ReleaseRow{ID: "rel_4", Source: "rollback", Workload: "image", ImageRef: &digest,
+		Port: &port, HealthPath: &health})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := i.Spec.Workload; got.Image == nil || got.NodeServer != nil || got.Worker != nil || got.Image.Image != digest ||
+		got.Image.Port != 8080 || got.Image.HealthPath != "/" {
+		t.Fatalf("image release = %+v", got)
+	}
+}
+
+// WP-29: stateful releases carry their volume, and any release carries its
+// pinned sidecars.
+func TestReleaseCRStatefulAndSidecars(t *testing.T) {
+	digest := "r@sha256:00"
+	prj := ProjectRow{ID: "prj_1", TeamID: "team_1", Namespace: "ployd-t-acme", Slug: "web"}
+	cfg := map[string]any{
+		"stateful": map[string]any{"size": "5Gi", "mountPath": "/data", "replicas": float64(2)},
+		"sidecars": []any{map[string]any{"name": "proxy", "image": "x/y:1", "pinned": "x/y@sha256:11", "ports": []any{float64(9000)},
+			"env": map[string]any{"B": "2", "A": "1"}, "command": []any{"run"}, "startBefore": true, "cpu": "100m", "memory": "128Mi"}}}
+	r, err := releaseCR(prj, EnvironmentRow{ID: "env_1"}, ReleaseRow{ID: "rel_5", Source: "deploy", Workload: "stateful",
+		ImageRef: &digest, ResolvedConfig: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := r.Spec.Workload
+	if w.Stateful == nil || w.NodeServer != nil || w.Stateful.Image != digest || w.Stateful.Size != "5Gi" ||
+		w.Stateful.MountPath != "/data" || w.Stateful.Replicas != 2 {
+		t.Fatalf("stateful release = %+v", w.Stateful)
+	}
+	if len(w.Sidecars) != 1 {
+		t.Fatalf("sidecars %+v", w.Sidecars)
+	}
+	if s := w.Sidecars[0]; s.Name != "proxy" || s.Image != "x/y@sha256:11" || s.Ports[0] != 9000 || !s.StartBefore || s.Command[0] != "run" ||
+		s.CPU != "100m" || s.Memory != "128Mi" || s.Env[0].Name != "A" || s.Env[1].Value != "2" {
+		t.Fatalf("sidecar %+v", s)
+	}
+	n, _ := releaseCR(prj, EnvironmentRow{ID: "env_1"}, ReleaseRow{ID: "rel_6", Source: "deploy", Workload: "node-server", ImageRef: &digest, ResolvedConfig: cfg})
+	if len(n.Spec.Workload.Sidecars) != 1 || n.Spec.Workload.Stateful != nil {
+		t.Fatalf("node-server release = %+v", n.Spec.Workload)
 	}
 }

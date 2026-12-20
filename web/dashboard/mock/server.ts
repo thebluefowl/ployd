@@ -10,6 +10,7 @@ import { AdminMock } from "./admin.ts";
 import { MockDatabases } from "./databases.ts";
 import { MockDomains } from "./domains.ts";
 import { MockError, MockStore, OWNER_PERMISSIONS } from "./store.ts";
+import { MockWorkflows } from "./workflows.ts";
 
 const SESSION = "ployd_session";
 
@@ -91,6 +92,8 @@ export function createMockHandler(store: MockStore) {
   route("PATCH", "/install", (ctx) => admin.updateInstall(body(ctx)));
   route("GET", "/users", ({ query }) => page(admin.users(), query));
   route("PUT", "/teams/{team}/quota", (ctx) => admin.setQuota(ctx.params.team, body(ctx)));
+  route("GET", "/teams/{team}/usage", () => admin.usage());
+  route("GET", "/admin/audit", ({ query }) => admin.audit(query));
   route("GET", "/teams", () => ({ items: admin.teams() }));
 
   // github
@@ -249,6 +252,28 @@ export function createMockHandler(store: MockStore) {
   });
   route("POST", "/domains/{domain}/verify", ({ params }) => domains.verify(params.domain));
 
+  // workflows (WP-25)
+  const wfs = new MockWorkflows(store);
+  route("GET", "/teams/{team}/workflows", ({ params }) => wfs.list(params.team));
+  route("POST", "/teams/{team}/workflows", (ctx) => {
+    const w = wfs.create(ctx.params.team, body(ctx));
+    ctx.res.statusCode = 201;
+    return w;
+  });
+  route("GET", "/workflows/{workflow}", ({ params }) => wfs.get(params.workflow));
+  route("PUT", "/workflows/{workflow}", (ctx) => wfs.update(ctx.params.workflow, body(ctx)));
+  route("DELETE", "/workflows/{workflow}", ({ params, res }) => {
+    wfs.delete(params.workflow);
+    json(res, 204);
+  });
+  route("GET", "/workflows/{workflow}/runs", ({ params, query }) => page(wfs.listRuns(params.workflow), query));
+  route("POST", "/workflows/{workflow}/runs", (ctx) => {
+    const r = wfs.run(ctx.params.workflow, ctx.body as Record<string, unknown> | undefined);
+    ctx.res.statusCode = 202;
+    return r;
+  });
+  route("GET", "/workflow-runs/{workflowRun}", ({ params }) => wfs.getRun(params.workflowRun));
+
   // external databases (WP-23)
   const dbs = new MockDatabases(store);
   route("GET", "/teams/{team}/db-connections", ({ params }) => dbs.list(params.team));
@@ -286,6 +311,7 @@ export function createMockHandler(store: MockStore) {
         admin.reset();
         domains.clear();
         dbs.clear();
+        wfs.clear();
         return json(res, 204);
       }
       if (url.pathname === "/__mock/permissions" && req.method === "PUT") {

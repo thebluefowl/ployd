@@ -29,15 +29,23 @@ import (
 	"sync"
 	"time"
 
+	"helm.sh/helm/v3/pkg/chart"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
 	"github.com/thebluefowl/ployd/internal/build"
 	"github.com/thebluefowl/ployd/internal/build/logs"
 	"github.com/thebluefowl/ployd/internal/build/objstore"
 	"github.com/thebluefowl/ployd/internal/build/plan"
 	"github.com/thebluefowl/ployd/internal/build/pods"
+	"github.com/thebluefowl/ployd/internal/build/render"
 	"github.com/thebluefowl/ployd/internal/build/source"
+	"github.com/thebluefowl/ployd/internal/build/turbocache"
+	"github.com/thebluefowl/ployd/internal/bundle"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/jobs"
 	"github.com/thebluefowl/ployd/internal/previews"
+	"github.com/thebluefowl/ployd/internal/teamquota"
+	"github.com/thebluefowl/ployd/internal/usage"
 )
 
 // MaxAttempts is how many pods a build may use: the first and one retry on
@@ -81,11 +89,32 @@ type Config struct {
 	// RegistryAuthSecret is a dockerconfigjson Secret in the builds
 	// namespace with push credentials (an external registry).
 	RegistryAuthSecret string
+	// TurboURL and TurboKey turn on the Turborepo remote cache for builds
+	// (internal/build/turbocache): TurboURL is where build pods reach it,
+	// TurboKey the install key its team tokens derive from. Either empty
+	// leaves it off.
+	TurboURL string
+	TurboKey []byte
+	// ImageRegistries is the platform admin's allowlist of registries (host,
+	// or host/path prefix) an image project may deploy from (WP-29); empty
+	// refuses image projects.
+	ImageRegistries []string
+	// ChartRegistries is the platform admin's allowlist of OCI registries
+	// (host, or host/path prefix) a helm project may pull a chart from
+	// (WP-29); empty refuses chart references, not charts in the repo.
+	ChartRegistries []string
+	// PullChart fetches an oci:// chart (default render.PullOCI).
+	PullChart func(ctx context.Context, ref plan.ChartRef, version string) (*chart.Chart, error)
+	// ResolveImage turns a tag into its digest (default ResolveDigest).
+	ResolveImage func(context.Context, plan.ImageRef) (string, error)
 }
 
 func (c Config) withDefaults() Config {
 	if c.Images == nil {
 		c.Images = map[string]string{}
+	}
+	if c.ResolveImage == nil {
+		c.ResolveImage = ResolveDigest
 	}
 	if c.CPU == "" {
 		c.CPU = "1"
@@ -209,6 +238,9 @@ func (s *Scheduler) Tick(ctx context.Context) (int, error) {
 		s.start(ctx, j, false)
 		started++
 	}
+	if err := s.gate(ctx); err != nil {
+		return started, err
+	}
 	return started, nil
 }
 
@@ -272,8 +304,15 @@ func (s *Scheduler) claim(ctx context.Context) (db.BuildJob, error) {
 		if running >= s.cfg.MaxConcurrent {
 			return db.ErrNotFound
 		}
-		var err error
-		job, err = r.Builds.ClaimNext(ctx, s.cfg.Owner, db.NewID(db.PrefixRelease))
+		_, blocked, err := s.evaluate(ctx, r)
+		if err != nil {
+			return err
+		}
+		ids := make([]string, 0, len(blocked))
+		for id := range blocked {
+			ids = append(ids, id)
+		}
+		job, err = r.Builds.ClaimNext(ctx, s.cfg.Owner, db.NewID(db.PrefixRelease), ids)
 		if err != nil {
 			return err
 		}
@@ -324,6 +363,12 @@ type prepared struct {
 	production bool
 	// imageRepo is <registry>/<team>/<project> for server builds.
 	imageRepo string
+	// bundleKey and bundleDigest are a manifests or helm project's rendered
+	// bundle, already in object storage.
+	bundleKey, bundleDigest string
+	// imageRef is an image project's <repo>@sha256:..., resolved and
+	// checked against the allowlist before anything else runs.
+	imageRef string
 }
 
 // failure is a build that ends as failed with an events.schema.json reason.
@@ -355,6 +400,13 @@ func (s *Scheduler) execute(ctx context.Context, j db.BuildJob, adopted bool) {
 	if err == nil && prep.reusable != nil {
 		say("Build key %s matches release %s: reusing it, no build needed", prep.key, prep.reusable.ID)
 		err = s.finishReused(ctx, j, prep, started)
+	} else if err == nil && prep.imageRef != "" {
+		say("Image %s: nothing to build", prep.imageRef)
+		_, d, _ := strings.Cut(prep.imageRef, "@")
+		err = s.publish(ctx, j, prep, started, "", *j.ReleaseID, nil, &serverImage{ref: prep.imageRef, digest: d})
+	} else if err == nil && prep.bundleKey != "" {
+		say("Bundle %s: nothing to build", prep.bundleDigest)
+		err = s.publish(ctx, j, prep, started, "", *j.ReleaseID, nil, nil)
 	} else if err == nil {
 		var st pods.State
 		st, err = s.runPods(ctx, j, prep, buf)
@@ -426,9 +478,18 @@ func (s *Scheduler) prepare(ctx context.Context, j db.BuildJob, buf *logs.Buffer
 		NodeVersion: deref(p.project.NodeVersion)}); err != nil {
 		return nil, fail(pods.ReasonError, "%v", err)
 	}
-	switch p.plan.Workload {
-	case plan.WorkloadSPA:
-	case plan.WorkloadNodeServer:
+	switch {
+	case p.plan.Workload == plan.WorkloadSPA:
+	case p.plan.Image != nil:
+		// An image project, or a stateful one from an [image].
+		if err := s.resolveImage(ctx, p); err != nil {
+			return nil, err
+		}
+	case p.plan.Workload == plan.WorkloadManifests || p.plan.Workload == plan.WorkloadHelm:
+		if err := s.renderBundle(ctx, p, snap, j, buf); err != nil {
+			return nil, err
+		}
+	case plan.IsServerImage(p.plan.Workload):
 		if s.cfg.Registry == "" {
 			return nil, fail(pods.ReasonError, "%s is a server app and this install has no image registry (values registry)", p.plan.Framework)
 		}
@@ -439,6 +500,10 @@ func (s *Scheduler) prepare(ctx context.Context, j db.BuildJob, buf *logs.Buffer
 		p.imageRepo = ImageRepo(s.cfg.Registry, team.Slug, p.project.Slug)
 	default:
 		return nil, fail(pods.ReasonError, "workload %q is not supported", p.plan.Workload)
+	}
+
+	if err := s.resolveSidecars(ctx, p); err != nil {
+		return nil, err
 	}
 
 	// Fork builds never get the project's env (build-time secrets or
@@ -453,14 +518,26 @@ func (s *Scheduler) prepare(ctx context.Context, j db.BuildJob, buf *logs.Buffer
 	if p.project.RuntimePublicEnv && !j.FromFork {
 		p.plan.Sync["publicEnv"] = public
 	}
-	buf.SetRedactor(logs.NewRedactor(append(values(p.buildEnv), p.token.Value, s.cfg.S3.SecretKey)...))
+	turbo := map[string]string{}
+	if s.cfg.TurboURL != "" && len(s.cfg.TurboKey) > 0 && !j.FromFork {
+		tok := turbocache.Token(s.cfg.TurboKey, p.project.TeamID)
+		turbo = map[string]string{"TURBO_API": s.cfg.TurboURL, "TURBO_TOKEN": tok, "TURBO_TEAM": p.project.TeamID}
+	}
+	buf.SetRedactor(logs.NewRedactor(append(values(p.buildEnv), p.token.Value, s.cfg.S3.SecretKey, turbo["TURBO_TOKEN"])...))
 	p.envHash = envHash(p.buildEnv, public)
+	// After the env hash: the cache settings are not a build input, and a
+	// project's own TURBO_* variables win.
+	for k, v := range turbo {
+		if _, ok := p.buildEnv[k]; !ok {
+			p.buildEnv[k] = v
+		}
+	}
 	if p.planJSON, err = json.Marshal(p.plan); err != nil {
 		return nil, err
 	}
 
 	var ok bool
-	if p.image, ok = s.cfg.Images[p.plan.Node]; !ok && p.plan.Workload == plan.WorkloadNodeServer {
+	if p.image, ok = s.cfg.Images[p.plan.Node]; !ok && plan.IsServerImage(p.plan.Workload) {
 		// A server image's Node.js comes from its base image (Railpack's
 		// or image.NodeBaseImage), not from the builder pod's: any
 		// builder will do (WP-15).
@@ -470,11 +547,11 @@ func (s *Scheduler) prepare(ctx context.Context, j db.BuildJob, buf *logs.Buffer
 			}
 		}
 	}
-	if !ok {
+	if !ok && p.plan.Image == nil && p.bundleKey == "" {
 		return nil, fail(pods.ReasonError, "Node.js %s is not available in the builder (available: %s)",
 			p.plan.Node, strings.Join(keys(s.cfg.Images), ", "))
 	}
-	tree, dirs := snap.TreeHash(p.plan.Root)
+	tree, dirs := snap.TreeHash(p.plan.Root, p.plan.Watch...)
 	digest := s.cfg.BaseImageDigest
 	if digest == "" {
 		digest = p.image
@@ -888,7 +965,14 @@ const maxStaticPaths = 63
 func (s *Scheduler) finishReused(ctx context.Context, j db.BuildJob, p *prepared, started time.Time) error {
 	old := p.reusable
 	var img *serverImage
-	if old.Workload == plan.WorkloadNodeServer {
+	if p.bundleKey != "" {
+		// A bundle is addressed by digest: the release only names it.
+		if p.env == nil || old.EnvironmentID == p.env.ID {
+			return s.publish(ctx, j, p, started, "", old.ID, &old.ID, nil)
+		}
+		return s.publish(ctx, j, p, started, "", *j.ReleaseID, &old.ID, nil)
+	}
+	if plan.IsServerImage(old.Workload) || old.Workload == plan.WorkloadImage {
 		if old.ImageRef == nil {
 			return fmt.Errorf("release %s has no image to reuse", old.ID)
 		}
@@ -987,7 +1071,7 @@ func (s *Scheduler) publish(ctx context.Context, j db.BuildJob, p *prepared, sta
 					rel.Framework = &fw
 				}
 				if img != nil {
-					rel.Workload = plan.WorkloadNodeServer
+					rel.Workload = p.plan.Workload
 					rel.ImageRef = &img.ref
 					cfg["imageRef"] = img.ref
 					if sv := p.plan.Server; sv != nil {
@@ -1006,6 +1090,9 @@ func (s *Scheduler) publish(ctx context.Context, j db.BuildJob, p *prepared, sta
 						cfg["staticManifestKey"] = k
 						cfg["staticPaths"] = img.staticPaths
 					}
+				} else if p.bundleKey != "" {
+					rel.Workload = p.plan.Workload
+					cfg["bundleKey"], cfg["bundleDigest"] = p.bundleKey, p.bundleDigest
 				} else {
 					cfg["manifestKey"] = manifestKey
 				}
@@ -1144,4 +1231,157 @@ func (s *Scheduler) ReadLog(ctx context.Context, id string) (io.Reader, error) {
 		return nil, err
 	}
 	return bytes.NewReader(b), nil
+}
+
+// resolveImage checks an image project's registry against the allowlist and
+// pins its tag to a digest. The digest goes into the plan, so a moved tag is
+// a new build key.
+func (s *Scheduler) resolveImage(ctx context.Context, p *prepared) error {
+	ref, err := plan.ParseImageRef(p.plan.Image.Ref)
+	if err != nil {
+		return fail(pods.ReasonError, "%v", err)
+	}
+	if !ref.Allowed(s.cfg.ImageRegistries) {
+		return fail(pods.ReasonError, "image registry %s is not allowed on this install (ask a platform admin to add it to ployd.imageRegistries)", ref.Host)
+	}
+	if ref.Digest == "" {
+		if ref.Digest, err = s.cfg.ResolveImage(ctx, ref); err != nil {
+			return fail(pods.ReasonError, "%v", err)
+		}
+	}
+	p.plan.Image.Digest = ref.Digest
+	p.imageRef = ref.Repo() + "@" + ref.Digest
+	return nil
+}
+
+// renderBundle renders a manifests or helm project into its bundle, checks
+// it against the guardrails for the team's namespace and stores it by
+// content. The digest goes into the plan, so a chart that changed under a
+// version is a new build key.
+func (s *Scheduler) renderBundle(ctx context.Context, p *prepared, snap *source.Snapshot, j db.BuildJob, buf *logs.Buffer) error {
+	if s.Objects == nil {
+		return fail(pods.ReasonError, "%s projects need object storage for the rendered bundle", p.plan.Workload)
+	}
+	if !p.production {
+		return fail(pods.ReasonError, "%s projects deploy production only: their objects keep the names the repository gives them, so a preview would collide with production", p.plan.Workload)
+	}
+	team, err := s.Store.Teams.Get(ctx, p.project.TeamID)
+	if err != nil {
+		return err
+	}
+	var objs []*unstructured.Unstructured
+	var expose *plan.Expose
+	if m := p.plan.Manifests; m != nil {
+		expose = m.Expose
+		objs, err = render.Manifests(snap, p.plan.Root, *m)
+	} else {
+		h := p.plan.Helm
+		expose = h.Expose
+		var res render.Result
+		res, err = render.Helm(ctx, snap, *h, render.HelmConfig{Namespace: team.Namespace, Name: p.project.Slug,
+			ChartRegistries: s.cfg.ChartRegistries, Pull: s.cfg.PullChart})
+		for _, w := range res.Warnings {
+			_, _ = fmt.Fprintf(buf, "warning: %s\n", w)
+		}
+		objs = res.Objects
+	}
+	if err != nil {
+		return fail(pods.ReasonError, "%v", err)
+	}
+	data, digest, err := render.Bundle(objs, team.Namespace, expose)
+	if err != nil {
+		return fail(pods.ReasonError, "%v", err)
+	}
+	p.bundleDigest, p.bundleKey = digest, bundle.Key(digest)
+	if p.plan.Manifests != nil {
+		p.plan.Manifests.Digest = digest
+	} else {
+		p.plan.Helm.Digest = digest
+	}
+	_, _ = fmt.Fprintf(buf, "==> %s: %d objects, bundle %s\n", p.plan.Workload, len(objs), digest)
+	return s.Objects.Put(ctx, p.bundleKey, data, "application/yaml")
+}
+
+// resolveSidecars checks every sidecar's registry against the allowlist and
+// pins its tag to a digest, like resolveImage; the pinned reference goes into
+// the plan (and so the build key).
+func (s *Scheduler) resolveSidecars(ctx context.Context, p *prepared) error {
+	for i := range p.plan.Sidecars {
+		sc := &p.plan.Sidecars[i]
+		ref, err := plan.ParseImageRef(sc.Image)
+		if err != nil {
+			return fail(pods.ReasonError, "%v", err)
+		}
+		if !ref.Allowed(s.cfg.ImageRegistries) {
+			return fail(pods.ReasonError, "sidecar %s: image registry %s is not allowed on this install (ask a platform admin to add it to ployd.imageRegistries)", sc.Name, ref.Host)
+		}
+		if ref.Digest == "" {
+			if ref.Digest, err = s.cfg.ResolveImage(ctx, ref); err != nil {
+				return fail(pods.ReasonError, "sidecar %s: %v", sc.Name, err)
+			}
+		}
+		sc.Pinned = ref.Repo() + "@" + ref.Digest
+	}
+	return nil
+}
+
+// evaluate judges every team with an active build against its build limits
+// (WP-22) and returns the team's usage and the reason each blocked team's
+// queued builds wait.
+func (s *Scheduler) evaluate(ctx context.Context, r *db.Repos) ([]db.TeamBuildUsage, map[string]string, error) {
+	now := time.Now()
+	start, end, _ := usage.Period(now)
+	us, err := r.Builds.BuildUsage(ctx, start, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	blocked := map[string]string{}
+	for _, u := range us {
+		if reason := usage.QueueReason(teamquota.FromMap(u.Quota), u.Seconds, u.Running, end); reason != "" {
+			blocked[u.TeamID] = reason
+		}
+	}
+	return us, blocked, nil
+}
+
+// gate records why queued builds wait (builds.queue_reason) and announces
+// usage.warning once per threshold and month. It runs at the end of a tick;
+// the claim itself re-evaluates the limits under its lock.
+func (s *Scheduler) gate(ctx context.Context) error {
+	return s.Store.WithTx(ctx, func(r *db.Repos) error {
+		us, blocked, err := s.evaluate(ctx, r)
+		if err != nil {
+			return err
+		}
+		if err := r.Builds.SetQueueReasons(ctx, blocked); err != nil {
+			return err
+		}
+		_, end, period := usage.Period(time.Now())
+		for _, u := range us {
+			q := teamquota.FromMap(u.Quota)
+			if q.BuildMinutes <= 0 {
+				continue
+			}
+			pct := usage.Percent(u.Seconds, float64(q.BuildMinutes)*60)
+			for _, th := range []int{usage.WarnPercent, usage.FullPercent} {
+				if pct < th {
+					continue
+				}
+				first, err := r.UsageWarnings.Mark(ctx, u.TeamID, period, "build_minutes", th)
+				if err != nil || !first {
+					if err != nil {
+						return err
+					}
+					continue
+				}
+				if _, err := r.Events.Insert(ctx, db.Event{Type: "usage.warning", TeamID: u.TeamID,
+					Actor: db.EventActor{Type: "system", Name: "ployd-build"},
+					Data: map[string]any{"metric": "build_minutes", "threshold": th, "used": int(u.Seconds / 60),
+						"limit": q.BuildMinutes, "period": period, "resetsAt": end.Format(time.RFC3339)}}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
 }

@@ -30,6 +30,9 @@
 //	PLOYD_REGISTRY_INSECURE       "true": push over plain HTTP (dev registry)
 //	PLOYD_REGISTRY_PUSH_SECRET    dockerconfigjson Secret in the builds
 //	                              namespace (external registry credentials)
+//	PLOYD_TURBO_CACHE_ADDR        listen address of the Turborepo remote cache
+//	                              (":8081"); empty: no cache
+//	PLOYD_TURBO_CACHE_URL         where build pods reach it (TURBO_API)
 //	PLOYD_BUILDKIT_IMAGE          rootless BuildKit sidecar image
 //	PLOYD_RAILPACK_FRONTEND       Railpack BuildKit frontend image
 //	POD_IP                        this replica's address (log proxying)
@@ -62,6 +65,7 @@ import (
 	"github.com/thebluefowl/ployd/internal/build/pods"
 	"github.com/thebluefowl/ployd/internal/build/scheduler"
 	"github.com/thebluefowl/ployd/internal/build/source"
+	"github.com/thebluefowl/ployd/internal/build/turbocache"
 	"github.com/thebluefowl/ployd/internal/crypto/envelope"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/version"
@@ -135,18 +139,36 @@ func run(addr string) error {
 			images[k] = v
 		}
 	}
+	var turboKey []byte
+	if ks, err := envelope.KeysFromDir(env("PLOYD_INSTALL_KEY_DIR", "/var/run/ployd/install-key")); err == nil {
+		_, turboKey, _ = ks.Current(ctx)
+	}
+	turboAddr := os.Getenv("PLOYD_TURBO_CACHE_ADDR")
+	if turboAddr != "" && (objects == nil || len(turboKey) == 0) {
+		slog.Warn("turbo cache needs object storage and the install key: off")
+		turboAddr = ""
+	}
 	sched := scheduler.New(store, runner, gh, gh, objects, scheduler.Config{
 		Owner: owner, Images: images, BaseImageDigest: os.Getenv("PLOYD_BUILDER_IMAGE_DIGEST"),
 		BuilderVersion: version.String(), CPU: os.Getenv("PLOYD_BUILD_CPU"), CPULimit: os.Getenv("PLOYD_BUILD_CPU_LIMIT"),
 		Timeout: timeout, MaxConcurrent: maxc, S3: s3cfg,
 		Registry: os.Getenv("PLOYD_REGISTRY"), RegistryInsecure: os.Getenv("PLOYD_REGISTRY_INSECURE") == "true",
 		RegistryAuthSecret: os.Getenv("PLOYD_REGISTRY_PUSH_SECRET"),
+		ImageRegistries:    strings.FieldsFunc(os.Getenv("PLOYD_IMAGE_REGISTRIES"), func(r rune) bool { return r == ',' || r == ' ' }),
+		ChartRegistries:    strings.FieldsFunc(os.Getenv("PLOYD_CHART_REGISTRIES"), func(r rune) bool { return r == ',' || r == ' ' }),
+		TurboURL:           os.Getenv("PLOYD_TURBO_CACHE_URL"), TurboKey: turboKey,
 	})
 
 	srv := &http.Server{Addr: addr, Handler: sched.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	errc := make(chan error, 2)
 	go func() { errc <- srv.ListenAndServe() }()
 	go func() { errc <- sched.Run(ctx) }()
+	if turboAddr != "" {
+		// A separate port: build pods may reach it but not the log endpoint.
+		cache := &http.Server{Addr: turboAddr, Handler: turbocache.Handler(objects, turboKey), ReadHeaderTimeout: 5 * time.Second}
+		defer func() { _ = cache.Close() }()
+		go func() { errc <- cache.ListenAndServe() }()
+	}
 	slog.Info("ployd-build running", "addr", addr, "owner", owner, "version", version.String())
 	select {
 	case err := <-errc:

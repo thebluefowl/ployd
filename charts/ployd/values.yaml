@@ -103,6 +103,15 @@ workloads:
   # ployd.toml sets no deploy.pre_timeout; past it the deploy fails and the
   # previous release keeps serving.
   preDeployTimeout: 10m
+  # WP-21: apps with a SQLite database (project setting database: sqlite).
+  sqlite:
+    # Replicates the database to the object store (storage.*) and restores
+    # it when a pod starts. Pinned by version; bump with care.
+    litestreamImage: litestream/litestream:0.3.13
+    # Ranges a SQLite app's pod may reach besides the internet, when the
+    # object store or the Kubernetes API server (its Lease) is on a private
+    # address: team namespaces block those. Use the narrowest ranges.
+    egressCIDRs: []
   networkPolicies:
     # Default-deny NetworkPolicies in every team namespace. App pods then
     # reach DNS, their team's pods and the internet only.
@@ -122,6 +131,13 @@ build:
   replicas: 1
   # Build log endpoint: GET /builds/{id}/logs?follow=1.
   port: 8080
+  # Turborepo remote cache for builds, per team (TURBO_API, TURBO_TOKEN and
+  # TURBO_TEAM are set in build pods). It listens on its own port so build
+  # pods can reach it but not the log endpoint. Artifacts live in the object
+  # store under turbo/<team>/; expire them with a bucket lifecycle rule.
+  turboCache:
+    enabled: true
+    port: 8081
   # Builds running at once, across all replicas.
   maxConcurrent: 4
   timeout: 30m
@@ -259,6 +275,16 @@ ployd:
   # Emails or GitHub logins. Required: the chart refuses an empty list, and
   # there is no API that changes it.
   platformAdmins: []
+  # WP-29: registries (host, or host/path prefix) a project may deploy a
+  # prebuilt image from (ployd.toml [image]); empty refuses image projects.
+  imageRegistries: []
+  # WP-29: OCI registries (host, or host/path prefix) a helm project may pull
+  # a chart from (ployd.toml [helm] chart = "oci://..."); empty refuses chart
+  # references (charts inside the repository need no entry).
+  chartRegistries: []
+  # WP-29: StorageClass of stateful workloads' volumes; empty uses the
+  # cluster's default.
+  storageClass: ""
   # WP-18: the default limits of every team namespace ployd-t-<slug>
   # (ResourceQuota requests.cpu, requests/limits.memory, requests.storage,
   # pods; LimitRange defaults of a container that names none). A team's own
@@ -272,6 +298,16 @@ ployd:
     defaultCpuRequest: 100m
     defaultMemoryRequest: 256Mi
     defaultMemoryLimit: 512Mi
+  # WP-28: External Secrets Operator stores teams may reference from env vars
+  # (an env var `external: {store, key, property}`). Install ESO yourself
+  # (hack/install-external-secrets.sh, v0.17 or later: the operator renders
+  # external-secrets.io/v1) and create the stores; a store not listed here is
+  # refused by the API and by the operator. kind: ClusterSecretStore, or
+  # SecretStore (the team namespaces must each have one of that name).
+  externalSecrets:
+    allowedStores: []
+    # - name: vault
+    #   kind: ClusterSecretStore
   # WP-18: how long history is kept, in days (the admin area changes it).
   # jobRunsDays prunes job run history; the others are shown and kept for
   # the observability stack.
@@ -371,6 +407,13 @@ edge:
         memory: 32Mi
       limits:
         memory: 256Mi
+
+# WP-33: on helm upgrade a pre-upgrade hook Job runs `ployd-api --migrate`
+# before any new control-plane pod starts (forward only; it fails when the
+# database is newer than this release). Fresh installs migrate in ployd-api.
+migrate:
+  enabled: true
+  activeDeadlineSeconds: 600
 
 # WP-31: the installer preflight, a pre-install/pre-upgrade hook Job
 # (ployd-preflight) that refuses to install on a cluster that cannot run
@@ -565,6 +608,10 @@ restore:
   targetTime: ""
 
 secrets:
+  # Bearer token of ployd-api's alert receiver (Secret ployd-alert-token, key
+  # token; observability lite, full, external); empty generates one. With
+  # `external`, give your Prometheus the same token (see the chart README).
+  alertToken: ""
   # Edge control stream token (Secret ployd-edge-token); empty generates one.
   edgeToken: ""
   # Install key for envelope encryption (Secret ployd-install-key, kept on
@@ -598,6 +645,40 @@ observability:
   level: "off"
   lokiURL: ""
   prometheusURL: ""
+  # How ployd-api and the collector authenticate to an external Loki and
+  # Prometheus (WP-28; level external). secretName is a Secret in the release
+  # namespace; type picks what is read from it:
+  #   bearer  key `token`
+  #   basic   keys `username` and `password`
+  # ca: the Secret also has key `ca.crt`, a PEM CA that signed the
+  # endpoints' certificates. Empty secretName: no authentication.
+  auth:
+    secretName: ""
+    type: ""
+    ca: false
+  # The OTel Collector DaemonSet that ships the logs of team namespaces
+  # (ployd-t-*) to Loki's OTLP endpoint: rendered for lite and full, and for
+  # external when lokiURL is set. It reads /var/log/pods through a hostPath
+  # volume as root, so the release namespace must allow that.
+  # Email channels of alert rules (WP-20 b) send through this mail server;
+  # empty addr: only Slack and webhook channels. existingSecret names a Secret
+  # in the release namespace with key `password`.
+  smtp:
+    addr: ""
+    from: ployd@example.com
+    username: ""
+    existingSecret: ""
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.130.0
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+    # Every node runs workloads, so tolerate every taint.
+    tolerations:
+      - operator: Exists
 
 # Which install profile these values came from (values-small.yaml,
 # values-standard.yaml); shown in NOTES and on the PloydConfig. Informational.

@@ -220,7 +220,7 @@ func Run(ctx context.Context, c Config) error {
 	for _, n := range plan.NodeNotes(*p, time.Now()) {
 		_, _ = fmt.Fprintf(w, "warning: %s\n", n)
 	}
-	if p.Workload == plan.WorkloadNodeServer {
+	if plan.IsServerImage(p.Workload) {
 		return buildServer(ctx, c, *p, src, env, w, say, start, s3Key, s3Secret)
 	}
 	if p.Workload != plan.WorkloadSPA {

@@ -1,0 +1,5 @@
+exit: 0
+--- stdout ---
+2026-01-01T00:00:00Z web-1 listening on :8080
+2026-01-01T00:00:05Z web-1 GET / 200 q=GET dir=forward
+--- stderr ---
