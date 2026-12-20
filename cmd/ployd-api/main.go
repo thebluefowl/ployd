@@ -25,10 +25,12 @@ import (
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/domains"
 	edgev1 "github.com/thebluefowl/ployd/internal/edge/v1"
+	"github.com/thebluefowl/ployd/internal/egress"
 	"github.com/thebluefowl/ployd/internal/jobs"
 	"github.com/thebluefowl/ployd/internal/oidc"
 	"github.com/thebluefowl/ployd/internal/previews"
 	"github.com/thebluefowl/ployd/internal/version"
+	"github.com/thebluefowl/ployd/internal/workflows"
 	"github.com/thebluefowl/ployd/migrations"
 )
 
@@ -78,11 +80,16 @@ func run(addr string) error {
 		return err
 	}
 	var runner *jobs.Runner
+	var wfEngine *workflows.Engine
 	if !cfg.JobsOff {
 		if err := jobs.Migrate(ctx, store); err != nil {
 			return fmt.Errorf("river migrations: %w", err)
 		}
 		runner = &jobs.Runner{Store: store, Target: jobs.ServiceTargets(store, nil), Log: log.With("component", "jobs")}
+		// Workflows (WP-25 a) run on the jobs scheduler's River client; the
+		// http step goes through the egress guard.
+		wfEngine = workflows.New(workflows.Config{Store: store, Log: log.With("component", "workflows"),
+			Registry: workflows.NewRegistry(egress.NewHTTPClient(egress.New(egress.Policy{}), egress.ClientOptions{}))})
 	}
 	deps := streamDeps{Store: store, Install: install, Logger: log, GRPCAddr: cfg.GRPCAddr,
 		EdgeToken: cfg.EdgeToken, BuilderURL: cfg.BuilderURL, S3: cfg.S3, PublicURL: cfg.PublicURL}
@@ -103,6 +110,7 @@ func run(addr string) error {
 	}
 	if runner != nil {
 		apiCfg.Jobs = runner
+		apiCfg.Workflows = wfEngine
 	}
 	if apiCfg.Logs, err = cfg.logs(); err != nil {
 		return err
@@ -123,6 +131,18 @@ func run(addr string) error {
 		}
 		log.Warn("PLOYD_DEV_BOOTSTRAP_TOKEN is set: a platform-admin token exists (development only)",
 			"login", cfg.BootstrapLogin)
+	}
+
+	// The scheduler (and its River client) exists before the API serves, so
+	// a workflow started by a request can enqueue.
+	var sched *jobs.Scheduler
+	if runner != nil {
+		if sched, err = jobs.New(jobs.Config{Store: store, Runner: runner, HistoryDays: cfg.JobHistoryDays,
+			HistoryDaysOf: apiserver.JobRunsRetentionDays(install), ImportOnStart: true, Register: wfEngine.Register,
+			Log: log.With("component", "jobs")}); err != nil {
+			return err
+		}
+		wfEngine.SetClient(sched.Client())
 	}
 
 	srv := &http.Server{Addr: addr, Handler: handler(api.Handler(), store.Pool.Ping), ReadHeaderTimeout: 5 * time.Second,
@@ -148,15 +168,15 @@ func run(addr string) error {
 	}
 	// WP-17: every custom domain's DNS and TXT check, each minute.
 	go api.DomainChecker().Run(ctx, cfg.DomainInterval)
-	if runner != nil {
-		sched, err := jobs.New(jobs.Config{Store: store, Runner: runner, HistoryDays: cfg.JobHistoryDays,
-			HistoryDaysOf: apiserver.JobRunsRetentionDays(install), ImportOnStart: true, Log: log.With("component", "jobs")})
-		if err != nil {
-			return err
-		}
+	if sched != nil {
 		go func() {
 			if err := sched.Run(ctx); err != nil {
 				errc <- fmt.Errorf("job scheduler: %w", err)
+			}
+		}()
+		go func() {
+			if err := wfEngine.Run(ctx); err != nil {
+				errc <- fmt.Errorf("workflow engine: %w", err)
 			}
 		}()
 	}
@@ -256,6 +276,7 @@ func handler(api http.Handler, ready func(context.Context) error) http.Handler {
 	})
 	if api != nil {
 		m.Handle(apiserver.BasePath+"/", api)
+		m.Handle("POST "+apiserver.HookPath, api) // hooks.<main domain>/w/<id>
 	}
 	return m
 }

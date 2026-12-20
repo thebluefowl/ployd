@@ -137,6 +137,9 @@ type Target struct {
 	Job     *db.Job
 	JobRun  *db.JobRun
 	Domain  *db.Domain
+	// Workflow and WorkflowRun: workflows (WP-25 a); a run's workflow is Workflow.
+	Workflow    *db.Workflow
+	WorkflowRun *db.WorkflowRun
 	// DBConnection and DBLink: external databases (WP-23).
 	DBConnection *db.DBConnection
 	DBLink       *db.ProjectDBLink
@@ -316,6 +319,14 @@ func (s *Server) resolve(ctx context.Context, op opInfo, r *http.Request) (*Targ
 		t.Team = &tm
 		return nil
 	}
+	setTeam := func(id string) error {
+		tm, err := st.Teams.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		t.Team = &tm
+		return nil
+	}
 	switch {
 	case r.PathValue("team") != "":
 		tm, err := st.Teams.Get(ctx, r.PathValue("team"))
@@ -378,6 +389,29 @@ func (s *Server) resolve(ctx context.Context, op opInfo, r *http.Request) (*Targ
 		}
 		t.Job = &j
 		if err := setProject(j.ProjectID); err != nil {
+			return nil, err
+		}
+	case r.PathValue("workflow") != "":
+		wf, err := st.Workflows.Get(ctx, r.PathValue("workflow"))
+		if err != nil {
+			return nil, notFound(err)
+		}
+		t.Workflow = &wf
+		if err := setTeam(wf.TeamID); err != nil {
+			return nil, err
+		}
+	case r.PathValue("workflowRun") != "":
+		run, err := st.Workflows.GetRun(ctx, r.PathValue("workflowRun"))
+		if err != nil {
+			return nil, notFound(err)
+		}
+		t.WorkflowRun = &run
+		wf, err := st.Workflows.Get(ctx, run.WorkflowID)
+		if err != nil {
+			return nil, notFound(err)
+		}
+		t.Workflow = &wf
+		if err := setTeam(wf.TeamID); err != nil {
 			return nil, err
 		}
 	case r.PathValue("domain") != "":
