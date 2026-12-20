@@ -183,7 +183,7 @@ func TestEveryOperationEnforcesTheRoleTable(t *testing.T) {
 				"{dbConnection}": f.dbConn.ID, "{dbLink}": f.dbLink.ID,
 				"{workflow}": f.wf.ID, "{workflowRun}": f.wfRun.ID,
 				"{alertRule}": f.rule.ID,
-				"{channel}": f.channel.ID} {
+				"{channel}":   f.channel.ID} {
 
 				p = strings.ReplaceAll(p, k, v)
 			}
