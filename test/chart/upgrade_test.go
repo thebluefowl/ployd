@@ -42,4 +42,5 @@ func TestEdgeRollsWithoutLosingCapacity(t *testing.T) {
 	d := find(mustRender(t), "Deployment", "ployd-edge")
 	expect(t, d, "spec.strategy.rollingUpdate.maxUnavailable", 0)
 	expect(t, d, "spec.strategy.rollingUpdate.maxSurge", 1)
+	expect(t, d, "spec.template.spec.containers[0].lifecycle.preStop.sleep.seconds", 10)
 }

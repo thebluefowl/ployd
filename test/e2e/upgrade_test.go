@@ -151,6 +151,8 @@ func TestUpgradeFromPrevious(t *testing.T) {
 		}
 		return nil
 	})
+	// The fake GitHub's pod may have been replaced: its port-forward died.
+	gh = portForward(t, namespace, "svc/ployd-fake-github", 80)
 	waitForBuild(t, api, p.ID, fakePush(t, gh, map[string]any{
 		"repo": fixtureRepo, "branch": "main", "message": "After the upgrade",
 		"files": map[string]string{"index.html": strings.Replace(index, fixtures.ViteSPAText, second, 1)},
