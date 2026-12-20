@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -365,31 +364,64 @@ func RuntimeEnv(vars []db.EnvVar, env EnvironmentRow) map[string]string {
 // preview, so a branch's own database wins over the previews' one. A
 // fork's preview gets no database either.
 func RuntimeEnvWithLinks(vars []db.EnvVar, links []db.LinkedDB, env EnvironmentRow) map[string]string {
-	out := map[string]string{}
+	out, _ := pickEnv(vars, links, env)
+	return out
+}
+
+// ExternalEnv is the runtime variables of an environment that reference
+// External Secrets Operator stores (WP-28), picked by the same scope rules
+// as RuntimeEnv; a variable set later in the scope order replaces one of the
+// same key, whichever kind it is.
+func ExternalEnv(vars []db.EnvVar, env EnvironmentRow) map[string]db.EnvVar {
+	_, ext := pickEnv(vars, nil, env)
+	return ext
+}
+
+// ExternalEnv reads the project's external variables for an environment.
+func (s *Store) ExternalEnv(ctx context.Context, prj ProjectRow, env EnvironmentRow) (map[string]db.EnvVar, error) {
+	vars, err := s.DB.EnvVars.ListByProject(ctx, prj.ID)
+	if err != nil {
+		return nil, err
+	}
+	return ExternalEnv(vars, env), nil
+}
+
+func pickEnv(vars []db.EnvVar, links []db.LinkedDB, env EnvironmentRow) (map[string]string, map[string]db.EnvVar) {
+	out, ext := map[string]string{}, map[string]db.EnvVar{}
 	if env.FromFork && env.Kind != "production" {
-		return out
+		return out, ext
 	}
 	pick := func(scope string) {
 		for _, l := range links {
 			if l.Scope == scope {
-				maps.Copy(out, extdb.Values(l.Engine, l.TLSMode, l.EnvVarName, l.URL, l.Token))
+				for k, v := range extdb.Values(l.Engine, l.TLSMode, l.EnvVarName, l.URL, l.Token) {
+					out[k] = v
+					delete(ext, k)
+				}
 			}
 		}
 		for _, v := range vars {
-			if v.Scope == scope && (v.Kind == "runtime" || v.Kind == "runtime_public") {
+			if v.Scope != scope || (v.Kind != "runtime" && v.Kind != "runtime_public") {
+				continue
+			}
+			if v.Source == db.SourceExternal {
+				delete(out, v.Key)
+				ext[v.Key] = v
+			} else {
 				out[v.Key] = v.Value
+				delete(ext, v.Key)
 			}
 		}
 	}
 	if env.Kind == "production" {
 		pick("production")
-		return out
+		return out, ext
 	}
 	pick("preview")
 	if env.RefBranch != nil && *env.RefBranch != "" {
 		pick("branch:" + *env.RefBranch)
 	}
-	return out
+	return out, ext
 }
 
 // SchemaReady reports whether the operator's migrations (00030, 00060,

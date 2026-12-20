@@ -2582,6 +2582,11 @@ components:
         signIn: { $ref: "#/components/schemas/SignInRules" }
         teamQuota: { $ref: "#/components/schemas/TeamQuota" }
         retention: { $ref: "#/components/schemas/Retention" }
+        externalSecretStores:
+          type: array
+          readOnly: true
+          description: Names of the External Secrets Operator stores teams may reference from env vars (PloydConfig spec.externalSecrets.allowedStores; WP-28).
+          items: { type: string }
         githubApp:
           type: object
           readOnly: true
@@ -2894,18 +2899,34 @@ components:
           description: True when the value can end up in browser code (runtime_public, or a build var named VITE_*, NEXT_PUBLIC_*, ...).
         updatedAt: { type: string, format: date-time }
         updatedBy: { type: string }
+        external: { $ref: "#/components/schemas/ExternalSecretRef" }
+    ExternalSecretRef:
+      type: object
+      description: |
+        A secret in an External Secrets Operator store (Vault, AWS, GCP, ...) that a platform admin has allowed
+        (PloydConfig spec.externalSecrets.allowedStores). Set on an EnvVar, the variable has no value in Ployd.
+        Needs ESO installed; the value reaches the pods at the next deploy, and the pods restart when the
+        remote value changes.
+      required: [store, key]
+      properties:
+        store: { type: string, description: "Name of an allowed store." }
+        key: { type: string, description: "Key of the secret in the store, e.g. a Vault path." }
+        property: { type: string, description: "Field of the secret; the whole secret when empty." }
     EnvVarCreate:
       type: object
-      required: [key, value, kind, scope]
+      description: Either value or external.
+      required: [key, kind, scope]
       properties:
         key: { type: string, pattern: "^[A-Za-z_][A-Za-z0-9_]*$" }
         value: { type: string, maxLength: 65536 }
+        external: { $ref: "#/components/schemas/ExternalSecretRef" }
         kind: { $ref: "#/components/schemas/EnvKind" }
         scope: { $ref: "#/components/schemas/EnvScope" }
     EnvVarUpdate:
       type: object
       properties:
         value: { type: string, maxLength: 65536 }
+        external: { $ref: "#/components/schemas/ExternalSecretRef" }
         kind: { $ref: "#/components/schemas/EnvKind" }
 
     BuildStatus:
