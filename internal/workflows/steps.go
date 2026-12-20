@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/thebluefowl/ployd/internal/alerting"
 	"github.com/thebluefowl/ployd/internal/egress"
 )
 
@@ -72,13 +73,20 @@ type Registry struct {
 	m  map[string]StepType
 }
 
-// NewRegistry returns a registry with the engine's own steps: http (through
-// client, which must be an internal/egress client), filter and delay.
+// NewRegistry returns a registry with the steps that need nothing of the
+// install: http and slack (through client, which must be an internal/egress
+// client), filter, delay, transform, branch, for_each and javascript. Add
+// email, github and ployd with Configure.
 func NewRegistry(client *http.Client) *Registry {
 	r := &Registry{m: map[string]StepType{}}
 	r.Register("http", httpStep{client})
-	r.Register("filter", StepFunc(filterStep))
+	r.Register("filter", filterStep{})
 	r.Register("delay", StepFunc(delayStep))
+	r.Register("transform", transformStep{})
+	r.Register("branch", branchStep{})
+	r.Register("for_each", forEachStep{})
+	r.Register("javascript", jsType{})
+	r.Configure(Integrations{Notifier: &alerting.Notifier{HTTP: client}})
 	return r
 }
 
@@ -117,6 +125,22 @@ const maxResponseBytes = 64 << 10
 // status and body (parsed when JSON). 5xx, 429 and network errors are
 // retried; other statuses and a refused URL (internal/egress) are not.
 type httpStep struct{ client *http.Client }
+
+func (httpStep) Validate(in map[string]any) error {
+	u := str(in, "url")
+	if u == "" {
+		return errors.New("http: url is required")
+	}
+	if !strings.Contains(u, "{{") && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+		return errors.New("http: url must start with http:// or https://")
+	}
+	switch m := strings.ToUpper(str(in, "method")); m {
+	case "", "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD":
+	default:
+		return fmt.Errorf("http: method %q is not supported", m)
+	}
+	return nil
+}
 
 func (h httpStep) Run(ctx context.Context, in map[string]any) (Result, error) {
 	u, _ := in["url"].(string)
@@ -176,12 +200,36 @@ func (h httpStep) Run(ctx context.Context, in map[string]any) (Result, error) {
 	return res, nil
 }
 
-// filterStep input: left, op (eq, ne, contains, gt, lt, exists) and right.
-// A false condition stops the run ("filtered"); output is {"pass": bool}.
-func filterStep(_ context.Context, in map[string]any) (Result, error) {
-	pass, err := evalCondition(in["left"], fmt.Sprint(in["op"]), in["right"])
+// filterStep input: condition, a JSONata expression over {trigger, steps}
+// (e.g. trigger.body.status = "failed"), or left, op (eq, ne, contains, gt,
+// lt, exists) and right. A false condition stops the run ("filtered");
+// output is {"pass": bool}.
+type filterStep struct{}
+
+func (filterStep) Lazy() []string { return []string{"condition"} }
+
+func (filterStep) Validate(in map[string]any) error {
+	if in["condition"] != nil {
+		if err := checkCondition(in); err != nil {
+			return fmt.Errorf("filter: %w", err)
+		}
+	} else if err := need(in, "op"); err != nil {
+		return fmt.Errorf("filter: condition, or left, op and right, is required")
+	}
+	return nil
+}
+
+func (filterStep) Run(ctx context.Context, in map[string]any) (Result, error) {
+	var pass bool
+	var err error
+	if in["condition"] != nil {
+		pass, err = condition(ctx, in)
+	} else {
+		pass, err = evalCondition(in["left"], fmt.Sprint(in["op"]), in["right"])
+		err = Permanent(err)
+	}
 	if err != nil {
-		return Result{}, Permanent(err)
+		return Result{}, err
 	}
 	return Result{Output: map[string]any{"pass": pass}, Stop: !pass}, nil
 }

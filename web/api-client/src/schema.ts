@@ -2475,9 +2475,23 @@ export interface components {
         };
         WorkflowStep: {
             id: string;
-            /** @description A registered step type; the engine ships http, filter and delay. */
+            /**
+             * @description A registered step type. Input by type (checked when the workflow is saved; 400 names the step and the problem):
+             *     - http: url, method, headers, body. Refuses private, loopback, link-local and metadata addresses (checked when it connects); response body capped at 64 KiB.
+             *     - slack: url (a Slack incoming webhook, usually {{secrets.NAME}}), text.
+             *     - email: to (address, comma list or list), subject, body. Needs the install's mail server.
+             *     - github: action (create_issue, comment, commit_status), repo ("owner/name" of one of the team's projects), then title, body, labels | number, body | sha, state, context, description, targetUrl.
+             *     - ployd: action (deploy, rollback, run_job), then projectId | environmentId, releaseId | jobId. Only the workflow's own team; audited with actor type workflow.
+             *     - filter: condition (JSONata over trigger, steps), or left, op, right. False ends the run as filtered.
+             *     - branch: condition (JSONata), then and else (lists of steps; else optional).
+             *     - for_each: items (a list, at most 100) and steps, run in order for each item with {{item}} and {{index}}.
+             *     - delay: seconds (at most 24 h); held in the queue, no worker waits.
+             *     - transform: expression (JSONata over trigger, steps); output result.
+             *     - javascript: code (a function body returning a JSON value), input; runs in QuickJS (WebAssembly) for at most 2 s, with no network or filesystem; output result.
+             *     Steps inside branch and for_each are `{id, type, input}` objects, at most 10, with no retries of their own and no delay, branch or for_each.
+             */
             type: string;
-            /** @description String values may use {{trigger.body.x}}, {{steps.<id>.output.x}} and {{secrets.NAME}}. */
+            /** @description String values may use {{trigger.body.x}}, {{steps.<id>.output.x}}, {{secrets.NAME}} and, in nested steps, {{item}} and {{index}}. JSONata expressions (condition, expression) and javascript code are not templates: they read trigger and steps directly (never secrets). */
             input?: {
                 [key: string]: unknown;
             };

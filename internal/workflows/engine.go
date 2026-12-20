@@ -233,20 +233,33 @@ func (e *Engine) work(ctx context.Context, a StepArgs) error {
 	if err != nil {
 		return err
 	}
-	in, rerr := Resolve(step.Input, scope)
+	typ, known := e.cfg.Registry.Get(step.Type)
+	var in any
+	var rerr error
+	if known {
+		// Expressions and nested steps are left for the step to read.
+		if in, rerr = Resolve(lazyOut(typ, step.Input), scope); rerr == nil {
+			in = mergeLazy(typ, in.(map[string]any), step.Input)
+		}
+	}
 	shown, _ := Redact(in, secrets).(map[string]any)
 	sr, err := st.Workflows.BeginStepRun(ctx, db.StepRun{WorkflowRunID: run.ID, Step: step.ID, Attempt: a.Attempt, Input: shown})
 	if err != nil {
 		return err
 	}
 	var res Result
-	switch typ, ok := e.cfg.Registry.Get(step.Type); {
+	switch {
+	case !known:
+		err = Permanent(fmt.Errorf("unknown step type %q", step.Type))
 	case rerr != nil:
 		err = Permanent(rerr)
-	case !ok:
-		err = Permanent(fmt.Errorf("unknown step type %q", step.Type))
 	default:
+		wf, werr := st.Workflows.Get(ctx, run.WorkflowID)
+		if werr != nil {
+			return werr
+		}
 		sctx, cancel := context.WithTimeout(ctx, e.cfg.StepTimeout)
+		sctx = WithRunInfo(sctx, RunInfo{TeamID: wf.TeamID, WorkflowID: wf.ID, RunID: run.ID, Scope: scope, Registry: e.cfg.Registry})
 		res, err = typ.Run(sctx, in.(map[string]any))
 		cancel()
 	}
