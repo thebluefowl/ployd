@@ -11,6 +11,7 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/thebluefowl/ployd/internal/alerting"
 	"github.com/thebluefowl/ployd/internal/db"
 )
 
@@ -270,7 +271,8 @@ func (o *Outbox) ResyncAll(ctx context.Context) {
 	for _, set := range []struct {
 		kind string
 		ids  []string
-	}{{"project", projects}, {"environment", envs}, {"release", releases}, {"job", jobIDs}, {"domain", domainIDs}} {
+	}{{"project", projects}, {"environment", envs}, {"release", releases}, {"job", jobIDs}, {"domain", domainIDs},
+		{alerting.OutboxKind, []string{alerting.OutboxObject}}} {
 		for _, id := range set.ids {
 			if err := o.Projector.Apply(ctx, set.kind, id); err != nil {
 				if ctx.Err() != nil {

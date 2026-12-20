@@ -138,7 +138,8 @@ func run(m *testing.M) int {
 				Region: "us-east-1", AccessKey: "ak", SecretKey: "sk"}},
 			Network:  &workload.NetworkRules{IngressNamespaces: []string{"envoy-gateway-system", systemNS}},
 			Inflight: &fakeInflight},
-		DBCheck: operator.DBCheckConfig{Image: dbCheckImage}, // extdb_envtest_test.go
+		DBCheck:    operator.DBCheckConfig{Image: dbCheckImage},    // extdb_envtest_test.go
+		AlertRules: operator.AlertRulesConfig{Namespace: systemNS}, // alertrules_envtest_test.go
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "setup:", err)

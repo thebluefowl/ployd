@@ -68,6 +68,9 @@ func main() {
 		dbImage     = flag.String("dbcheck-image", os.Getenv("PLOYD_DBCHECK_IMAGE"), "image of the external database reachability test (ployd-operator's own)")
 		keyDir      = flag.String("install-key-dir", envOr("PLOYD_INSTALL_KEY_DIR", "/var/run/ployd/install-key"), "install key directory (decrypts runtime env)")
 	)
+	var alerts operator.AlertRulesConfig
+	flag.StringVar(&alerts.Namespace, "alert-rules-namespace", "", "namespace of the ConfigMap ployd-alert-rules (the Prometheus rule file); empty: alert rules are not projected")
+	flag.StringVar(&alerts.PrometheusURL, "prometheus-url", "", "Prometheus to reload after the rule file changes (bundled one only)")
 	flag.StringVar(&wl.NodeServer.SQLite.LitestreamImage, "litestream-image", os.Getenv("PLOYD_LITESTREAM_IMAGE"),
 		"Litestream image of SQLite apps (pinned by version); empty: SQLite apps are refused")
 	flag.StringVar(&wl.NodeServer.SQLite.GuardImage, "sqlite-guard-image", os.Getenv("PLOYD_DBCHECK_IMAGE"),
@@ -111,7 +114,7 @@ func main() {
 	wl.NodeServer.SQLite.EgressCIDRs = split(*sqliteEgress)
 	dbc := operator.DBCheckConfig{Image: *dbImage, DenyCIDRs: split(*blocked)}
 	if err := run(logger, *metricsAddr, *probeAddr, *leaderElect, *keyDir, *applyCRDs,
-		operator.Config{Gateway: gw, KeepReleases: *keep, Workloads: wl, PreDeploy: pre, DBCheck: dbc,
+		operator.Config{Gateway: gw, KeepReleases: *keep, Workloads: wl, PreDeploy: pre, DBCheck: dbc, AlertRules: alerts,
 			CommandJobs: operator.CommandJobConfig{SQLiteExecImage: wl.NodeServer.SQLite.GuardImage}}); err != nil {
 		logger.Error(err, "ployd-operator stopped")
 		os.Exit(1)

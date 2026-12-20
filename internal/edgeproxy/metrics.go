@@ -18,6 +18,11 @@ type Metrics struct {
 	// does no label lookup.
 	responses [5]prometheus.Counter
 	duration  prometheus.Histogram
+	// per environment (WP-20 b): the series the metrics API and alert rules read.
+	// shortcut: series of deleted environments stay until the edge restarts;
+	// add a delete on route removal if churn makes that matter.
+	envResponses *prometheus.CounterVec
+	envDuration  *prometheus.HistogramVec
 
 	cacheMemory, cacheDisk, cacheStore prometheus.Counter
 	storeErrors                        prometheus.Counter
@@ -48,6 +53,14 @@ func NewMetrics() *Metrics {
 		Help:    "Time to answer a request (proxied requests included).",
 		Buckets: []float64{0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.5, 2.5},
 	})
+	m.envResponses = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "ployd_edge_environment_responses_total", Help: "Responses by environment and status class.",
+	}, []string{"environment", "code"})
+	m.envDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "ployd_edge_environment_request_duration_seconds",
+		Help:    "Time to answer a request, by environment.",
+		Buckets: []float64{0.005, 0.025, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
+	}, []string{"environment"})
 	reads := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "ployd_edge_blob_reads_total", Help: "Blob reads by where they were found.",
 	}, []string{"source"})
@@ -90,7 +103,7 @@ func NewMetrics() *Metrics {
 			}
 			return 0
 		}))
-	m.reg.MustRegister(classes, m.duration, reads, m.storeErrors, m.routeUpdates, m.routeRevision, m.routes,
+	m.reg.MustRegister(classes, m.duration, m.envResponses, m.envDuration, reads, m.storeErrors, m.routeUpdates, m.routeRevision, m.routes,
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 			Name: "ployd_edge_ready", Help: "1 once a route map is loaded.",
 		}, func() float64 {
@@ -109,4 +122,14 @@ func (m *Metrics) observe(status int, secs float64) {
 	class := min(max(status/100, 1), 5) - 1
 	m.responses[class].Inc()
 	m.duration.Observe(secs)
+}
+
+// observeEnv counts a response for an environment (a route without one is
+// not counted).
+func (m *Metrics) observeEnv(env string, status int, secs float64) {
+	if env == "" {
+		return
+	}
+	m.envResponses.WithLabelValues(env, string(rune('0'+min(max(status/100, 1), 5)))+"xx").Inc()
+	m.envDuration.WithLabelValues(env).Observe(secs)
 }

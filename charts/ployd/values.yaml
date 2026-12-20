@@ -591,6 +591,10 @@ restore:
   targetTime: ""
 
 secrets:
+  # Bearer token of ployd-api's alert receiver (Secret ployd-alert-token, key
+  # token; observability lite, full, external); empty generates one. With
+  # `external`, give your Prometheus the same token (see the chart README).
+  alertToken: ""
   # Edge control stream token (Secret ployd-edge-token); empty generates one.
   edgeToken: ""
   # Install key for envelope encryption (Secret ployd-install-key, kept on
@@ -628,6 +632,14 @@ observability:
   # (ployd-t-*) to Loki's OTLP endpoint: rendered for lite and full, and for
   # external when lokiURL is set. It reads /var/log/pods through a hostPath
   # volume as root, so the release namespace must allow that.
+  # Email channels of alert rules (WP-20 b) send through this mail server;
+  # empty addr: only Slack and webhook channels. existingSecret names a Secret
+  # in the release namespace with key `password`.
+  smtp:
+    addr: ""
+    from: ployd@example.com
+    username: ""
+    existingSecret: ""
   collector:
     image: otel/opentelemetry-collector-contrib:0.130.0
     resources:
