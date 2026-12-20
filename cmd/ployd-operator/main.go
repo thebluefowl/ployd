@@ -6,7 +6,8 @@
 // are safe, serves Prometheus metrics and /healthz, /readyz.
 //
 // Postgres: PLOYD_DATABASE_URL. Only ployd-api migrates; the operator waits
-// until the schema it needs is there.
+// until the schema it needs is there. At start it applies the chart's CRDs
+// (server-side, forward only; --apply-crds, WP-33).
 package main
 
 import (
@@ -22,14 +23,17 @@ import (
 
 	"github.com/go-logr/logr"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	ploydchart "github.com/thebluefowl/ployd/charts/ployd"
 	"github.com/thebluefowl/ployd/internal/build/objstore"
 	"github.com/thebluefowl/ployd/internal/crypto/envelope"
 	"github.com/thebluefowl/ployd/internal/db"
 	"github.com/thebluefowl/ployd/internal/extdb"
 	"github.com/thebluefowl/ployd/internal/operator"
+	"github.com/thebluefowl/ployd/internal/operator/crds"
 	"github.com/thebluefowl/ployd/internal/operator/workload"
 	"github.com/thebluefowl/ployd/internal/sqliteguard"
 	"github.com/thebluefowl/ployd/internal/version"
@@ -53,6 +57,7 @@ func main() {
 		namespace   = flag.String("namespace", envOr("POD_NAMESPACE", "ployd-system"), "the control-plane namespace (ployd-system)")
 		gw          = operator.GatewayConfig{}
 		keep        = flag.Int("keep-releases", operator.KeepReleases, "releases kept per environment besides pinned ones")
+		applyCRDs   = flag.Bool("apply-crds", true, "apply the CRDs embedded in this release at start (forward only)")
 		showVersion = flag.Bool("version", false, "print the version and exit")
 		wl          = operator.WorkloadConfig{}
 		minRep      = flag.Int("min-replicas", 1, "pods of a production server app at least (2 in the standard profile, 1 in small)")
@@ -108,7 +113,7 @@ func main() {
 	}
 	wl.NodeServer.SQLite.EgressCIDRs = split(*sqliteEgress)
 	dbc := operator.DBCheckConfig{Image: *dbImage, DenyCIDRs: split(*blocked)}
-	if err := run(logger, *metricsAddr, *probeAddr, *leaderElect, *keyDir,
+	if err := run(logger, *metricsAddr, *probeAddr, *leaderElect, *keyDir, *applyCRDs,
 		operator.Config{Gateway: gw, KeepReleases: *keep, Workloads: wl, PreDeploy: pre, DBCheck: dbc, AlertRules: alerts,
 			CommandJobs: operator.CommandJobConfig{SQLiteExecImage: wl.NodeServer.SQLite.GuardImage}}); err != nil {
 		logger.Error(err, "ployd-operator stopped")
@@ -116,11 +121,20 @@ func main() {
 	}
 }
 
-func run(logger logr.Logger, metricsAddr, probeAddr string, leaderElect bool, keyDir string, cfg operator.Config) error {
+func run(logger logr.Logger, metricsAddr, probeAddr string, leaderElect bool, keyDir string, applyCRDs bool, cfg operator.Config) error {
 	ctx := ctrl.SetupSignalHandler()
 	url := os.Getenv("PLOYD_DATABASE_URL")
 	if url == "" {
 		return errors.New("PLOYD_DATABASE_URL is not set")
+	}
+	if applyCRDs {
+		c, err := client.New(ctrl.GetConfigOrDie(), client.Options{Scheme: crds.Scheme()})
+		if err != nil {
+			return err
+		}
+		if err := crds.Apply(ctx, c, ploydchart.CRDs, "crds", nil); err != nil {
+			return err
+		}
 	}
 	// The install key decrypts env vars into each server app's runtime
 	// Secret. Without it SPAs still deploy; a server app with env vars

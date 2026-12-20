@@ -162,6 +162,14 @@ func (s *Store) WithTx(ctx context.Context, fn func(r *Repos) error) error {
 	})
 }
 
+// WithPgxTx is WithTx for callers that also need the transaction itself
+// (River's InsertTx).
+func (s *Store) WithPgxTx(ctx context.Context, fn func(tx pgx.Tx, r *Repos) error) error {
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		return fn(tx, newRepos(tx, s.env))
+	})
+}
+
 // EventsChannel is the NOTIFY channel an inserted event is announced on;
 // the payload is the event id.
 const EventsChannel = "ployd_events"

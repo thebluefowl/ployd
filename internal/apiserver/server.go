@@ -69,6 +69,9 @@ type Config struct {
 	// Jobs runs a job now (runJob); nil answers 501. The scheduler itself
 	// runs beside the server (cmd/ployd-api, internal/jobs).
 	Jobs JobRunner
+	// Workflows is the workflow engine (WP-25 a); nil answers 501 to
+	// webhook deliveries, runs and workflow writes.
+	Workflows WorkflowEngine
 	// OIDC is the OpenID Connect provider people may sign in with beside
 	// GitHub (WP-18a); nil turns OIDC sign-in off.
 	OIDC *oidc.Provider
@@ -149,6 +152,10 @@ func (s *Server) Handler() http.Handler {
 	// Not an API operation: the browser hop that gives a team member's
 	// browser access to a protected preview (EdgeSettings.auth_url).
 	mux.HandleFunc("GET "+EdgeAuthPath, s.edgeAuth)
+	// hooks.<main domain>/w/<id>: the same delivery as POST /api/v1/hooks/<id>.
+	mux.HandleFunc("POST "+HookPath+"{id}", func(w http.ResponseWriter, r *http.Request) {
+		s.ReceiveWorkflowHook(w, r, r.PathValue("id"))
+	})
 	if s.cfg.Alerts != nil {
 		// Prometheus's Alertmanager client (WP-20 b); it checks its own token.
 		mux.Handle("POST "+alerting.ReceiverPath, s.cfg.Alerts)

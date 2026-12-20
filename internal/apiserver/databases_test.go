@@ -205,7 +205,7 @@ func TestDbLinksBecomeRuntimeEnv(t *testing.T) {
 	if code, b := link(alice, feat.Id, "production", "UPSTASH_REDIS_REST_TOKEN"); code != http.StatusConflict {
 		t.Fatalf("the token variable: %d %s", code, b)
 	}
-	alice.do("POST", "/projects/"+p.Id+"/env-vars", apiv1.EnvVarCreate{Key: "OTHER_DB", Value: "x", Kind: "runtime", Scope: "production"}, nil)
+	alice.do("POST", "/projects/"+p.Id+"/env-vars", apiv1.EnvVarCreate{Key: "OTHER_DB", Value: new("x"), Kind: "runtime", Scope: "production"}, nil)
 	if code, b := link(alice, feat.Id, "production", "OTHER_DB"); code != http.StatusConflict {
 		t.Fatalf("hidden by an env var: %d %s", code, b)
 	}

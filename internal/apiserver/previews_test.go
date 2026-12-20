@@ -267,7 +267,7 @@ func TestBranchPreviewMode(t *testing.T) {
 func TestEnvVarScopesAndPromote(t *testing.T) {
 	e := newPreviewEnv(t)
 	mk := func(c *client, key, kind, scope, value string) int {
-		code, _ := c.do("POST", "/projects/"+e.p.Id+"/env-vars", apiv1.EnvVarCreate{Key: key, Value: value,
+		code, _ := c.do("POST", "/projects/"+e.p.Id+"/env-vars", apiv1.EnvVarCreate{Key: key, Value: new(value),
 			Kind: apiv1.EnvKind(kind), Scope: scope}, nil)
 		return code
 	}

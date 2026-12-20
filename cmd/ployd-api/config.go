@@ -25,6 +25,7 @@ import (
 	"github.com/thebluefowl/ployd/internal/crypto/envelope"
 	"github.com/thebluefowl/ployd/internal/domains"
 	"github.com/thebluefowl/ployd/internal/metricsq"
+	"github.com/thebluefowl/ployd/internal/obsauth"
 	"github.com/thebluefowl/ployd/internal/oidc"
 	"github.com/thebluefowl/ployd/internal/runtimelogs"
 )
@@ -240,7 +241,15 @@ func (c config) logs() (runtimelogs.Source, error) {
 			return nil, err
 		}
 	}
-	return runtimelogs.New(c.ObservabilityLevel, c.LokiURL, kube, nil), nil
+	auth, err := obsauth.FromEnv(os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	src := runtimelogs.New(c.ObservabilityLevel, c.LokiURL, kube, auth.Client(30*time.Second))
+	if l, ok := src.(*runtimelogs.Loki); ok {
+		l.Auth = auth
+	}
+	return src, nil
 }
 
 // metrics returns where metrics are read from: Prometheus, else metrics-server

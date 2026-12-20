@@ -120,6 +120,11 @@ spec:
             - name: install-key
               mountPath: /var/run/ployd/install-key
               readOnly: true
+            {{- if and .Values.observability.auth.secretName .Values.observability.auth.ca }}
+            - name: observability-ca
+              mountPath: /var/run/ployd/observability-ca
+              readOnly: true
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /readyz
@@ -139,6 +144,12 @@ spec:
           secret:
             secretName: {{ include "ployd.secret.installKey" . }}
             optional: true
+        {{- if and .Values.observability.auth.secretName .Values.observability.auth.ca }}
+        - name: observability-ca
+          secret:
+            secretName: {{ .Values.observability.auth.secretName | quote }}
+            items: [{ key: ca.crt, path: ca.crt }]
+        {{- end }}
       {{- with .Values.api.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

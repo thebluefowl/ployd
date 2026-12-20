@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
 	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
@@ -47,6 +48,30 @@ func checkEnvVar(p db.Project, key, kind, scope, value string) error {
 		return errBadRequest("value is longer than 64 KiB")
 	}
 	return nil
+}
+
+// checkExternal validates an env var that references an External Secrets
+// Operator store: runtime only (builds do not read ESO), and only a store
+// the platform admin allowed.
+func (s *Server) checkExternal(ctx context.Context, ext apiv1.ExternalSecretRef, kind string) error {
+	if kind != "runtime" {
+		return errBadRequest("an external secret must be a runtime variable")
+	}
+	info, err := s.cfg.Install.Get(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(info.ExternalStores, ext.Store) {
+		return errBadRequest("store " + ext.Store + " is not allowed; ask a platform admin to add it to PloydConfig spec.externalSecrets.allowedStores")
+	}
+	if ext.Key == "" || len(ext.Key) > 1024 || (ext.Property != nil && len(*ext.Property) > 256) {
+		return errBadRequest("external key is required (at most 1024 bytes) and property at most 256")
+	}
+	return nil
+}
+
+func externalVar(ext apiv1.ExternalSecretRef) db.EnvVar {
+	return db.EnvVar{Source: db.SourceExternal, ExtStore: &ext.Store, ExtKey: &ext.Key, ExtProperty: ext.Property}
 }
 
 // maxBranchName bounds a branch:<name> scope (git allows much longer
@@ -102,15 +127,29 @@ func (s *Server) CreateEnvVar(w http.ResponseWriter, r *http.Request, _ apiv1.Pr
 		s.fail(w, r, err)
 		return
 	}
-	if err := checkEnvVar(p, in.Key, string(in.Kind), in.Scope, in.Value); err != nil {
+	if (in.Value == nil) == (in.External == nil) {
+		s.fail(w, r, errBadRequest("set exactly one of value and external"))
+		return
+	}
+	nv := db.EnvVar{ProjectID: p.ID, Key: in.Key, Kind: string(in.Kind), Scope: in.Scope, UpdatedBy: optString(c.ActorID())}
+	if in.External != nil {
+		e := externalVar(*in.External)
+		nv.Source, nv.ExtStore, nv.ExtKey, nv.ExtProperty = e.Source, e.ExtStore, e.ExtKey, e.ExtProperty
+	} else {
+		nv.Value = *in.Value
+	}
+	err := checkEnvVar(p, in.Key, string(in.Kind), in.Scope, nv.Value)
+	if err == nil && in.External != nil {
+		err = s.checkExternal(ctx, *in.External, string(in.Kind))
+	}
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	var v db.EnvVar
-	err := s.store.WithTx(ctx, func(rp *db.Repos) error {
+	err = s.store.WithTx(ctx, func(rp *db.Repos) error {
 		var err error
-		v, err = rp.EnvVars.Create(ctx, db.EnvVar{ProjectID: p.ID, Key: in.Key, Kind: string(in.Kind), Scope: in.Scope,
-			Value: in.Value, UpdatedBy: optString(c.ActorID())})
+		v, err = rp.EnvVars.Create(ctx, nv)
 		if errors.Is(err, db.ErrConflict) {
 			return errConflict("conflict", in.Key+" is already set for "+in.Scope)
 		}
@@ -118,7 +157,7 @@ func (s *Server) CreateEnvVar(w http.ResponseWriter, r *http.Request, _ apiv1.Pr
 			return err
 		}
 		return s.auditTx(ctx, rp, c, p.TeamID, "env_var.create", "env_var", v.ID,
-			map[string]any{"key": v.Key, "scope": v.Scope, "kind": v.Kind})
+			map[string]any{"key": v.Key, "scope": v.Scope, "kind": v.Kind, "source": v.Source})
 	})
 	if err != nil {
 		s.fail(w, r, err)
@@ -159,11 +198,26 @@ func (s *Server) UpdateEnvVar(w http.ResponseWriter, r *http.Request, _ string) 
 		if err := checkEnvVar(*t.Project, cur.Key, kind, cur.Scope, value); err != nil {
 			return err
 		}
-		if v, err = rp.EnvVars.Update(ctx, cur.ID, value, kind, optString(c.ActorID())); err != nil {
+		switch {
+		case in.External != nil && in.Value != nil:
+			return errBadRequest("set at most one of value and external")
+		case in.External != nil:
+			if err := s.checkExternal(ctx, *in.External, kind); err != nil {
+				return err
+			}
+			e := externalVar(*in.External)
+			e.Kind = kind
+			v, err = rp.EnvVars.UpdateExternal(ctx, cur.ID, e, optString(c.ActorID()))
+		case cur.Source == db.SourceExternal && in.Value == nil:
+			return errBadRequest("an external variable changes only with a new external or a value")
+		default:
+			v, err = rp.EnvVars.Update(ctx, cur.ID, value, kind, optString(c.ActorID()))
+		}
+		if err != nil {
 			return err
 		}
 		return s.auditTx(ctx, rp, c, t.Project.TeamID, "env_var.update", "env_var", v.ID,
-			map[string]any{"key": v.Key, "scope": v.Scope, "kind": v.Kind, "valueChanged": in.Value != nil})
+			map[string]any{"key": v.Key, "scope": v.Scope, "kind": v.Kind, "source": v.Source, "valueChanged": in.Value != nil})
 	})
 	if err != nil {
 		s.fail(w, r, err)
