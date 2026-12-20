@@ -32,6 +32,7 @@ const (
 	PrefixWorkflowRun  = "wfr"
 	PrefixAlertRule    = "alr"
 	PrefixDBLink       = "dbl" // WP-23
+	PrefixChannel      = "nch" // WP-20 b notification channel
 )
 
 // NewID returns "<prefix>_<lowercase ULID>". ULIDs sort by creation time

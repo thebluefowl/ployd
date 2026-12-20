@@ -71,7 +71,11 @@ type Edge struct {
 func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	status := e.dispatch(w, r)
-	e.Metrics.observe(status, time.Since(start).Seconds())
+	secs := time.Since(start).Seconds()
+	e.Metrics.observe(status, secs)
+	if route := e.Routes.Current().Get(NormalizeHost(r.Host)); route != nil {
+		e.Metrics.observeEnv(route.EnvironmentId, status, secs)
+	}
 }
 
 func text(w http.ResponseWriter, status int, body string) int {

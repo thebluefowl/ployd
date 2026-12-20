@@ -26,6 +26,9 @@ KIND_CNPG=${KIND_CNPG:-0}
 CNPG_VERSION=${CNPG_VERSION:-1.27.0}
 CNPG_BARMAN_PLUGIN_VERSION=${CNPG_BARMAN_PLUGIN_VERSION:-0.6.0}
 KIND_S3_HOST=${KIND_S3_HOST:-}
+# lite or full: also install the bundled Loki and Prometheus (WP-20, the
+# alerts e2e); install the chart with --set observability.level=<same>.
+PLOYD_OBSERVABILITY=${PLOYD_OBSERVABILITY:-off}
 
 here=$(cd "$(dirname "$0")" && pwd)
 for tool in kind kubectl helm docker; do
@@ -106,6 +109,12 @@ if [[ -z $KIND_S3_HOST ]]; then
 fi
 if [[ $KIND_CNPG == 1 ]]; then
   kubectl -n cnpg-system wait --for=condition=Available deploy --all --timeout=180s
+fi
+
+if [[ $PLOYD_OBSERVABILITY == lite || $PLOYD_OBSERVABILITY == full ]]; then
+  step "Installing Loki and Prometheus ($PLOYD_OBSERVABILITY)"
+  "$here/install-prereqs.sh" --profile small --observability "$PLOYD_OBSERVABILITY" \
+    --skip envoy-gateway,cert-manager,cnpg,barman-cloud,seaweedfs
 fi
 
 printf '\nkind cluster %s is ready in %ss.\n' "$CLUSTER" "$(( $(date +%s) - start ))"

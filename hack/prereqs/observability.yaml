@@ -8,6 +8,13 @@
 # LOGS_RETENTION_DAYS when installing to override the logs one. The
 # chart's OTel Collector DaemonSet (templates/collector.yaml) pushes team
 # namespaces' pod logs to Loki's OTLP endpoint.
+#
+# Alert rules (WP-20 b): Prometheus is the plain server, not the Prometheus
+# Operator, so there is no PrometheusRule CRD. ployd-operator writes the rule
+# file into the ConfigMap ployd-alert-rules (mounted, optional) and asks
+# Prometheus to reload (--web.enable-lifecycle). Prometheus sends alerts to
+# ployd-api, which speaks the one Alertmanager endpoint it needs, so no
+# Alertmanager runs; ployd-api fans them out to email, Slack and webhooks.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -190,6 +197,16 @@ data:
   prometheus.yml: |
     global:
       scrape_interval: 30s
+      evaluation_interval: 30s
+    rule_files:
+      - /etc/prometheus-rules/*.yml
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets: ["ployd-api.__PLOYD_NAMESPACE__.svc:80"]
+          # The chart renders this Secret here (observability lite, full).
+          authorization:
+            credentials_file: /etc/prometheus-alert-token/token
     scrape_configs:
       # Container CPU and memory per pod (usage, cost per team).
       - job_name: cadvisor
@@ -273,6 +290,7 @@ spec:
             - --config.file=/etc/prometheus/prometheus.yml
             - --storage.tsdb.path=/prometheus
             - --storage.tsdb.retention.time=__PROMETHEUS_RETENTION__
+            - --web.enable-lifecycle
           ports:
             - name: http
               containerPort: 9090
@@ -295,12 +313,25 @@ spec:
           volumeMounts:
             - name: config
               mountPath: /etc/prometheus
+            - name: rules
+              mountPath: /etc/prometheus-rules
+            - name: alert-token
+              mountPath: /etc/prometheus-alert-token
             - name: data
               mountPath: /prometheus
       volumes:
         - name: config
           configMap:
             name: prometheus
+        - name: rules
+          configMap:
+            name: ployd-alert-rules
+            optional: true
+        # Created by the chart; read per request, so Prometheus starts first.
+        - name: alert-token
+          secret:
+            secretName: ployd-alert-token
+            optional: true
         - name: data
           persistentVolumeClaim:
             claimName: prometheus-data
@@ -317,3 +348,48 @@ spec:
     - name: http
       port: 9090
       targetPort: http
+---
+# ployd-operator writes the rule file here.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ployd-alert-rules
+  namespace: ployd-observability
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, create, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ployd-alert-rules
+  namespace: ployd-observability
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ployd-alert-rules
+subjects:
+  - kind: ServiceAccount
+    name: ployd-operator
+    namespace: __PLOYD_NAMESPACE__
+---
+# Prometheus's /-/reload and /-/quit have no authentication: only the
+# release namespace (ployd-api queries, ployd-operator reloads) and this
+# namespace may reach it. Enforced by CNIs that support NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus
+  namespace: ployd-observability
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: __PLOYD_NAMESPACE__

@@ -21,6 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
+	"github.com/thebluefowl/ployd/internal/alerting"
 	"github.com/thebluefowl/ployd/internal/jobs"
 	"github.com/thebluefowl/ployd/internal/operator/workload"
 )
@@ -39,6 +40,9 @@ type Projector struct {
 	Store  *Store
 	// Network, when set, is applied to every team namespace.
 	Network *workload.NetworkRules
+	// AlertRules is where the Prometheus rule file goes (WP-20 b); the zero
+	// value turns it off.
+	AlertRules AlertRulesConfig
 	// Runs starts a command job's "run now" (outbox kind "job_run",
 	// CommandJobs.ApplyRun); nil drops those rows.
 	Runs func(ctx context.Context, runID string) error
@@ -63,6 +67,8 @@ func (p *Projector) Apply(ctx context.Context, kind, id string) error {
 		return p.ApplyJob(ctx, id)
 	case "domain":
 		return p.ApplyDomain(ctx, id)
+	case alerting.OutboxKind:
+		return p.ApplyAlertRules(ctx)
 	case jobs.OutboxJobRun:
 		if p.Runs != nil {
 			return p.Runs(ctx, id)

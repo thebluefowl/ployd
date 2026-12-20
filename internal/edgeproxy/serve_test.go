@@ -74,3 +74,26 @@ func TestMetricsCountResponses(t *testing.T) {
 	mustEq(t, "4xx", counts["4xx"], 1)
 	mustEq(t, "observed", counts["observed"], 2)
 }
+
+func TestMetricsCountResponsesPerEnvironment(t *testing.T) {
+	m := NewMetrics()
+	m.observeEnv("env_a", 200, 0.01)
+	m.observeEnv("env_a", 503, 0.2)
+	m.observeEnv("", 500, 0.2) // no environment: not counted
+	got := map[string]float64{}
+	fams, err := m.Registry().Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range fams {
+		if f.GetName() != "ployd_edge_environment_responses_total" {
+			continue
+		}
+		for _, mt := range f.GetMetric() {
+			got[mt.GetLabel()[1].GetValue()+"/"+mt.GetLabel()[0].GetValue()] = mt.GetCounter().GetValue()
+		}
+	}
+	if len(got) != 2 || got["env_a/2xx"] != 1 || got["env_a/5xx"] != 1 {
+		t.Fatalf("per-environment responses = %v", got)
+	}
+}

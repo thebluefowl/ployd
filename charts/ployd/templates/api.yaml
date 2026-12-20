@@ -38,6 +38,32 @@ spec:
             {{- include "ployd.env.githubWeb" . | nindent 12 }}
             {{- include "ployd.env.oidc" . | nindent 12 }}
             {{- include "ployd.env.edgeToken" . | nindent 12 }}
+            {{- if ne .Values.observability.level "off" }}
+            # The alert receiver is served only with this token (WP-20 b).
+            - name: PLOYD_ALERT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: ployd-alert-token
+                  key: token
+            {{- end }}
+            {{- with .Values.observability.smtp }}
+            {{- if .addr }}
+            # Email channels of alert rules (WP-20 b).
+            - name: PLOYD_SMTP_ADDR
+              value: {{ .addr | quote }}
+            - name: PLOYD_SMTP_FROM
+              value: {{ .from | quote }}
+            - name: PLOYD_SMTP_USERNAME
+              value: {{ .username | quote }}
+            {{- if .existingSecret }}
+            - name: PLOYD_SMTP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecret }}
+                  key: password
+            {{- end }}
+            {{- end }}
+            {{- end }}
             - name: PLOYD_INSTALL_CONFIG
               value: kubernetes
             - name: PLOYD_GRPC_ADDR
