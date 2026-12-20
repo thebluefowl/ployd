@@ -344,8 +344,18 @@ func deployBundleApp(t *testing.T, repo, slug, cmPrefix, file, from, to string, 
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The fake keeps every pushed file, so the refused push's files are put back as they were.
+	files := map[string]string{}
+	for name := range secret {
+		orig, err := fs.ReadFile(fsys, name)
+		if err != nil {
+			t.Fatalf("the refused push must overwrite a fixture file: %v", err)
+		}
+		files[name] = string(orig)
+	}
+	files[file] = strings.Replace(string(src), from, to, 1)
 	sha2 := fakePush(t, gh, map[string]any{"repo": repo, "branch": "main", "message": "Second generation",
-		"files": map[string]string{file: strings.Replace(string(src), from, to, 1)}})
+		"files": files})
 	waitForBuild(t, api, p.ID, sha2)
 	envID, second, _ := runningRelease(t, ns, p.ID, "the second release to run", first)
 	cm2 := onlyBundleObject(t, ns, p.ID, "cm", cmPrefix, cm1)
@@ -398,7 +408,7 @@ func TestManifestsDeploysAndRollsBack(t *testing.T) {
 }
 
 func TestHelmDeploysAndRollsBack(t *testing.T) {
-	secret := map[string]string{"chart/templates/secret.yaml": "apiVersion: v1\nkind: Secret\nmetadata: {name: s}\n"}
+	secret := map[string]string{"chart/templates/hook.yaml": "apiVersion: v1\nkind: Secret\nmetadata: {name: s}\n"}
 	deployBundleApp(t, "acme/helm-app", "helm-app", "hello-banner-", "values.yaml", "message: v1", "message: v2",
 		fixtures.HelmApp(), secret, func(ns, projectID string) {
 			if got := deployName(t, ns, projectID); got != "hello-web" {
