@@ -553,6 +553,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{project}/import/vercel/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project ID. */
+                project: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Convert a Vercel project to ployd.toml (WP-26)
+         * @description Converts vercel.json (and package.json, for the framework) to ployd.toml without changing anything. With `fromRepo`,
+         *     vercel.json and package.json are read from the project's repository at the production branch through the GitHub App; a
+         *     file uploaded in the body wins. Every setting that has no Ployd equivalent is a warning. A .env upload is only listed
+         *     (keys, never values): Vercel's own VERCEL_* variables are reported as skipped.
+         */
+        post: operations["previewVercelImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project}/import/vercel/env-vars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project ID. */
+                project: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create env vars from a Vercel .env file (WP-26)
+         * @description Like importEnvVars, for a .env pulled from Vercel: VERCEL_* system variables are skipped (listed in `warnings`) and the
+         *     rest are created sealed in the scope. Existing keys are left alone unless `overwrite` is true.
+         */
+        post: operations["importVercelEnvVars"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project}/import/vercel/pull-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project ID. */
+                project: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a pull request with the converted ployd.toml (WP-26)
+         * @description Converts like previewVercelImport and opens a pull request that adds ployd.toml (at the project's root directory)
+         *     against the production branch. Refused with 403 `github_write_disabled` unless `Project.githubWriteAccess` is on.
+         */
+        post: operations["openVercelImportPullRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/env-vars/{envVar}": {
         parameters: {
             query?: never;
@@ -1591,6 +1665,11 @@ export interface components {
             database?: "none" | "sqlite";
             /** @description New previews start with a copy of the production database instead of an empty one. Off by default. */
             databaseSeedPreviews?: boolean;
+            /**
+             * @description Ployd may open pull requests in the repository through the GitHub App (the Vercel import, WP-26). Off by default;
+             *     the App also needs the Contents and Pull requests write permissions. Only a project admin can turn it on.
+             */
+            githubWriteAccess?: boolean;
             /** Format: uri */
             productionUrl: string;
             /** @description Settings set by ployd.toml at the production commit, as ployd.toml paths (e.g. "build.command"); read-only here. */
@@ -1633,6 +1712,33 @@ export interface components {
             database?: "none" | "sqlite";
             /** @description New previews start with a copy of the production database instead of an empty one. Off by default. */
             databaseSeedPreviews?: boolean;
+            /**
+             * @description Ployd may open pull requests in the repository through the GitHub App (the Vercel import, WP-26). Off by default;
+             *     the App also needs the Contents and Pull requests write permissions. Only a project admin can turn it on.
+             */
+            githubWriteAccess?: boolean;
+        };
+        VercelImportInput: {
+            /** @description Contents of vercel.json. */
+            vercelJson?: string;
+            /** @description Contents of package.json (framework detection). */
+            packageJson?: string;
+            /**
+             * @description Read vercel.json and package.json from the repository for any not uploaded.
+             * @default false
+             */
+            fromRepo: boolean;
+            /** @description Contents of a .env file (preview only lists its keys). */
+            dotenv?: string;
+        };
+        VercelImportPreview: {
+            ploydToml: string;
+            /** @description ployd.toml now in the repository, when there is one (for a diff). */
+            current?: string;
+            warnings: string[];
+            envKeys: string[];
+            /** @description Vercel system variables that are not imported. */
+            skippedEnvKeys: string[];
         };
         ProjectList: {
             items: components["schemas"]["Project"][];
@@ -3101,6 +3207,114 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    previewVercelImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project ID. */
+                project: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VercelImportInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VercelImportPreview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    importVercelEnvVars: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project ID. */
+                project: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Contents of a .env file. */
+                    dotenv: string;
+                    /** @default production */
+                    scope?: components["schemas"]["EnvScope"];
+                    /** @default runtime */
+                    kind?: components["schemas"]["EnvKind"];
+                    /** @default false */
+                    overwrite?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        created: string[];
+                        updated: string[];
+                        skipped: string[];
+                        warnings: string[];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    openVercelImportPullRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project ID. */
+                project: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VercelImportInput"];
+            };
+        };
+        responses: {
+            /** @description Opened */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        number: number;
+                        /** Format: uri */
+                        url: string;
+                        branch: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getEnvVar: {

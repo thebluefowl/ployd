@@ -37,6 +37,10 @@ build: ## Build Go, Rust and TS
 	$(CARGO) build --workspace
 	$(PNPM) -r run build
 
+.PHONY: cli
+cli: ## Build the ployd CLI into bin/ployd
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-X github.com/thebluefowl/ployd/internal/version.Version=$(VERSION) -X github.com/thebluefowl/ployd/internal/version.Commit=$(COMMIT)" -o bin/ployd ./cmd/ployd
+
 .PHONY: test
 test: test-go test-rust test-ts ## Run all unit tests
 
