@@ -131,6 +131,17 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
+      - name: ployd CLI binaries
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            os=${t%/*}; arch=${t#*/}; ext=; [[ $os == windows ]] && ext=.exe
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
+              -ldflags "-s -w -X github.com/thebluefowl/ployd/internal/version.Version=$TAG -X github.com/thebluefowl/ployd/internal/version.Commit=$GITHUB_SHA" \
+              -o "dist/ployd-$os-$arch$ext" ./cmd/ployd
+          done
+          (cd dist && sha256sum ./* > checksums.txt)
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -138,4 +149,4 @@ jobs:
         run: |
           go run ./hack/changelog -to "$TAG" > notes.md
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md \
-            $([[ $TAG == *-* ]] && echo --prerelease)
+            $([[ $TAG == *-* ]] && echo --prerelease) dist/*

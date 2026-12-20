@@ -43,6 +43,7 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("GET /repos/{owner}/{repo}/branches/{branch...}", s.repo(s.getBranch))
 	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref}", s.repo(s.getCommit))
 	m.HandleFunc("GET /__codeload/{token}", s.codeload)
+	s.pullRoutes(m)
 	// OAuth web flow and the user API (oauth.go).
 	m.HandleFunc("GET /login/oauth/authorize", s.authorize)
 	m.HandleFunc("POST /login/oauth/access_token", s.accessToken)
@@ -197,7 +198,7 @@ func (s *Server) installationJSON(in *Installation) *gh.Installation {
 		Account:             &gh.User{Login: new(in.Account), ID: new(userID(in.Account)), Type: new("Organization")},
 		RepositorySelection: new("selected"),
 		Permissions: &gh.InstallationPermissions{
-			Contents:     new("read"),
+			Contents:     new("write"),
 			Metadata:     new("read"),
 			Statuses:     new("write"),
 			Checks:       new("write"),

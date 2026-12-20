@@ -12,6 +12,7 @@ import { ProjectDatabases, TeamDatabases } from "./pages/Databases.tsx";
 import { Deployments } from "./pages/Deployments.tsx";
 import { Domains } from "./pages/Domains.tsx";
 import { EnvVars } from "./pages/EnvVars.tsx";
+import { Import } from "./pages/Import.tsx";
 import { Jobs } from "./pages/Jobs.tsx";
 import { Login } from "./pages/Login.tsx";
 import { NewProject } from "./pages/NewProject.tsx";
@@ -39,6 +40,7 @@ export function App() {
           <Route path="jobs" element={<Jobs />} />
           <Route path="domains" element={<Domains />} />
           <Route path="databases" element={<ProjectDatabases />} />
+          <Route path="import" element={<Import />} />
           <Route path="settings" element={<Settings />} />
         </Route>
         <Route path="admin/*" element={<AdminRoutes />} />

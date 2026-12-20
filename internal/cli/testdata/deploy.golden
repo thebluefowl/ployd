@@ -1,0 +1,8 @@
+exit: 0
+--- stdout ---
+Build b1 of web on main (aaaaaaa) queued
+installing
+building
+resumed after 2
+Build succeeded, release r4
+--- stderr ---

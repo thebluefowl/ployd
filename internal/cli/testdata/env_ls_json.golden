@@ -1,0 +1,24 @@
+exit: 0
+--- stdout ---
+{
+  "items": [
+    {
+      "id": "ev1",
+      "key": "API_URL",
+      "kind": "runtime",
+      "scope": "production",
+      "updatedAt": "2026-01-02T03:04:05Z"
+    },
+    {
+      "id": "ev2",
+      "key": "SECRET",
+      "kind": "build",
+      "scope": "production",
+      "updatedAt": "2026-01-03T03:04:05Z"
+    }
+  ],
+  "missing": [
+    "STRIPE_KEY"
+  ]
+}
+--- stderr ---

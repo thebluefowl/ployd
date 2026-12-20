@@ -1,0 +1,5 @@
+exit: 0
+--- stdout ---
+Rolled back e1 to r2 as release r5
+--- stderr ---
+warning: environment variables changed since that release; they keep today's values

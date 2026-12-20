@@ -1,0 +1,5 @@
+exit: 0
+--- stdout ---
+API_URL="v-ev1\"q"
+SECRET="v-ev2\"q"
+--- stderr ---

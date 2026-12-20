@@ -19,6 +19,9 @@ import (
 //	POST /__fake/push    {"repo":"o/r","branch":"main"} plus, optionally,
 //	                     "message" and "files" to commit first; sends a
 //	                     signed push webhook for the branch's head
+//	POST /__fake/merge-pull  {"repo":"o/r","number":1}: merges a pull request
+//	                     opened through the REST API and sends the push for
+//	                     its base branch (answers like /__fake/push)
 
 // ControlCommit is the body of /__fake/commit (and the optional part of
 // /__fake/push).
@@ -71,6 +74,7 @@ func (s *Server) controlRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /__fake/state", s.controlState)
 	m.HandleFunc("POST /__fake/commit", s.controlCommit)
 	m.HandleFunc("POST /__fake/push", s.controlPush)
+	m.HandleFunc("POST /__fake/merge-pull", s.controlMergePull)
 	s.previewControlRoutes(m)
 }
 
@@ -176,6 +180,49 @@ func (s *Server) controlPush(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		res.Error = err.Error()
 		// The push was attempted; report the receiver's failure as a 502.
+		writeJSON(w, http.StatusBadGateway, res)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) controlMergePull(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Repo   string `json:"repo"`
+		Number int    `json:"number"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "Problems parsing JSON: "+err.Error())
+		return
+	}
+	s.mu.Lock()
+	repo := s.repos[in.Repo]
+	s.mu.Unlock()
+	if repo == nil {
+		writeError(w, http.StatusNotFound, errNoRepo.Error()+": "+in.Repo)
+		return
+	}
+	if _, err := s.MergePull(repo, in.Number); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	s.mu.Lock()
+	var base string
+	for _, p := range s.pulls[repo.FullName()] {
+		if p.Number == in.Number {
+			base = p.Base
+		}
+	}
+	before := s.pushed[repo.FullName()+"#"+base]
+	s.mu.Unlock()
+	if before == "" {
+		before = zeroSHA
+	}
+	d, err := s.PushHead(r.Context(), repo, base)
+	res := ControlPushResult{SHA: s.Head(repo, base), Before: before, DeliveryID: d.ID,
+		StatusCode: d.StatusCode, Response: string(d.ResponseBody)}
+	if err != nil {
+		res.Error = err.Error()
 		writeJSON(w, http.StatusBadGateway, res)
 		return
 	}
