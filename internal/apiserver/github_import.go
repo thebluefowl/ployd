@@ -60,10 +60,11 @@ func (c *githubClient) OpenPullRequest(ctx context.Context, installationID int64
 	if err != nil {
 		return PullRequestRef{}, err
 	}
-	head, _, err := cl.Repositories.GetCommitSHA1(ctx, owner, name, "heads/"+in.Base, "")
+	br, _, err := cl.Repositories.GetBranch(ctx, owner, name, in.Base, 0)
 	if err != nil {
 		return PullRequestRef{}, fmt.Errorf("github: base branch: %w", err)
 	}
+	head := br.GetCommit().GetSHA()
 	branch := in.Branch
 	for n := 2; ; n++ {
 		_, _, err = cl.Git.CreateRef(ctx, owner, name, gh.CreateRef{Ref: "refs/heads/" + branch, SHA: head})

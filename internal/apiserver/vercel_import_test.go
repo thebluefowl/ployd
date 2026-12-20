@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	apiv1 "github.com/thebluefowl/ployd/internal/api/v1"
+	"github.com/thebluefowl/ployd/internal/apiserver"
 	fakegh "github.com/thebluefowl/ployd/internal/fakes/github"
 )
 
@@ -101,4 +102,33 @@ func TestVercelImport(t *testing.T) {
 func commitFile(e *env, repo *fakegh.Repo, branch, path string) []byte {
 	c, _ := e.gh.CommitAt(repo, e.gh.Head(repo, branch))
 	return c.Files[path]
+}
+
+// The real GitHub client against the fake: read a file, open the PR (no
+// Postgres needed).
+func TestOpenPullRequestAgainstFake(t *testing.T) {
+	f := fakegh.New(fakegh.Options{})
+	t.Cleanup(f.Close)
+	repo := f.AddRepo("acme", "web")
+	inst := f.AddInstallation("acme", repo)
+	f.SetFiles(repo, "main", "Initial", map[string][]byte{"vercel.json": []byte("{}")})
+	c, err := apiserver.NewGitHub(apiserver.GitHubConfig{APIURL: f.URL, WebURL: f.URL, AppID: f.AppID(), PrivateKeyPEM: f.PrivateKeyPEM()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if b, err := c.FileContent(ctx, inst.ID, "acme", "web", "main", "vercel.json"); err != nil || string(b) != "{}" {
+		t.Fatalf("FileContent: %q %v", b, err)
+	}
+	if _, err := c.FileContent(ctx, inst.ID, "acme", "web", "main", "ployd.toml"); err == nil {
+		t.Fatal("missing file read")
+	}
+	spec := apiserver.PullRequestSpec{Base: "main", Branch: "ployd/import-vercel", Path: "ployd.toml", Content: []byte("x = 1\n"), Message: "m", Title: "t"}
+	pr, err := c.OpenPullRequest(ctx, inst.ID, "acme", "web", spec)
+	if err != nil || pr.Number != 1 || pr.Branch != "ployd/import-vercel" {
+		t.Fatalf("OpenPullRequest: %+v %v", pr, err)
+	}
+	if pr, err = c.OpenPullRequest(ctx, inst.ID, "acme", "web", spec); err != nil || pr.Branch != "ployd/import-vercel-2" {
+		t.Fatalf("second: %+v %v", pr, err)
+	}
 }
