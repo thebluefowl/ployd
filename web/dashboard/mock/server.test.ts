@@ -308,6 +308,7 @@ describe("mock API", () => {
   it("keeps workflows, names their secrets only, versions on a change and records manual runs", async () => {
     const body = { name: "Notify", enabled: true, trigger: { type: "webhook", hmacSecret: "S" }, steps: [{ id: "post", type: "slack", input: { url: "{{secrets.S}}", text: "hi" } }], secrets: { S: "hunter2" } };
     expect((await api("POST", `/teams/${team}/workflows`, { ...body, steps: [{ id: "Bad", type: "slack" }] })).status).toBe(400);
+    expect((await api("POST", `/teams/${team}/workflows`, { ...body, steps: [{ id: "post", type: "slack", input: { url: "{{secrets.S}}" } }] })).status).toBe(400);
     const { status, data: w } = await api<{ id: string; version: number; secretNames: string[] }>("POST", `/teams/${team}/workflows`, body);
     expect(status).toBe(201);
     expect(w.secretNames).toEqual(["S"]);

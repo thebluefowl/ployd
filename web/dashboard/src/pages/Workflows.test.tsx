@@ -8,7 +8,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, type Workflow, type WorkflowRun } from "../api.ts";
 import { PermissionsProvider } from "../permissions.tsx";
-import { describeCron, prune, WorkflowForm } from "./WorkflowBuilder.tsx";
+import { stepError } from "../../mock/workflows.ts";
+import { blankStep, clean, describeCron, FIELDS, fieldsOf, prune, WorkflowForm } from "./WorkflowBuilder.tsx";
 import { RunDetail, Workflows } from "./Workflows.tsx";
 
 // A canned API: "METHOD /path/{param}" -> response data.
@@ -62,6 +63,50 @@ describe("helpers", () => {
   });
   it("prunes empty values, nested too", () => {
     expect(prune([{ id: "a", input: { url: "", labels: [], n: 0, steps: [{ x: "", y: "z" }] } }])).toEqual([{ id: "a", input: { n: 0, steps: [{ y: "z" }] } }]);
+  });
+});
+
+// A filled form per step type and action: what the builder saves must pass the server's Validate.
+const FILLED: [string, Record<string, unknown>][] = [
+  ["http", { url: "https://x.test/{{trigger.body.id}}", method: "POST", headers: { A: "b" }, body: { a: 1 } }],
+  ["slack", { url: "{{secrets.SLACK}}", text: "hi" }],
+  ["email", { to: "a@b.co, c@d.co", subject: "s", body: "b" }],
+  ["github", { action: "create_issue", repo: "acme/web", title: "t", body: "b", labels: ["bug"] }],
+  ["github", { action: "comment", repo: "acme/web", number: "7", body: "b" }],
+  ["github", { action: "commit_status", repo: "acme/web", sha: "abc", state: "success", context: "c", description: "d", targetUrl: "https://x.test" }],
+  ["ployd", { action: "deploy", projectId: "prj_1" }],
+  ["ployd", { action: "rollback", environmentId: "env_1", releaseId: "rel_1" }],
+  ["ployd", { action: "run_job", jobId: "job_1" }],
+  ["filter", { condition: "trigger.body.n > 1" }],
+  ["filter", { left: "{{trigger.body.a}}", op: "eq", right: "x" }],
+  ["branch", { condition: "true", then: [{ id: "a", type: "slack", input: { url: "{{secrets.S}}", text: "t" } }], else: [{ id: "b", type: "transform", input: { expression: "1" } }] }],
+  ["for_each", { items: [1, 2], steps: [{ id: "c", type: "http", input: { url: "https://x.test" } }] }],
+  ["delay", { seconds: 5 }],
+  ["transform", { expression: "trigger.body.x" }],
+  ["javascript", { code: "return input.a;", input: { a: 1 } }],
+];
+
+describe("step forms against the server's input rules", () => {
+  it("covers every step type", () => {
+    expect([...new Set(FILLED.map(([t]) => t))].sort()).toEqual(Object.keys(FIELDS).sort());
+  });
+
+  it.each(FILLED)("%s %j: only form fields, and the saved body validates", (type, input) => {
+    const keys = fieldsOf(type, input).map((f) => f.key);
+    for (const k of Object.keys(input)) expect(keys, `${type}.${k} has no field`).toContain(k);
+    // a leftover key (from another action, or an empty one) is dropped on save, nothing else is
+    const saved = prune(clean({ id: "s1", type, input: { ...input, stale: "x", extra: "" } })) as { input: Record<string, unknown> };
+    expect(saved.input).toEqual(input);
+    expect(stepError({ id: "s1", type, input: saved.input })).toBeUndefined();
+  });
+
+  it.each(Object.keys(FIELDS))("%s: a blank step fails exactly where the form marks fields required", (type) => {
+    const blank = blankStep(type, []);
+    const missing = fieldsOf(type, blank.input).filter((f) => f.required && (blank.input?.[f.key] === undefined || (Array.isArray(blank.input[f.key]) && !(blank.input[f.key] as unknown[]).length)));
+    const err = stepError(blank);
+    if (type === "filter") expect(err).toContain("condition, or left, op and right"); // either-or, so no field is required alone
+    else if (missing.length === 0) expect(err ?? "").not.toMatch(/is required/);
+    else expect(err).toContain(`${missing[0].key} is required`);
   });
 });
 

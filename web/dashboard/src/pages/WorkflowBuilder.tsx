@@ -15,74 +15,83 @@ import { ErrorNote, Loading } from "../components/ui.tsx";
 import { useCan } from "../permissions.tsx";
 
 type Kind = "text" | "area" | "code" | "number" | "json" | "select" | "steps";
-interface Field {
+/** `when` limits a field to some values of the step's action; `required` follows internal/workflows Validate. */
+export interface Field {
   key: string;
   label: string;
   kind?: Kind;
   options?: string[];
+  /** A select that may be left unset (the first option is then ""). */
+  optional?: boolean;
+  required?: boolean;
+  when?: string[];
   hint?: string;
 }
 
-const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
-/** The input form of each step type (see WorkflowStep in contracts/openapi.yaml). */
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"];
+const action = (...options: string[]): Field => ({ key: "action", label: "Action", kind: "select", options, required: true });
+/** The input form of each step type (see WorkflowStep in contracts/openapi.yaml and Validate in internal/workflows). */
 export const FIELDS: Record<string, Field[]> = {
   http: [
-    { key: "url", label: "URL" },
+    { key: "url", label: "URL", required: true, hint: "http:// or https://, or a {{template}}." },
     { key: "method", label: "Method", kind: "select", options: METHODS },
-    { key: "headers", label: "Headers (JSON)", kind: "json" },
-    { key: "body", label: "Body", kind: "json" },
+    { key: "headers", label: "Headers (JSON object of strings)", kind: "json" },
+    { key: "body", label: "Body (text or JSON)", kind: "json" },
   ],
   slack: [
-    { key: "url", label: "Webhook URL", hint: "Usually {{secrets.SLACK_URL}}." },
-    { key: "text", label: "Text", kind: "area" },
+    { key: "url", label: "Webhook URL", required: true, hint: "Usually {{secrets.SLACK_URL}}." },
+    { key: "text", label: "Text", kind: "area", required: true },
   ],
   email: [
-    { key: "to", label: "To", hint: "An address or a comma-separated list." },
-    { key: "subject", label: "Subject" },
-    { key: "body", label: "Body", kind: "area" },
+    { key: "to", label: "To", required: true, hint: "An address or a comma-separated list." },
+    { key: "subject", label: "Subject", required: true },
+    { key: "body", label: "Body", kind: "area", required: true },
   ],
   github: [
-    { key: "action", label: "Action", kind: "select", options: ["create_issue", "comment", "commit_status"] },
-    { key: "repo", label: "Repository", hint: "owner/name of one of the team's projects." },
-    { key: "title", label: "Title (create_issue)" },
-    { key: "body", label: "Body (create_issue, comment)", kind: "area" },
-    { key: "labels", label: "Labels (create_issue, JSON list)", kind: "json" },
-    { key: "number", label: "Issue or PR number (comment)" },
-    { key: "sha", label: "Commit SHA (commit_status)" },
-    { key: "state", label: "State (commit_status)" },
-    { key: "context", label: "Context (commit_status)" },
-    { key: "description", label: "Description (commit_status)" },
-    { key: "targetUrl", label: "Target URL (commit_status)" },
+    action("create_issue", "comment", "commit_status"),
+    { key: "repo", label: "Repository", required: true, hint: "owner/name of one of the team's projects." },
+    { key: "title", label: "Title", required: true, when: ["create_issue"] },
+    { key: "body", label: "Body", kind: "area", when: ["create_issue"] },
+    { key: "labels", label: "Labels (JSON list)", kind: "json", when: ["create_issue"] },
+    { key: "number", label: "Issue or PR number", required: true, when: ["comment"] },
+    { key: "body", label: "Comment", kind: "area", required: true, when: ["comment"] },
+    { key: "sha", label: "Commit SHA", required: true, when: ["commit_status"] },
+    { key: "state", label: "State", kind: "select", options: ["pending", "success", "failure", "error"], required: true, when: ["commit_status"] },
+    { key: "context", label: "Context", when: ["commit_status"] },
+    { key: "description", label: "Description", when: ["commit_status"] },
+    { key: "targetUrl", label: "Target URL", when: ["commit_status"] },
   ],
   ployd: [
-    { key: "action", label: "Action", kind: "select", options: ["deploy", "rollback", "run_job"] },
-    { key: "projectId", label: "Project ID (deploy)" },
-    { key: "environmentId", label: "Environment ID (rollback)" },
-    { key: "releaseId", label: "Release ID (rollback)" },
-    { key: "jobId", label: "Job ID (run_job)" },
+    action("deploy", "rollback", "run_job"),
+    { key: "projectId", label: "Project ID", required: true, when: ["deploy"] },
+    { key: "environmentId", label: "Environment ID", required: true, when: ["rollback"] },
+    { key: "releaseId", label: "Release ID", required: true, when: ["rollback"] },
+    { key: "jobId", label: "Job ID", required: true, when: ["run_job"] },
   ],
   filter: [
-    { key: "condition", label: "Condition (JSONata)", kind: "code", hint: "Or use left, op and right. False ends the run as filtered." },
+    { key: "condition", label: "Condition (JSONata)", kind: "code", hint: "Or leave it empty and use left, operator and right. False ends the run as filtered." },
     { key: "left", label: "Left" },
-    { key: "op", label: "Operator" },
+    { key: "op", label: "Operator", kind: "select", options: ["eq", "ne", "contains", "gt", "lt", "exists"], optional: true },
     { key: "right", label: "Right" },
   ],
   branch: [
-    { key: "condition", label: "Condition (JSONata)", kind: "code" },
-    { key: "then", label: "Then", kind: "steps" },
+    { key: "condition", label: "Condition (JSONata)", kind: "code", required: true },
+    { key: "then", label: "Then", kind: "steps", required: true },
     { key: "else", label: "Else", kind: "steps" },
   ],
   for_each: [
-    { key: "items", label: "Items", kind: "json", hint: "A list (at most 100), or a reference such as {{trigger.body.items}}. Steps see {{item}} and {{index}}." },
-    { key: "steps", label: "Steps", kind: "steps" },
+    { key: "items", label: "Items", kind: "json", required: true, hint: "A list (at most 100), or a reference such as {{trigger.body.items}}. Steps see {{item}} and {{index}}." },
+    { key: "steps", label: "Steps", kind: "steps", required: true },
   ],
-  delay: [{ key: "seconds", label: "Seconds (at most 86400)", kind: "number" }],
-  transform: [{ key: "expression", label: "Expression (JSONata)", kind: "code", hint: "Reads trigger and steps; the output is result." }],
+  delay: [{ key: "seconds", label: "Seconds (at most 86400)", kind: "number", required: true }],
+  transform: [{ key: "expression", label: "Expression (JSONata)", kind: "code", required: true, hint: "Reads trigger and steps; the output is result." }],
   javascript: [
-    { key: "code", label: "Code (a function body returning a JSON value)", kind: "code", hint: "Runs in QuickJS for at most 2 s, no network or filesystem." },
+    { key: "code", label: "Code (a function body returning a JSON value)", kind: "code", required: true, hint: "Reads input; runs in QuickJS for at most 2 s, no network or filesystem." },
     { key: "input", label: "Input (JSON)", kind: "json" },
   ],
 };
+/** The fields of a step that apply to its action. */
+export const fieldsOf = (type: string, input?: Record<string, unknown>): Field[] => (FIELDS[type] ?? []).filter((f) => !f.when || f.when.includes(String(input?.action)));
 const TYPES = Object.keys(FIELDS);
 const NESTED_TYPES = TYPES.filter((t) => !["delay", "branch", "for_each"].includes(t));
 const EVENTS = ["build.*", "build.succeeded", "build.failed", "deploy.succeeded", "deploy.failed", "release.*", "preview.*", "job.run.finished", "alert.fired", "alert.resolved", "domain.*"];
@@ -95,7 +104,7 @@ export function blankStep(type: string, taken: string[]): WorkflowStep {
   while (taken.includes(id));
   const input: Record<string, unknown> = {};
   for (const f of FIELDS[type]) {
-    if (f.kind === "select") input[f.key] = f.options![0];
+    if (f.kind === "select" && !f.optional) input[f.key] = f.options![0];
     if (f.kind === "steps" && f.key !== "else") input[f.key] = [];
   }
   return { id, type, input };
@@ -121,6 +130,13 @@ export function describeCron(spec: string): string {
 }
 
 /** Drops empty strings, lists and unset values, so the server sees only what was filled in. */
+/** A step without the inputs its type or action does not use (left over from changing either). */
+export function clean(s: WorkflowStep): WorkflowStep {
+  const keep = new Set(fieldsOf(s.type, s.input).map((f) => f.key));
+  const input = Object.fromEntries(Object.entries(s.input ?? {}).filter(([k]) => keep.has(k)).map(([k, v]) => [k, Array.isArray(v) && FIELDS[s.type].find((f) => f.key === k)?.kind === "steps" ? (v as WorkflowStep[]).map(clean) : v]));
+  return { ...s, input };
+}
+
 export function prune(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(prune);
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== "" && x !== undefined && !(Array.isArray(x) && x.length === 0)).map(([k, x]) => [k, prune(x)]));
@@ -154,6 +170,7 @@ function FieldInput({ f, value, onChange }: { f: Field; value: unknown; onChange
     case "select":
       return (
         <select aria-label={f.label} value={str} onChange={(e) => onChange(e.target.value)}>
+          {f.optional && <option value="" />}
           {f.options!.map((o) => (
             <option key={o}>{o}</option>
           ))}
@@ -224,9 +241,12 @@ export function StepList({ label, steps, onChange, nested, readOnly }: { label: 
               Remove
             </button>
           </div>
-          {(FIELDS[s.type] ?? []).map((f) => (
-            <div key={f.key} className="field">
-              <span className="strong small">{f.label}</span>
+          {fieldsOf(s.type, s.input).map((f) => (
+            <div key={`${f.key}-${f.when}`} className="field">
+              <span className="strong small">
+                {f.label}
+                {f.required && " *"}
+              </span>
               <FieldInput f={f} value={s.input?.[f.key]} onChange={(v) => set(i, { ...s, input: { ...s.input, [f.key]: v } })} />
               {f.hint && <span className="small muted">{f.hint}</span>}
             </div>
@@ -362,7 +382,7 @@ function SecretsForm({ secrets, stored, onChange }: { secrets: Record<string, st
 
 /** The body of PUT/POST: names of kept secrets are sent with an empty value. */
 export function toInput(f: { name: string; enabled: boolean; trigger: WorkflowTrigger; steps: WorkflowStep[]; secrets: Record<string, string> }): WorkflowInput {
-  return { name: f.name.trim(), enabled: f.enabled, trigger: prune(f.trigger) as WorkflowTrigger, steps: prune(f.steps) as WorkflowStep[], secrets: f.secrets };
+  return { name: f.name.trim(), enabled: f.enabled, trigger: prune(f.trigger) as WorkflowTrigger, steps: prune(f.steps.map(clean)) as WorkflowStep[], secrets: f.secrets };
 }
 
 export const hookUrl = (id: string) => `${window.location.origin}/api/v1/hooks/${id}`;

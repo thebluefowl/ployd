@@ -14,6 +14,47 @@ type Run = Schemas["WorkflowRun"];
 
 const TYPES = ["http", "slack", "email", "github", "ployd", "filter", "branch", "for_each", "delay", "transform", "javascript"];
 
+type Step = Schemas["WorkflowStep"];
+type In = Record<string, unknown>;
+const present = (i: In, ...keys: string[]) => keys.find((k) => i[k] === undefined || i[k] === null || i[k] === "");
+const ACTION_KEYS: Record<string, Record<string, string[]>> = {
+  github: { create_issue: ["title"], comment: ["number", "body"], commit_status: ["sha", "state"] },
+  ployd: { deploy: ["projectId"], rollback: ["environmentId", "releaseId"], run_job: ["jobId"] },
+};
+const REQUIRED: Record<string, string[]> = { http: ["url"], slack: ["url", "text"], email: ["to", "subject", "body"], transform: ["expression"], javascript: ["code"], delay: ["seconds"], for_each: ["items", "steps"], branch: ["condition", "then"] };
+
+/** The error the server's step Validate (internal/workflows) gives for a step input, or undefined. */
+export function stepError(s: Step, nested = false): string | undefined {
+  const i = (s.input ?? {}) as In;
+  const e = (m: string) => `step ${s.id}: ${s.type}: ${m}`;
+  if (nested && ["delay", "branch", "for_each"].includes(s.type)) return e("cannot be nested");
+  const miss = present(i, ...(REQUIRED[s.type] ?? []));
+  if (miss) return e(`${miss} is required`);
+  if (s.type === "http") {
+    if (typeof i.url === "string" && !i.url.includes("{{") && !/^https?:\/\//.test(i.url)) return e("url must start with http:// or https://");
+    if (i.method && !["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"].includes(String(i.method).toUpperCase())) return e(`method ${String(i.method)} is not supported`);
+  }
+  if (s.type === "github" || s.type === "ployd") {
+    const keys = ACTION_KEYS[s.type][String(i.action)];
+    if (!keys) return e(`action ${String(i.action)} is not supported`);
+    const m = present(i, ...(s.type === "github" ? ["repo"] : []), ...keys);
+    if (m) return e(`${m} is required`);
+    if (s.type === "github" && i.action === "commit_status" && !String(i.state).includes("{{") && !["pending", "success", "failure", "error"].includes(String(i.state))) return e("state must be pending, success, failure or error");
+  }
+  if (s.type === "filter" && i.condition === undefined && present(i, "op")) return e("condition, or left, op and right, is required");
+  if (s.type === "filter" && i.condition === undefined && !["eq", "ne", "contains", "gt", "lt", "exists"].includes(String(i.op))) return e(`unknown op ${String(i.op)}`);
+  for (const k of ["then", "else", "steps"]) {
+    const inner = i[k] as Step[] | undefined;
+    if (inner === undefined) continue;
+    if (!Array.isArray(inner) || inner.length < 1 || inner.length > 10) return e(`${k} needs 1 to 10 steps`);
+    for (const n of inner) {
+      const err = stepError(n, true);
+      if (err) return err;
+    }
+  }
+  return undefined;
+}
+
 export class MockWorkflows {
   readonly flows = new Map<string, Workflow>();
   readonly runs = new Map<string, Run>();
@@ -44,6 +85,8 @@ export class MockWorkflows {
     for (const s of b.steps) {
       if (!/^[a-z][a-z0-9_]{0,31}$/.test(s.id)) throw new MockError(400, "bad_request", `step ${s.id}: id must be lowercase letters, digits and underscores`);
       if (!TYPES.includes(s.type)) throw new MockError(400, "bad_request", `step ${s.id}: unknown type ${s.type}`);
+      const err = stepError(s);
+      if (err) throw new MockError(400, "bad_request", err);
     }
   }
 
