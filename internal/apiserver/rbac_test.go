@@ -91,7 +91,7 @@ func (e *env) fixture() fixture {
 	f.dbLink, err = e.store.DBConnections.CreateLink(e.ctx, db.ProjectDBLink{ProjectID: f.project.ID,
 		DBConnectionID: f.dbConn.ID, EnvVarName: "DATABASE_URL", Scope: "production"})
 	must(err)
-	f.wf, err = e.store.Workflows.Create(e.ctx, db.Workflow{TeamID: f.team.ID, Name: "w"})
+	f.wf, err = e.store.Workflows.Create(e.ctx, db.Workflow{TeamID: f.team.ID, Name: "w", Trigger: map[string]any{"type": "manual"}})
 	must(err)
 	f.wfRun, err = e.store.Workflows.CreateRun(e.ctx, db.WorkflowRun{WorkflowID: f.wf.ID})
 	must(err)
