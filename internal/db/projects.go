@@ -238,6 +238,8 @@ type Build struct {
 	CreatedAt       time.Time  `db:"created_at"`
 	StartedAt       *time.Time `db:"started_at"`
 	FinishedAt      *time.Time `db:"finished_at"`
+	// QueueReason says why a queued build waits for a team limit (WP-22).
+	QueueReason *string `db:"queue_reason"`
 }
 
 // BuildRepo stores builds.

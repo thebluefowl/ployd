@@ -142,7 +142,7 @@ func TestWorkflowStepLibrary(t *testing.T) {
 	start := time.Now()
 	run = runAndWait(flow, map[string]any{"prices": []any{3, 4, 5}})
 	if run.Status != "succeeded" || time.Since(start) < time.Second || run.Output == nil || (*run.Output)["matched"] != true {
-		t.Fatalf("flow: %+v", run)
+		t.Fatalf("flow: %+v\nerror: %v\nattempts: %s", run, run.Error, mustJSON(run.Attempts))
 	}
 	var each, calc *apiv1.WorkflowStepAttempt
 	for i, a := range *run.Attempts {

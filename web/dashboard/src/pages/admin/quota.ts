@@ -12,6 +12,8 @@ export const QUOTA_FIELDS: { key: keyof TeamQuota; label: string; hint: string; 
   { key: "storage", label: "Storage", hint: "e.g. 50Gi" },
   { key: "pods", label: "Pods", hint: "most pods at once", numeric: true },
   { key: "maxReplicas", label: "Max replicas per environment", hint: "pod ceiling of one app", numeric: true },
+  { key: "buildMinutes", label: "Build minutes per month", hint: "team override only; builds queue at the limit", numeric: true },
+  { key: "concurrentBuilds", label: "Concurrent builds", hint: "team override only; the rest queue", numeric: true },
   { key: "defaultCpuRequest", label: "Default CPU request", hint: "per container, e.g. 100m" },
   { key: "defaultMemoryRequest", label: "Default memory request", hint: "per container, e.g. 256Mi" },
   { key: "defaultMemoryLimit", label: "Default memory limit", hint: "per container, e.g. 512Mi" },

@@ -256,6 +256,56 @@ paths:
               schema: { $ref: "#/components/schemas/AdminUserList" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  # --------------------------------------------------------------- usage and audit
+  /teams/{team}/usage:
+    parameters:
+      - $ref: "#/components/parameters/TeamId"
+    get:
+      tags: [teams]
+      operationId: getTeamUsage
+      summary: The team's usage this calendar month (UTC) against its limits
+      description: >-
+        Build minutes and concurrent builds come from the builds table and are
+        always present. CPU hours, memory hours and requests come from
+        Prometheus (observability lite, full or external); with none they are
+        listed with `unavailableReason`. Storage is the requests.storage the
+        team namespace's ResourceQuota reports in use. A metric at 80% or more
+        of its limit has `warning` set. Builds waiting for a limit are in
+        `queuedBuilds` with the reason.
+      x-ployd-phase: 2
+      x-ployd-permission: view
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamUsage" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/audit:
+    get:
+      tags: [install]
+      operationId: listAuditLog
+      summary: The audit log, newest first (platform admin area)
+      x-ployd-phase: 2
+      x-ployd-permission: platform-admin
+      parameters:
+        - { name: team, in: query, description: Team ID., schema: { type: string } }
+        - { name: actor, in: query, description: User or token ID., schema: { type: string } }
+        - { name: action, in: query, description: "Exact action, e.g. `secret.reveal`.", schema: { type: string } }
+        - { name: from, in: query, description: Entries at or after this time., schema: { type: string, format: date-time } }
+        - { name: to, in: query, description: Entries before this time., schema: { type: string, format: date-time } }
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditLog" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   # --------------------------------------------------------------- teams
   /teams:
     get:
@@ -2582,6 +2632,11 @@ components:
         signIn: { $ref: "#/components/schemas/SignInRules" }
         teamQuota: { $ref: "#/components/schemas/TeamQuota" }
         retention: { $ref: "#/components/schemas/Retention" }
+        externalSecretStores:
+          type: array
+          readOnly: true
+          description: Names of the External Secrets Operator stores teams may reference from env vars (PloydConfig spec.externalSecrets.allowedStores; WP-28).
+          items: { type: string }
         githubApp:
           type: object
           readOnly: true
@@ -2615,9 +2670,56 @@ components:
         storage: { type: string, example: 50Gi }
         pods: { type: integer, minimum: 1, maximum: 10000 }
         maxReplicas: { type: integer, minimum: 1, maximum: 1000, description: Pod ceiling of one environment. }
+        buildMinutes: { type: integer, minimum: 1, description: "Build minutes per calendar month (UTC); at the limit new builds queue. Team override only." }
+        concurrentBuilds: { type: integer, minimum: 1, maximum: 1000, description: "Builds of the team running at once; the rest queue. Team override only." }
         defaultCpuRequest: { type: string, example: 100m }
         defaultMemoryRequest: { type: string, example: 256Mi }
         defaultMemoryLimit: { type: string, example: 512Mi }
+    TeamUsage:
+      type: object
+      required: [periodStart, periodEnd, items, queuedBuilds]
+      properties:
+        periodStart: { type: string, format: date-time }
+        periodEnd: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/UsageItem" }
+        queuedBuilds:
+          type: array
+          items: { $ref: "#/components/schemas/Build" }
+    UsageItem:
+      type: object
+      required: [key, label, unit, warning]
+      properties:
+        key: { type: string, enum: [build_minutes, concurrent_builds, cpu_hours, memory_hours, requests, storage, pods] }
+        label: { type: string }
+        unit: { type: string, description: "minutes, builds, hours, GiB-hours, requests, GiB or pods." }
+        used: { type: number, description: Absent when `unavailableReason` is set. }
+        limit: { type: number, description: Absent when the metric has no limit. }
+        percent: { type: integer, description: Absent without a limit. }
+        warning: { type: boolean, description: 80% or more of the limit. }
+        unavailableReason: { type: string }
+    AuditEntry:
+      type: object
+      required: [id, at, actorType, action, targetType, targetId, details]
+      properties:
+        id: { type: integer, format: int64 }
+        at: { type: string, format: date-time }
+        actorType: { type: string, enum: [user, token, platform_admin, github, system, workflow] }
+        actorId: { type: string }
+        teamId: { type: string }
+        action: { type: string }
+        targetType: { type: string }
+        targetId: { type: string }
+        details: { type: object, additionalProperties: true }
+    AuditLog:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEntry" }
+        nextCursor: { type: string }
     Retention:
       type: object
       description: How long history is kept, in days.
@@ -2894,18 +2996,34 @@ components:
           description: True when the value can end up in browser code (runtime_public, or a build var named VITE_*, NEXT_PUBLIC_*, ...).
         updatedAt: { type: string, format: date-time }
         updatedBy: { type: string }
+        external: { $ref: "#/components/schemas/ExternalSecretRef" }
+    ExternalSecretRef:
+      type: object
+      description: |
+        A secret in an External Secrets Operator store (Vault, AWS, GCP, ...) that a platform admin has allowed
+        (PloydConfig spec.externalSecrets.allowedStores). Set on an EnvVar, the variable has no value in Ployd.
+        Needs ESO installed; the value reaches the pods at the next deploy, and the pods restart when the
+        remote value changes.
+      required: [store, key]
+      properties:
+        store: { type: string, description: "Name of an allowed store." }
+        key: { type: string, description: "Key of the secret in the store, e.g. a Vault path." }
+        property: { type: string, description: "Field of the secret; the whole secret when empty." }
     EnvVarCreate:
       type: object
-      required: [key, value, kind, scope]
+      description: Either value or external.
+      required: [key, kind, scope]
       properties:
         key: { type: string, pattern: "^[A-Za-z_][A-Za-z0-9_]*$" }
         value: { type: string, maxLength: 65536 }
+        external: { $ref: "#/components/schemas/ExternalSecretRef" }
         kind: { $ref: "#/components/schemas/EnvKind" }
         scope: { $ref: "#/components/schemas/EnvScope" }
     EnvVarUpdate:
       type: object
       properties:
         value: { type: string, maxLength: 65536 }
+        external: { $ref: "#/components/schemas/ExternalSecretRef" }
         kind: { $ref: "#/components/schemas/EnvKind" }
 
     BuildStatus:
@@ -2935,6 +3053,7 @@ components:
         buildKey: { type: string, description: "Hash that decides whether an identical build can be reused." }
         reusedReleaseId: { type: string, description: "Set when status is skipped because the build key matched." }
         failureReason: { type: string }
+        queueReason: { type: string, description: "Why a queued build waits: the team is at a build limit." }
         createdAt: { type: string, format: date-time }
         startedAt: { type: string, format: date-time }
         finishedAt: { type: string, format: date-time }

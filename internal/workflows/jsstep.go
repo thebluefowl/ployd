@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fastschema/qjs"
@@ -43,9 +45,26 @@ func jsStep(ctx context.Context, in map[string]any) (Result, error) {
 	return Result{Output: map[string]any{"result": out}}, nil
 }
 
+var jsWarm sync.Once
+
+// warmJS compiles the QuickJS module once per process, outside any step's
+// budget (qjs keeps the compiled module; wazero's compile is slow, most of
+// all under -race).
+func warmJS() {
+	jsWarm.Do(func() {
+		if rt, err := qjs.New(qjs.Option{CloseOnContextDone: true, CWD: os.TempDir(), Stdout: discard{}, Stderr: discard{}}); err == nil {
+			rt.Close()
+		}
+	})
+}
+
+// runJS: the 2 s budget starts once the runtime is instantiated, so it
+// covers the script and not WebAssembly start-up.
 func runJS(ctx context.Context, code string, input any) (_ any, err error) {
-	ctx, cancel := context.WithTimeout(ctx, jsTimeout)
+	warmJS()
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	var timedOut atomic.Bool
 	// An empty directory: the module mounts its working directory.
 	dir, err := os.MkdirTemp("", "ployd-js-")
 	if err != nil {
@@ -56,7 +75,7 @@ func runJS(ctx context.Context, code string, input any) (_ any, err error) {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("javascript: %v", r)
 		}
-		if ctx.Err() != nil {
+		if timedOut.Load() {
 			err = Permanent(fmt.Errorf("javascript: stopped after %s", jsTimeout))
 		}
 	}()
@@ -66,6 +85,8 @@ func runJS(ctx context.Context, code string, input any) (_ any, err error) {
 		return nil, fmt.Errorf("javascript: %w", err)
 	}
 	defer rt.Close()
+	timer := time.AfterFunc(jsTimeout, func() { timedOut.Store(true); cancel() })
+	defer timer.Stop()
 	raw, err := json.Marshal(input)
 	if err != nil {
 		return nil, Permanent(err)

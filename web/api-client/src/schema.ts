@@ -181,6 +181,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/teams/{team}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The team's usage this calendar month (UTC) against its limits
+         * @description Build minutes and concurrent builds come from the builds table and are always present. CPU hours, memory hours and requests come from Prometheus (observability lite, full or external); with none they are listed with `unavailableReason`. Storage is the requests.storage the team namespace's ResourceQuota reports in use. A metric at 80% or more of its limit has `warning` set. Builds waiting for a limit are in `queuedBuilds` with the reason.
+         */
+        get: operations["getTeamUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The audit log, newest first (platform admin area) */
+        get: operations["listAuditLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/teams": {
         parameters: {
             query?: never;
@@ -1722,6 +1762,8 @@ export interface components {
             signIn: components["schemas"]["SignInRules"];
             teamQuota?: components["schemas"]["TeamQuota"];
             retention?: components["schemas"]["Retention"];
+            /** @description Names of the External Secrets Operator stores teams may reference from env vars (PloydConfig spec.externalSecrets.allowedStores; WP-28). */
+            readonly externalSecretStores?: string[];
             readonly githubApp?: {
                 slug?: string;
                 /** Format: uri */
@@ -1751,12 +1793,60 @@ export interface components {
             pods?: number;
             /** @description Pod ceiling of one environment. */
             maxReplicas?: number;
+            /** @description Build minutes per calendar month (UTC); at the limit new builds queue. Team override only. */
+            buildMinutes?: number;
+            /** @description Builds of the team running at once; the rest queue. Team override only. */
+            concurrentBuilds?: number;
             /** @example 100m */
             defaultCpuRequest?: string;
             /** @example 256Mi */
             defaultMemoryRequest?: string;
             /** @example 512Mi */
             defaultMemoryLimit?: string;
+        };
+        TeamUsage: {
+            /** Format: date-time */
+            periodStart: string;
+            /** Format: date-time */
+            periodEnd: string;
+            items: components["schemas"]["UsageItem"][];
+            queuedBuilds: components["schemas"]["Build"][];
+        };
+        UsageItem: {
+            /** @enum {string} */
+            key: "build_minutes" | "concurrent_builds" | "cpu_hours" | "memory_hours" | "requests" | "storage" | "pods";
+            label: string;
+            /** @description minutes, builds, hours, GiB-hours, requests, GiB or pods. */
+            unit: string;
+            /** @description Absent when `unavailableReason` is set. */
+            used?: number;
+            /** @description Absent when the metric has no limit. */
+            limit?: number;
+            /** @description Absent without a limit. */
+            percent?: number;
+            /** @description 80% or more of the limit. */
+            warning: boolean;
+            unavailableReason?: string;
+        };
+        AuditEntry: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            actorType: "user" | "token" | "platform_admin" | "github" | "system" | "workflow";
+            actorId?: string;
+            teamId?: string;
+            action: string;
+            targetType: string;
+            targetId: string;
+            details: {
+                [key: string]: unknown;
+            };
+        };
+        AuditLog: {
+            items: components["schemas"]["AuditEntry"][];
+            nextCursor?: string;
         };
         /** @description How long history is kept, in days. */
         Retention: {
@@ -1996,15 +2086,33 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             updatedBy?: string;
+            external?: components["schemas"]["ExternalSecretRef"];
         };
+        /**
+         * @description A secret in an External Secrets Operator store (Vault, AWS, GCP, ...) that a platform admin has allowed
+         *     (PloydConfig spec.externalSecrets.allowedStores). Set on an EnvVar, the variable has no value in Ployd.
+         *     Needs ESO installed; the value reaches the pods at the next deploy, and the pods restart when the
+         *     remote value changes.
+         */
+        ExternalSecretRef: {
+            /** @description Name of an allowed store. */
+            store: string;
+            /** @description Key of the secret in the store, e.g. a Vault path. */
+            key: string;
+            /** @description Field of the secret; the whole secret when empty. */
+            property?: string;
+        };
+        /** @description Either value or external. */
         EnvVarCreate: {
             key: string;
-            value: string;
+            value?: string;
+            external?: components["schemas"]["ExternalSecretRef"];
             kind: components["schemas"]["EnvKind"];
             scope: components["schemas"]["EnvScope"];
         };
         EnvVarUpdate: {
             value?: string;
+            external?: components["schemas"]["ExternalSecretRef"];
             kind?: components["schemas"]["EnvKind"];
         };
         /**
@@ -2034,6 +2142,8 @@ export interface components {
             /** @description Set when status is skipped because the build key matched. */
             reusedReleaseId?: string;
             failureReason?: string;
+            /** @description Why a queued build waits: the team is at a build limit. */
+            queueReason?: string;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -2899,6 +3009,67 @@ export interface operations {
                     "application/json": components["schemas"]["AdminUserList"];
                 };
             };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getTeamUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Team ID or slug. */
+                team: components["parameters"]["TeamId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamUsage"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listAuditLog: {
+        parameters: {
+            query?: {
+                /** @description Team ID. */
+                team?: string;
+                /** @description User or token ID. */
+                actor?: string;
+                /** @description Exact action, e.g. `secret.reveal`. */
+                action?: string;
+                /** @description Entries at or after this time. */
+                from?: string;
+                /** @description Entries before this time. */
+                to?: string;
+                /** @description Opaque cursor from a previous page's `nextCursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditLog"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
         };
     };

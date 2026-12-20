@@ -22,6 +22,7 @@ import { ProjectLayout } from "./pages/ProjectLayout.tsx";
 import { Projects } from "./pages/Projects.tsx";
 import { Settings } from "./pages/Settings.tsx";
 import { Team } from "./pages/Team.tsx";
+import { Usage } from "./pages/Usage.tsx";
 import { Tokens } from "./pages/Tokens.tsx";
 import { WorkflowBuilder } from "./pages/WorkflowBuilder.tsx";
 import { WorkflowRuns, Workflows } from "./pages/Workflows.tsx";
@@ -35,6 +36,7 @@ export function App() {
         <Route index element={<Projects />} />
         <Route path="new" element={<NewProject />} />
         <Route path="team" element={<Team />} />
+        <Route path="usage" element={<Usage />} />
         <Route path="tokens" element={<Tokens />} />
         <Route path="databases" element={<TeamDatabases />} />
         <Route path="workflows" element={<Workflows />} />
@@ -124,6 +126,7 @@ function Shell() {
             </select>
           )}
           <Link to="/team">Team</Link>
+          <Link to="/usage">Usage</Link>
           <Link to="/tokens">Tokens</Link>
           <Link to="/databases">Databases</Link>
           <Link to="/workflows">Workflows</Link>

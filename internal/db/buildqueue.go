@@ -27,6 +27,7 @@ type BuildJob struct {
 	CreatedAt       time.Time  `db:"created_at"`
 	StartedAt       *time.Time `db:"started_at"`
 	FinishedAt      *time.Time `db:"finished_at"`
+	QueueReason     *string    `db:"queue_reason"`
 	ReleaseID       *string    `db:"release_id"`
 	EnvironmentID   *string    `db:"environment_id"`
 	Approval        string     `db:"approval"`
@@ -72,18 +73,19 @@ func (r *BuildRepo) CancelSuperseded(ctx context.Context) ([]BuildJob, error) {
 // so replicas never take the same one), production first, then pull
 // requests, then branches, oldest first within a priority. It marks the
 // build running for owner and gives it releaseID unless it already has one.
-// A fork build is runnable only once approved. ErrNotFound when the queue
-// is empty.
-func (r *BuildRepo) ClaimNext(ctx context.Context, owner, releaseID string) (BuildJob, error) {
+// A fork build is runnable only once approved; a build of a team in
+// blockedTeams (at a build limit, WP-22) is skipped. ErrNotFound when the
+// queue is empty.
+func (r *BuildRepo) ClaimNext(ctx context.Context, owner, releaseID string, blockedTeams []string) (BuildJob, error) {
 	return one[BuildJob](ctx, r.db, `WITH next AS (
 		SELECT b.id FROM builds b JOIN projects p ON p.id = b.project_id
-		WHERE b.status = 'queued' AND (NOT b.from_fork OR b.approval = 'approved')
+		WHERE b.status = 'queued' AND (NOT b.from_fork OR b.approval = 'approved') AND p.team_id <> ALL($3)
 		ORDER BY `+buildPrioritySQL+`, b.created_at, b.id
 		LIMIT 1 FOR UPDATE OF b SKIP LOCKED)
 	UPDATE builds b SET status = 'running', started_at = now(), claimed_by = $1, heartbeat_at = now(),
-		release_id = coalesce(b.release_id, $2)
+		release_id = coalesce(b.release_id, $2), queue_reason = NULL
 	FROM next WHERE b.id = next.id
-	RETURNING `+prefixed("b", colsOf[BuildJob]()), owner, releaseID)
+	RETURNING `+prefixed("b", colsOf[BuildJob]()), owner, releaseID, nonNilStrings(blockedTeams))
 }
 
 // Heartbeat records that owner still runs builds ids.
@@ -177,4 +179,11 @@ func (r *EnvironmentRepo) FindEnvironmentForBuild(ctx context.Context, projectID
 	return one[Environment](ctx, r.db, `SELECT `+colsOf[Environment]()+` FROM environments
 		WHERE project_id = $1 AND kind = 'preview' AND ref_branch = $2 AND ref_pr IS NULL ORDER BY id DESC LIMIT 1`,
 		projectID, branch)
+}
+
+func nonNilStrings(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }

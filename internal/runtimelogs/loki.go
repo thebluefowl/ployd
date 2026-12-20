@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"golang.org/x/net/websocket"
+
+	"github.com/thebluefowl/ployd/internal/obsauth"
 )
 
 // Loki reads logs the collector pushed over OTLP. Loki turns the resource
@@ -25,6 +27,9 @@ import (
 type Loki struct {
 	URL    string // base URL, no trailing slash
 	Client *http.Client
+	// Auth is sent with the live tail, a websocket Client does not carry
+	// (WP-28); nil sends none.
+	Auth *obsauth.Auth
 }
 
 // selector is the stream selector of a scope. Values are quoted, and the
@@ -124,6 +129,10 @@ func (l *Loki) Tail(ctx context.Context, s Scope, since time.Time, contains stri
 	cfg, err := websocket.NewConfig(u.String(), l.URL)
 	if err != nil {
 		return err
+	}
+	cfg.Header = l.Auth.Header()
+	if l.Auth != nil {
+		cfg.TlsConfig = l.Auth.TLS
 	}
 	conn, err := cfg.DialContext(ctx)
 	if err != nil {
