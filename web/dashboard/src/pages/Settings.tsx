@@ -66,6 +66,7 @@ function SettingsForm({ project: p }: { project: Project }) {
   const [protectPreviews, setProtectPreviews] = useState(p.protection.previews);
   const [protectProduction, setProtectProduction] = useState(p.protection.production);
   const [runtimePublicEnv, setRuntimePublicEnv] = useState(p.runtimePublicEnv);
+  const [githubWriteAccess, setGithubWriteAccess] = useState(p.githubWriteAccess ?? false);
   const [saved, setSaved] = useState(false);
   const rootFromRepo = p.definedInRepo.includes("build.root");
   const editable = can("project:admin");
@@ -81,6 +82,7 @@ function SettingsForm({ project: p }: { project: Project }) {
             preview: mode === "branch" ? { mode, branch: previewBranch } : { mode },
             protection: { previews: protectPreviews, production: protectProduction },
             runtimePublicEnv,
+            githubWriteAccess,
           },
         }),
       ),
@@ -171,6 +173,9 @@ function SettingsForm({ project: p }: { project: Project }) {
           <label className="check">
             <input type="checkbox" checked={runtimePublicEnv} onChange={(e) => setRuntimePublicEnv(e.target.checked)} /> Serve Public (runtime) variables to browsers at{" "}
             <span className="mono">/__ployd/env.js</span>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={githubWriteAccess} onChange={(e) => setGithubWriteAccess(e.target.checked)} /> Let Ployd open pull requests in the repository (the Vercel import; needs the GitHub App's Contents and Pull requests write permissions)
           </label>
         </div>
       </fieldset>

@@ -78,6 +78,7 @@ func projectToAPI(p db.Project, prodHostname string) apiv1.Project {
 		out.Workload = new(apiv1.WorkloadType(*p.Workload))
 	}
 	out.Database, out.DatabaseSeedPreviews = new(apiv1.ProjectDatabaseNone), new(p.DatabaseSeedPreviews)
+	out.GithubWriteAccess = new(p.GithubWriteAccess)
 	if p.Database != nil {
 		out.Database = new(apiv1.ProjectDatabase(*p.Database))
 	}
