@@ -40,6 +40,7 @@ export function ProjectLayout() {
         <NavLink to={`/projects/${p.id}/jobs`}>Jobs</NavLink>
         <NavLink to={`/projects/${p.id}/domains`}>Domains</NavLink>
         <NavLink to={`/projects/${p.id}/databases`}>Databases</NavLink>
+        <NavLink to={`/projects/${p.id}/import`}>Import</NavLink>
         <NavLink to={`/projects/${p.id}/settings`}>Settings</NavLink>
       </nav>
       <Outlet context={p} />
