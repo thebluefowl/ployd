@@ -8,6 +8,7 @@ import { api, call, type Project, type Schemas } from "../api.ts";
 import { useTeam } from "../App.tsx";
 import { ErrorNote, Loading } from "../components/ui.tsx";
 import { useInstall } from "../hooks.ts";
+import { PageHeader, teamCrumb } from "../components/PageHeader.tsx";
 
 type Repo = Schemas["GithubRepository"];
 
@@ -21,7 +22,7 @@ export function slugOf(name: string): string {
 }
 
 export function NewProject() {
-  const { teamId } = useTeam();
+  const { me, teamId } = useTeam();
   const install = useInstall();
   const installations = useQuery({
     queryKey: ["github", "installations"],
@@ -42,9 +43,7 @@ export function NewProject() {
 
   return (
     <>
-      <div className="page-head">
-        <h1>New project</h1>
-      </div>
+      <PageHeader crumbs={[...teamCrumb(me, teamId), { label: "Projects", to: "/" }, { label: "New project" }]} title="New project" />
       {installations.isPending ? (
         <Loading />
       ) : installations.error ? (
