@@ -35,6 +35,8 @@ type fixture struct {
 	domain  db.Domain
 	dbConn  db.DBConnection
 	dbLink  db.ProjectDBLink
+	wf      db.Workflow
+	wfRun   db.WorkflowRun
 }
 
 var fixtureN int
@@ -86,6 +88,10 @@ func (e *env) fixture() fixture {
 	must(err)
 	f.dbLink, err = e.store.DBConnections.CreateLink(e.ctx, db.ProjectDBLink{ProjectID: f.project.ID,
 		DBConnectionID: f.dbConn.ID, EnvVarName: "DATABASE_URL", Scope: "production"})
+	must(err)
+	f.wf, err = e.store.Workflows.Create(e.ctx, db.Workflow{TeamID: f.team.ID, Name: "w"})
+	must(err)
+	f.wfRun, err = e.store.Workflows.CreateRun(e.ctx, db.WorkflowRun{WorkflowID: f.wf.ID})
 	must(err)
 	return f
 }
@@ -166,7 +172,8 @@ func TestEveryOperationEnforcesTheRoleTable(t *testing.T) {
 				"{environment}": f.env.ID, "{build}": f.build.ID, "{release}": f.release.ID,
 				"{envVar}": f.envVar.ID, "{job}": f.job.ID, "{run}": f.run.ID, "{role}": f.spare.ID,
 				"{user}": f.user.ID, "{installation}": itoa(int(f.inst)), "{domain}": f.domain.ID,
-				"{dbConnection}": f.dbConn.ID, "{dbLink}": f.dbLink.ID} {
+				"{dbConnection}": f.dbConn.ID, "{dbLink}": f.dbLink.ID,
+				"{workflow}": f.wf.ID, "{workflowRun}": f.wfRun.ID} {
 				p = strings.ReplaceAll(p, k, v)
 			}
 			if strings.Contains(p, "{") {

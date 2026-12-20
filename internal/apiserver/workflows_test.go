@@ -224,7 +224,8 @@ func TestWorkflows(t *testing.T) {
 
 	// Event trigger: matching events of the team start one run each.
 	ev := input("on-deploy", workflows.Trigger{Type: workflows.TriggerEvent, Events: []string{"deploy.succeeded"}},
-		map[string]string{"TOKEN": "tok-123"}, post)
+		map[string]string{"TOKEN": "tok-123"},
+		workflows.Step{ID: "post", Type: "http", Input: map[string]any{"url": app.URL + "/in", "body": "{{trigger.body.type}}"}})
 	var evWF apiv1.Workflow
 	if code, b := alice.do("POST", base, ev, &evWF); code != http.StatusCreated {
 		t.Fatalf("create event workflow: %d %s", code, b)
@@ -246,7 +247,12 @@ func TestWorkflows(t *testing.T) {
 	}
 	if len(runs.Items) != 1 || runs.Items[0].Status != "succeeded" || runs.Items[0].TriggerKind != "event" ||
 		(*runs.Items[0].Input)["body"].(map[string]any)["type"] != "deploy.succeeded" {
-		t.Fatalf("event runs: %+v", runs)
+		t.Fatalf("event runs: %+v (error %v)", runs, func() any {
+			if len(runs.Items) > 0 {
+				return runs.Items[0].Error
+			}
+			return nil
+		}())
 	}
 
 	// Edits: a changed definition is a new version; deleting removes it all.
