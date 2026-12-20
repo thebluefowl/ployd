@@ -38,7 +38,7 @@ type WakeResult struct {
 // serverPreviewSQL selects the awake server-app previews: what the cap
 // counts.
 const serverPreviewSQL = `FROM environments e JOIN releases r ON r.id = e.current_release_id
-	WHERE e.kind = 'preview' AND e.state <> 'deleted' AND NOT e.asleep AND r.workload = 'node-server'`
+	WHERE e.kind = 'preview' AND e.state <> 'deleted' AND NOT e.asleep AND r.workload IN ('node-server', 'image')`
 
 // sleepable is the states in which an awake preview may be evicted or put to
 // sleep when idle. A failed preview still runs the previous release's pods
@@ -76,7 +76,9 @@ func getEnv(ctx context.Context, q db.DBTX, id string) (envRow, error) {
 	return e, err
 }
 
-func (e envRow) server() bool { return e.workload != nil && *e.workload == "node-server" }
+func (e envRow) server() bool {
+	return e.workload != nil && (*e.workload == "node-server" || *e.workload == "image")
+}
 
 // Wake asks for a preview to be awake, subject to the cap. Used by the
 // edge's Wake RPC and by wakeEnvironment. Calling it again while the

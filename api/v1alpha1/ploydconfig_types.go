@@ -27,6 +27,12 @@ type PloydConfigSpec struct {
 	// +kubebuilder:validation:MaxLength=253
 	// +kubebuilder:validation:Pattern=`^$|^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$`
 	PreviewDomain string `json:"previewDomain,omitempty"`
+	// ImageRegistries are the registries (host, or host/path prefix) a
+	// project may deploy prebuilt images from (workload type image). Empty
+	// refuses every image deploy. Like PlatformAdmins, only Helm or kubectl
+	// change it.
+	// +optional
+	ImageRegistries []string `json:"imageRegistries,omitempty"`
 	// MaxPreviews caps running server-app previews install-wide.
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:default=10

@@ -18,6 +18,8 @@ ployd:
   mainDomain: ployd.test
   # The dev bootstrap user (dev.bootstrapToken) is ployd-dev-admin.
   platformAdmins: [ployd-dev-admin]
+  # WP-29: the e2e image project pulls nginx from Docker Hub.
+  imageRegistries: [docker.io]
 
 # Shared Gateway "ployd" with a wildcard HTTPS listener for *.ployd.test.
 gateway:
