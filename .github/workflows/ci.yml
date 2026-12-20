@@ -19,6 +19,47 @@ env:
   HELM_VERSION: v3.22.2
 
 jobs:
+  changes:
+    name: Which suites this change needs
+    runs-on: ubuntu-latest
+    outputs:
+      e2e: ${{ steps.diff.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: diff
+        name: Skip the kind suites when only the dashboard or docs changed
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          e2e=true
+          # The dashboard is in no image, so a dashboard-only or docs-only PR cannot change a kind run.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && ! git diff --name-only "origin/$BASE...HEAD" | grep -qvE '^(web/dashboard/|docs/)|\.md$'; then
+            e2e=false
+          fi
+          echo "e2e=$e2e" | tee -a "$GITHUB_OUTPUT"
+
+  images:
+    name: Build every image once
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: needs.changes.outputs.e2e == 'true'
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the images the kind suites load
+        timeout-minutes: 25
+        run: |
+          make images
+          docker save $(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^ployd.local/.*:e2e$') | zstd -T0 -3 > images.tar.zst
+          ls -lh images.tar.zst
+      - uses: actions/upload-artifact@v4
+        with:
+          name: images
+          path: images.tar.zst
+          retention-days: 1
+          compression-level: 0
+
   go:
     name: Go
     runs-on: ubuntu-latest
@@ -254,7 +295,8 @@ jobs:
   e2e:
     name: e2e on kind
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     # Wave 4: builds every image (Go, Rust, builder) and runs push-to-live.
     timeout-minutes: 60
     env:
@@ -285,11 +327,15 @@ jobs:
       - name: make kind-up
         timeout-minutes: 10
         run: make kind-up
-      - name: Build and load every image (Go, Rust, builder)
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run (Go, Rust, builder)
         timeout-minutes: 25
         run: |
           start=$(date +%s)
-          make kind-load
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
           echo "images built and loaded in $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: e2e suite (push to live URL)
         timeout-minutes: 30
@@ -317,7 +363,8 @@ jobs:
   e2e-predeploy:
     name: e2e pre-deploy command on kind
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     # WP-30: [deploy] pre runs before the rollout and its effect is seen by
     # the new release's first request; a failing one keeps the old release
     # serving. Its own job: two server builds would not fit the main suite.
@@ -343,9 +390,14 @@ jobs:
       - name: make kind-up
         timeout-minutes: 10
         run: make kind-up
-      - name: Build and load every image
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run
         timeout-minutes: 25
-        run: make kind-load
+        run: |
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
       - name: e2e pre-deploy command and runtime logs
         timeout-minutes: 26
         run: |
@@ -369,7 +421,8 @@ jobs:
   e2e-command-jobs:
     name: e2e command jobs on kind
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     # WP-19b: command jobs on the express-app fixture's production image run
     # on schedule one at a time (CronJob, Forbid); a failing one retries once
     # and records failed with alert.fired.
@@ -395,9 +448,14 @@ jobs:
       - name: make kind-up
         timeout-minutes: 10
         run: make kind-up
-      - name: Build and load every image
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run
         timeout-minutes: 25
-        run: make kind-load
+        run: |
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
       - name: e2e command jobs
         timeout-minutes: 20
         run: |
@@ -421,7 +479,8 @@ jobs:
   e2e-sqlite:
     name: e2e SQLite apps on kind
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     # WP-21: the sqlite-app fixture: pre-deploy migration, data surviving a
     # deleted pod and a kill -9, a command job in the live pod, point-in-time
     # restore, a preview that sleeps and wakes with its data.
@@ -447,9 +506,14 @@ jobs:
       - name: make kind-up
         timeout-minutes: 10
         run: make kind-up
-      - name: Build and load every image
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run
         timeout-minutes: 25
-        run: make kind-load
+        run: |
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
       - name: e2e SQLite
         timeout-minutes: 30
         run: |
@@ -473,7 +537,8 @@ jobs:
   e2e-wake:
     name: e2e wake proxy on kind
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     # WP-14: a sleeping server-app preview is woken by ployd-edge on its
     # first request (under 5 s added) and 100 concurrent first requests
     # send exactly one Wake. Its own job: a server build would not fit the
@@ -500,9 +565,14 @@ jobs:
       - name: make kind-up
         timeout-minutes: 10
         run: make kind-up
-      - name: Build and load every image
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run
         timeout-minutes: 25
-        run: make kind-load
+        run: |
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
       - name: e2e wake proxy
         timeout-minutes: 32
         run: |
@@ -526,7 +596,8 @@ jobs:
   e2e-external-secrets:
     name: e2e external secrets (ESO) on kind
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     # WP-28: an env var backed by an External Secrets Operator store (the
     # "fake" provider stands in for Vault) reaches the pod, and rotating it
     # restarts the pods.
@@ -555,9 +626,14 @@ jobs:
       - name: Install External Secrets Operator
         timeout-minutes: 8
         run: hack/install-external-secrets.sh
-      - name: Build and load every image
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run
         timeout-minutes: 25
-        run: make kind-load
+        run: |
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
       - name: e2e external secrets
         timeout-minutes: 25
         run: |
@@ -582,7 +658,8 @@ jobs:
   e2e-upgrade:
     name: e2e upgrade from the previous release on kind
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, changes]
+    if: needs.changes.outputs.e2e == 'true'
     # WP-33: install the previous release (latest v* tag, else main), deploy
     # a fixture, upgrade to this commit under load; no request may fail.
     timeout-minutes: 75
@@ -630,7 +707,8 @@ jobs:
   e2e-alerts:
     name: e2e alert rules on kind
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     # WP-20 b: an error-rate rule fires within 6 minutes against a fixture
     # answering 5xx, with the bundled Prometheus (observability lite).
     timeout-minutes: 45
@@ -655,9 +733,14 @@ jobs:
       - name: make kind-up (with Loki and Prometheus)
         timeout-minutes: 15
         run: PLOYD_OBSERVABILITY=lite make kind-up
-      - name: Build and load every image
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run
         timeout-minutes: 25
-        run: make kind-load
+        run: |
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
       - name: e2e alert rules
         timeout-minutes: 20
         run: |
@@ -681,7 +764,8 @@ jobs:
   e2e-workloads:
     name: e2e workload types on kind
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     # WP-29: a worker (no port) and an image project (no build, nginx from
     # Docker Hub, pinned by digest) deploy and roll back.
     timeout-minutes: 60
@@ -706,9 +790,14 @@ jobs:
       - name: make kind-up
         timeout-minutes: 10
         run: make kind-up
-      - name: Build and load every image
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run
         timeout-minutes: 25
-        run: make kind-load
+        run: |
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
       - name: e2e worker and image workloads
         timeout-minutes: 32
         run: |
@@ -732,7 +821,8 @@ jobs:
   e2e-domains:
     name: e2e custom domains on kind
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     # WP-17: a fake DNS server (CoreDNS) in the cluster; 70 custom domains
     # move Pending -> Verified -> Active and serve over TLS (kind dev CA),
     # one without its TXT record never gets a certificate or a route, and
@@ -759,9 +849,14 @@ jobs:
       - name: make kind-up
         timeout-minutes: 10
         run: make kind-up
-      - name: Build and load every image
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run
         timeout-minutes: 25
-        run: make kind-load
+        run: |
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
       - name: e2e custom domains
         timeout-minutes: 25
         run: |
@@ -814,7 +909,8 @@ jobs:
   e2e-teams:
     name: e2e team namespaces on kind
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     timeout-minutes: 45
     env:
       PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
@@ -837,9 +933,14 @@ jobs:
       - name: make kind-up
         timeout-minutes: 10
         run: make kind-up
-      - name: Build and load every image
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run
         timeout-minutes: 25
-        run: make kind-load
+        run: |
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
       - name: e2e team namespaces
         timeout-minutes: 20
         run: |
@@ -865,7 +966,8 @@ jobs:
   e2e-usage:
     name: e2e usage limits on kind
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     timeout-minutes: 45
     env:
       PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
@@ -888,9 +990,14 @@ jobs:
       - name: make kind-up
         timeout-minutes: 10
         run: make kind-up
-      - name: Build and load every image
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run
         timeout-minutes: 25
-        run: make kind-load
+        run: |
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
       - name: e2e usage limits
         timeout-minutes: 20
         run: |
@@ -916,7 +1023,8 @@ jobs:
   e2e-next:
     name: e2e Next.js and NestJS on kind
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     timeout-minutes: 75
     env:
       PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
@@ -946,11 +1054,15 @@ jobs:
       - name: make kind-up
         timeout-minutes: 10
         run: make kind-up
-      - name: Build and load every image (Go, Rust, builder)
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run (Go, Rust, builder)
         timeout-minutes: 25
         run: |
           start=$(date +%s)
-          make kind-load
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
           echo "images built and loaded in $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: e2e Next.js and NestJS
         timeout-minutes: 40
@@ -978,7 +1090,8 @@ jobs:
   e2e-previews:
     name: e2e previews on kind (cap, protection, fork approval)
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     timeout-minutes: 85
     env:
       PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
@@ -1008,11 +1121,15 @@ jobs:
       - name: make kind-up
         timeout-minutes: 10
         run: make kind-up
-      - name: Build and load every image (Go, Rust, builder)
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run (Go, Rust, builder)
         timeout-minutes: 25
         run: |
           start=$(date +%s)
-          make kind-load
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
           echo "images built and loaded in $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
       # WP-12: twelve express-app PR previews under a cap of 10, a vite-spa
       # preview's first answer, protection and share links, closing a PR,
@@ -1043,7 +1160,8 @@ jobs:
   e2e-drain-jobs:
     name: e2e waitUntil drain and HTTP jobs on kind (next-app-shape)
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     # WP-16 and WP-19a on their own cluster: a 50 s waitUntil task across a
     # deploy (two Next.js builds) and the HTTP jobs (one build), on project
     # next-app-shape. The Phase 1 gate checks both on its own project in
@@ -1077,11 +1195,15 @@ jobs:
       - name: make kind-up
         timeout-minutes: 10
         run: make kind-up
-      - name: Build and load every image (Go, Rust, builder)
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run (Go, Rust, builder)
         timeout-minutes: 25
         run: |
           start=$(date +%s)
-          make kind-load
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
           echo "images built and loaded in $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: e2e waitUntil drain and HTTP jobs
         timeout-minutes: 40
@@ -1109,7 +1231,8 @@ jobs:
   e2e-install-small:
     name: e2e install, small profile on 3-node kind
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     timeout-minutes: 70
     env:
       PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
@@ -1130,9 +1253,14 @@ jobs:
       - name: 3-node kind cluster and the small profile's prerequisites
         timeout-minutes: 15
         run: make kind-up-small
-      - name: Build and load every image
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run
         timeout-minutes: 25
-        run: make kind-load
+        run: |
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
       - name: helm install with the small profile (Ready < 5 min, footprint, backups on)
         timeout-minutes: 22
         run: |
@@ -1166,7 +1294,8 @@ jobs:
   e2e-preflight-flannel:
     name: e2e preflight refuses a CNI without NetworkPolicy (kind + flannel)
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, changes]
+    if: needs.changes.outputs.e2e == 'true'
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -1299,7 +1428,8 @@ jobs:
   e2e-restore:
     name: e2e restore drill on kind
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     timeout-minutes: 100
     env:
       PLOYD_E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
@@ -1323,9 +1453,14 @@ jobs:
       - name: make kind-up (CNPG, SeaweedFS outside the cluster)
         timeout-minutes: 15
         run: make kind-up
-      - name: Build and load every image
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run
         timeout-minutes: 25
-        run: make kind-load
+        run: |
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
       - name: Restore drill
         timeout-minutes: 60
         run: |
@@ -1351,7 +1486,8 @@ jobs:
   e2e-phase1:
     name: e2e Phase 1 gate on kind (next-app-shape end to end)
     runs-on: ubuntu-latest
-    needs: [go]
+    needs: [go, images, changes]
+    if: needs.changes.outputs.e2e == 'true'
     # Wave 6: docs/PHASE1.md. The gate test itself is bounded to 45 minutes;
     # the cluster and the images come first.
     timeout-minutes: 90
@@ -1389,9 +1525,14 @@ jobs:
       - name: make kind-up
         timeout-minutes: 10
         run: make kind-up
-      - name: Build and load every image (Go, Rust, builder)
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - name: Load the images built once for this run (Go, Rust, builder)
         timeout-minutes: 25
-        run: make kind-load
+        run: |
+          zstd -dc images.tar.zst | docker load
+          make kind-load-only
       - name: Phase 1 gate
         timeout-minutes: 45
         run: |

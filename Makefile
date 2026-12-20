@@ -152,7 +152,10 @@ kind-down: ## Delete the kind cluster
 	hack/kind-down.sh
 
 .PHONY: kind-load
-kind-load: images ## Build the images and load them into kind
+kind-load: images kind-load-only ## Build the images and load them into kind
+
+.PHONY: kind-load-only
+kind-load-only: ## Load images already built (or docker-loaded) into kind
 	@for cmd in $(GO_IMAGES) $(BUILDER_IMAGE); do \
 	  $(KIND) load docker-image --name $(KIND_CLUSTER) $(IMAGE_REPO)/$$cmd:$(IMAGE_TAG) ; \
 	done
