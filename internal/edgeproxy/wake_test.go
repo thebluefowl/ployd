@@ -199,11 +199,16 @@ func TestTheHoldQueueIsBoundedAndTimesOutWith504(t *testing.T) {
 	mustEq(t, "busy", busy, 3)
 	mustEq(t, "wakes", s.wakes.Load(), 1)
 	mustEq(t, "held", s.edge.Wake.Held(), 0)
-	m := metricsText(t, s.edge)
-	for _, want := range []string{"ployd_edge_wake_queue_full_total 3\n", "ployd_edge_wake_timeouts_total 1\n"} {
-		if !strings.Contains(m, want) {
-			t.Errorf("missing %q in %s", want, m)
-		}
+	// The flight's own expiry fires at the same timeout as the holders'
+	// waits and can land just after the 504s (its probe may still be
+	// dialling), so the timeout counter is read once it has settled.
+	var m string
+	eventually(t, "the wake timeout counted", time.Second, func() bool {
+		m = metricsText(t, s.edge)
+		return strings.Contains(m, "ployd_edge_wake_timeouts_total 1\n")
+	})
+	if !strings.Contains(m, "ployd_edge_wake_queue_full_total 3\n") {
+		t.Errorf("missing queue_full_total 3 in %s", m)
 	}
 	// After the timeout, the next request starts a new flight.
 	_ = get(s.edge, wakeHost, "/")
