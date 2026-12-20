@@ -96,6 +96,11 @@ rules:
   # WP-30: the pre-deploy command runs as a Job in the team namespace; its
   # output is read from the pod's log. WP-19b: command jobs are CronJobs and
   # Jobs there (a Job CR owns them), watched to record each run.
+  # WP-28: env vars backed by External Secrets Operator. The operator writes
+  # the ExternalSecret of an environment; ESO writes the Secret it names.
+  - apiGroups: ["external-secrets.io"]
+    resources: ["externalsecrets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["batch"]
     resources: ["jobs", "cronjobs"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]

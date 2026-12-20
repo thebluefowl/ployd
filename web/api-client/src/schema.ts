@@ -1491,6 +1491,8 @@ export interface components {
             signIn: components["schemas"]["SignInRules"];
             teamQuota?: components["schemas"]["TeamQuota"];
             retention?: components["schemas"]["Retention"];
+            /** @description Names of the External Secrets Operator stores teams may reference from env vars (PloydConfig spec.externalSecrets.allowedStores; WP-28). */
+            readonly externalSecretStores?: string[];
             readonly githubApp?: {
                 slug?: string;
                 /** Format: uri */
@@ -1765,15 +1767,33 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             updatedBy?: string;
+            external?: components["schemas"]["ExternalSecretRef"];
         };
+        /**
+         * @description A secret in an External Secrets Operator store (Vault, AWS, GCP, ...) that a platform admin has allowed
+         *     (PloydConfig spec.externalSecrets.allowedStores). Set on an EnvVar, the variable has no value in Ployd.
+         *     Needs ESO installed; the value reaches the pods at the next deploy, and the pods restart when the
+         *     remote value changes.
+         */
+        ExternalSecretRef: {
+            /** @description Name of an allowed store. */
+            store: string;
+            /** @description Key of the secret in the store, e.g. a Vault path. */
+            key: string;
+            /** @description Field of the secret; the whole secret when empty. */
+            property?: string;
+        };
+        /** @description Either value or external. */
         EnvVarCreate: {
             key: string;
-            value: string;
+            value?: string;
+            external?: components["schemas"]["ExternalSecretRef"];
             kind: components["schemas"]["EnvKind"];
             scope: components["schemas"]["EnvScope"];
         };
         EnvVarUpdate: {
             value?: string;
+            external?: components["schemas"]["ExternalSecretRef"];
             kind?: components["schemas"]["EnvKind"];
         };
         /**

@@ -70,6 +70,11 @@ type Input struct {
 	// none. EnvHash changes when its content does; pods roll on a change.
 	EnvSecret string
 	EnvHash   string
+	// ExternalSecret names the Secret External Secrets Operator fills from
+	// the environment's external variables (WP-28), "" for none;
+	// ExternalHash is the hash of its data.
+	ExternalSecret string
+	ExternalHash   string
 	// Scaling is the replica policy for this environment.
 	Scaling Scaling
 	// Route is how the environment's hostnames reach it; nil means no route

@@ -34,6 +34,14 @@ spec:
     {{- end }}
     {{- end }}
   {{- end }}
+  {{- with .Values.ployd.externalSecrets }}
+  {{- if .allowedStores }}
+  # WP-28: the External Secrets Operator stores env vars may reference.
+  externalSecrets:
+    allowedStores:
+      {{- toYaml .allowedStores | nindent 6 }}
+  {{- end }}
+  {{- end }}
   {{- with .Values.ployd.retention }}
   retention:
     {{- toYaml . | nindent 4 }}

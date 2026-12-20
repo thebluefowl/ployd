@@ -172,6 +172,39 @@ Log retention: the bundled Loki keeps what the level says (lite 7 days, full
 shows logs older than `retention.logsDays` of the PloydConfig (admin area),
 so lower it there to hide history sooner.
 
+External endpoints with authentication (WP-28): put the credentials in a
+Secret in the release namespace and name it in `observability.auth`:
+`type: bearer` reads key `token`, `type: basic` reads `username` and
+`password`, and `ca: true` also trusts the PEM CA in key `ca.crt`. ployd-api
+(`PLOYD_OBSERVABILITY_TOKEN`, `_USERNAME`, `_PASSWORD`, `_CA_FILE`, read by
+`internal/obsauth` for every external endpoint) sends them with its Loki
+queries and tail, and the collector's OTLP exporter uses them
+(`bearertokenauth` or `basicauth` extension, `tls.ca_file`). One credential
+serves both the Loki and the Prometheus URL.
+
+### External secrets (WP-28)
+
+An environment variable can reference a secret in Vault, AWS Secrets Manager
+or GCP Secret Manager instead of holding a value:
+`{"key": "DB_PASSWORD", "kind": "runtime", "scope": "production", "external":
+{"store": "vault", "key": "kv/app/db", "property": "password"}}`. It needs
+[External Secrets Operator](https://external-secrets.io) (ESO 0.17 or later,
+`hack/install-external-secrets.sh`) and a store you create. Only stores listed
+in `ployd.externalSecrets.allowedStores` (`name`, `kind` ClusterSecretStore or
+SecretStore) can be referenced: ployd-api refuses others, and so does the
+operator. Without ESO installed, an environment with external variables does
+not deploy and its `Ready` condition says why (`ExternalSecretsUnavailable`);
+the release that serves keeps serving.
+
+For such an environment the operator renders an ExternalSecret
+`<environment>-ext` (refreshing every minute) in the team namespace; ESO fills
+the Secret of the same name, which the pods read after the env Secret. The
+pod template carries a hash of that Secret's data
+(`ployd.dev/external-env-hash`), checked every 30 seconds: a rotated value
+rolls the pods, an unchanged one does not. External variables are runtime
+only (not for builds), apply to server apps, and an environment may use one
+store.
+
 ### The install key
 
 The Secret `ployd-install-key` encrypts every environment variable. It is

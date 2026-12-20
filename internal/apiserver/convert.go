@@ -132,6 +132,10 @@ func releaseToAPI(r db.Release, env db.Environment, commitSHA string) apiv1.Rele
 }
 
 func envVarToAPI(v db.EnvVar, p db.Project) apiv1.EnvVar {
-	return apiv1.EnvVar{Id: v.ID, Key: v.Key, Kind: apiv1.EnvKind(v.Kind), Scope: v.Scope, UpdatedAt: v.UpdatedAt.UTC(),
+	out := apiv1.EnvVar{Id: v.ID, Key: v.Key, Kind: apiv1.EnvKind(v.Kind), Scope: v.Scope, UpdatedAt: v.UpdatedAt.UTC(),
 		UpdatedBy: v.UpdatedBy, ReachesBrowser: new(v.Kind == "runtime_public" && p.RuntimePublicEnv)}
+	if v.Source == db.SourceExternal && v.ExtStore != nil && v.ExtKey != nil {
+		out.External = &apiv1.ExternalSecretRef{Store: *v.ExtStore, Key: *v.ExtKey, Property: v.ExtProperty}
+	}
+	return out
 }

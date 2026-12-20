@@ -19,6 +19,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/thebluefowl/ployd/internal/obsauth"
 	"github.com/thebluefowl/ployd/internal/runtimelogs"
 )
 
@@ -223,5 +224,30 @@ func TestKubeTailFollowsPods(t *testing.T) {
 func TestNoSourceOutsideACluster(t *testing.T) {
 	if runtimelogs.New("off", "", nil, nil) != nil {
 		t.Fatal("expected no source")
+	}
+}
+
+// An external Loki behind a bearer token gets it on queries and on the tail.
+func TestLokiAuth(t *testing.T) {
+	var seen []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/loki/api/v1/query_range", func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(`{"data":{"result":[]}}`))
+	})
+	mux.Handle("/loki/api/v1/tail", websocket.Handler(func(c *websocket.Conn) {
+		seen = append(seen, c.Request().Header.Get("Authorization"))
+	}))
+	loki := httptest.NewServer(mux)
+	defer loki.Close()
+	auth := &obsauth.Auth{Token: "tok"}
+	src := runtimelogs.New("external", loki.URL, nil, auth.Client(5*time.Second))
+	src.(*runtimelogs.Loki).Auth = auth
+	if _, _, err := src.Query(context.Background(), scope, runtimelogs.Params{Limit: 1}); err != nil {
+		t.Fatal(err)
+	}
+	_ = src.Tail(context.Background(), scope, time.Unix(0, 5), "", func(runtimelogs.Line) error { return nil })
+	if len(seen) != 2 || seen[0] != "Bearer tok" || seen[1] != "Bearer tok" {
+		t.Fatalf("Authorization headers: %q", seen)
 	}
 }

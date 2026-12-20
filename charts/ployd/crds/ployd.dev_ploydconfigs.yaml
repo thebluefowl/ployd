@@ -90,6 +90,38 @@ spec:
                 required:
                 - enabled
                 type: object
+              externalSecrets:
+                description: |-
+                  ExternalSecrets lists the External Secrets Operator stores teams may
+                  reference from env vars (WP-28). Only Helm or kubectl change it.
+                properties:
+                  allowedStores:
+                    description: |-
+                      AllowedStores are the only stores an env var may reference; a store
+                      not listed is refused by the API.
+                    items:
+                      description: |-
+                        ExternalSecretStore names an ESO ClusterSecretStore, or a SecretStore in
+                        every team namespace.
+                      properties:
+                        kind:
+                          default: ClusterSecretStore
+                          enum:
+                          - ClusterSecretStore
+                          - SecretStore
+                          type: string
+                        name:
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                type: object
               mainDomain:
                 description: |-
                   MainDomain gives projects and previews hostnames (<project>.<domain>).

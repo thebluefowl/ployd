@@ -288,6 +288,16 @@ ployd:
     defaultCpuRequest: 100m
     defaultMemoryRequest: 256Mi
     defaultMemoryLimit: 512Mi
+  # WP-28: External Secrets Operator stores teams may reference from env vars
+  # (an env var `external: {store, key, property}`). Install ESO yourself
+  # (hack/install-external-secrets.sh, v0.17 or later: the operator renders
+  # external-secrets.io/v1) and create the stores; a store not listed here is
+  # refused by the API and by the operator. kind: ClusterSecretStore, or
+  # SecretStore (the team namespaces must each have one of that name).
+  externalSecrets:
+    allowedStores: []
+    # - name: vault
+    #   kind: ClusterSecretStore
   # WP-18: how long history is kept, in days (the admin area changes it).
   # jobRunsDays prunes job run history; the others are shown and kept for
   # the observability stack.
@@ -614,6 +624,17 @@ observability:
   level: "off"
   lokiURL: ""
   prometheusURL: ""
+  # How ployd-api and the collector authenticate to an external Loki and
+  # Prometheus (WP-28; level external). secretName is a Secret in the release
+  # namespace; type picks what is read from it:
+  #   bearer  key `token`
+  #   basic   keys `username` and `password`
+  # ca: the Secret also has key `ca.crt`, a PEM CA that signed the
+  # endpoints' certificates. Empty secretName: no authentication.
+  auth:
+    secretName: ""
+    type: ""
+    ca: false
   # The OTel Collector DaemonSet that ships the logs of team namespaces
   # (ployd-t-*) to Loki's OTLP endpoint: rendered for lite and full, and for
   # external when lokiURL is set. It reads /var/log/pods through a hostPath

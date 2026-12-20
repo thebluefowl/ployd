@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
 	"github.com/thebluefowl/ployd/internal/db"
 )
@@ -142,5 +144,56 @@ func TestSameKeys(t *testing.T) {
 	if sameKeys(data, map[string]string{"A": "1", "B": "2", "CRON_SECRET": "x"}) || sameKeys(data, map[string]string{"A": "1"}) ||
 		sameKeys(data, map[string]string{"A": "1", "C": "2"}) {
 		t.Fatal("different keys match")
+	}
+}
+
+func TestExternalEnv(t *testing.T) {
+	ext := func(key, scope, store string) db.EnvVar {
+		return db.EnvVar{Key: key, Kind: "runtime", Scope: scope, Source: db.SourceExternal, ExtStore: &store, ExtKey: new("kv/" + key)}
+	}
+	vars := []db.EnvVar{
+		ext("PW", "production", "vault"),
+		{Key: "PLAIN", Kind: "runtime", Scope: "production", Value: "x"},
+		ext("PLAIN2", "preview", "vault"),
+		{Key: "PLAIN2", Kind: "runtime", Scope: "branch:feat", Value: "y"},
+		ext("BUILD", "production", "vault"),
+	}
+	vars[4].Kind = "build"
+	prod := EnvironmentRow{Kind: "production"}
+	if got := ExternalEnv(vars, prod); len(got) != 1 || got["PW"].ExtKey == nil {
+		t.Fatal("production externals", got)
+	}
+	if got := RuntimeEnv(vars, prod); len(got) != 1 || got["PLAIN"] != "x" {
+		t.Fatal("an external value is never in the plain env", got)
+	}
+	feat := "feat"
+	prev := EnvironmentRow{Kind: "preview", RefBranch: new("other")}
+	if got := ExternalEnv(vars, prev); len(got) != 1 || got["PLAIN2"].ExtKey == nil {
+		t.Fatal("preview", got)
+	}
+	// A later scope replaces a variable of the other source.
+	b := EnvironmentRow{Kind: "preview", RefBranch: &feat}
+	if got := ExternalEnv(vars, b); len(got) != 0 || RuntimeEnv(vars, b)["PLAIN2"] != "y" {
+		t.Fatal("branch override", got)
+	}
+}
+
+func TestRenderExternalSecret(t *testing.T) {
+	env := &v1alpha1.Environment{ObjectMeta: metav1.ObjectMeta{Namespace: "ployd-t-acme", Name: "env-1"}}
+	prop := "password"
+	refs := map[string]db.EnvVar{
+		"B": {Key: "B", ExtStore: new("vault"), ExtKey: new("kv/b"), ExtProperty: &prop},
+		"A": {Key: "A", ExtStore: new("vault"), ExtKey: new("kv/a")},
+	}
+	u := renderExternalSecret(env, "env-1-ext", labels("team_x", "prj_x", "env_x", ""), refs, map[string]string{"vault": "ClusterSecretStore"})
+	spec := u.Object["spec"].(map[string]any)
+	data := spec["data"].([]any)
+	a, b := data[0].(map[string]any), data[1].(map[string]any)
+	if u.GroupVersionKind() != ExternalSecretGVK || u.GetNamespace() != "ployd-t-acme" || u.GetLabels()[v1alpha1.LabelTeam] != "team_x" ||
+		spec["secretStoreRef"].(map[string]any)["kind"] != "ClusterSecretStore" || spec["secretStoreRef"].(map[string]any)["name"] != "vault" ||
+		spec["target"].(map[string]any)["name"] != "env-1-ext" || spec["target"].(map[string]any)["creationPolicy"] != "Owner" ||
+		a["secretKey"] != "A" || a["remoteRef"].(map[string]any)["property"] != nil ||
+		b["secretKey"] != "B" || b["remoteRef"].(map[string]any)["property"] != "password" || b["remoteRef"].(map[string]any)["key"] != "kv/b" {
+		t.Fatalf("%v", u.Object)
 	}
 }

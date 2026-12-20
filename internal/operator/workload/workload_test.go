@@ -12,6 +12,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -150,6 +151,29 @@ func TestNodeServerRender(t *testing.T) {
 	b := rules[0].(map[string]any)["backendRefs"].([]any)[0].(map[string]any)
 	if _, cross := b["namespace"]; cross || b["name"] != in.Environment.Name || b["port"] != int64(80) {
 		t.Fatal("the route goes straight to the app Service:", b)
+	}
+}
+
+// An external Secret is read after the env Secret, and a rotated value
+// (another hash) changes the pod template, so the pods roll.
+func TestNodeServerExternalSecret(t *testing.T) {
+	template := func(hash string) corev1.PodTemplateSpec {
+		in := nodeInput()
+		in.EnvSecret, in.EnvHash, in.ExternalSecret, in.ExternalHash = "env-x", "h1", "env-x-ext", hash
+		objs, err := workload.NodeServer{}.Render(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return find[*appsv1.Deployment](objs).Spec.Template
+	}
+	a, same, rotated := template("e1"), template("e1"), template("e2")
+	from := a.Spec.Containers[0].EnvFrom
+	if len(from) != 2 || from[0].SecretRef.Name != "env-x" || from[1].SecretRef.Name != "env-x-ext" ||
+		a.Annotations[workload.AnnotationExternalEnvHash] != "e1" {
+		t.Fatal(from, a.Annotations)
+	}
+	if !equality.Semantic.DeepEqual(a, same) || equality.Semantic.DeepEqual(a, rotated) {
+		t.Fatal("the template changes with the external hash and only with it")
 	}
 }
 
