@@ -78,3 +78,9 @@ export function runtimeLogsStreamUrl(environmentId: string, since?: string, q?: 
   const qs = p.toString();
   return `${API_BASE}/environments/${encodeURIComponent(environmentId)}/logs/stream${qs ? `?${qs}` : ""}`;
 }
+
+export type Workflow = Schemas["Workflow"];
+export type WorkflowInput = Schemas["WorkflowInput"];
+export type WorkflowStep = Schemas["WorkflowStep"];
+export type WorkflowTrigger = Schemas["WorkflowTrigger"];
+export type WorkflowRun = Schemas["WorkflowRun"];

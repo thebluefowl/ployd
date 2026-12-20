@@ -23,6 +23,8 @@ import { Projects } from "./pages/Projects.tsx";
 import { Settings } from "./pages/Settings.tsx";
 import { Team } from "./pages/Team.tsx";
 import { Tokens } from "./pages/Tokens.tsx";
+import { WorkflowBuilder } from "./pages/WorkflowBuilder.tsx";
+import { WorkflowRuns, Workflows } from "./pages/Workflows.tsx";
 import { PermissionsProvider, permissionsFor } from "./permissions.tsx";
 
 export function App() {
@@ -35,6 +37,10 @@ export function App() {
         <Route path="team" element={<Team />} />
         <Route path="tokens" element={<Tokens />} />
         <Route path="databases" element={<TeamDatabases />} />
+        <Route path="workflows" element={<Workflows />} />
+        <Route path="workflows/new" element={<WorkflowBuilder />} />
+        <Route path="workflows/:workflowId" element={<WorkflowBuilder />} />
+        <Route path="workflows/:workflowId/runs" element={<WorkflowRuns />} />
         <Route path="projects/:projectId" element={<ProjectLayout />}>
           <Route index element={<Deployments />} />
           <Route path="builds/:buildId" element={<BuildLog />} />
@@ -120,6 +126,7 @@ function Shell() {
           <Link to="/team">Team</Link>
           <Link to="/tokens">Tokens</Link>
           <Link to="/databases">Databases</Link>
+          <Link to="/workflows">Workflows</Link>
           <span className="spacer" />
           {data.platformAdmin && (
             <Link to="/admin" className="btn btn-ghost">
