@@ -679,7 +679,7 @@ jobs:
           if-no-files-found: ignore
 
   e2e-workloads:
-    name: e2e worker and image workloads on kind
+    name: e2e workload types on kind
     runs-on: ubuntu-latest
     needs: [go]
     # WP-29: a worker (no port) and an image project (no build, nginx from
@@ -713,7 +713,7 @@ jobs:
         timeout-minutes: 32
         run: |
           PLOYD_E2E_WORKLOADS=1 PLOYD_IMAGE_REPO=ployd.local PLOYD_IMAGE_TAG=e2e \
-            go test -tags e2e -count=1 -timeout 30m -v -run 'TestWorkerDeploysAndRollsBack|TestImageDeploysAndRollsBack' ./test/e2e/...
+            go test -tags e2e -count=1 -timeout 30m -v -run 'TestWorkerDeploysAndRollsBack|TestImageDeploysAndRollsBack|TestStatefulDeploysAndRollsBack|TestSidecarsDeployAndRollBack' ./test/e2e/...
       - name: Cluster state on failure
         if: failure()
         run: |

@@ -223,3 +223,35 @@ func TestReleaseCRWorkerAndImage(t *testing.T) {
 		t.Fatalf("image release = %+v", got)
 	}
 }
+
+// WP-29: stateful releases carry their volume, and any release carries its
+// pinned sidecars.
+func TestReleaseCRStatefulAndSidecars(t *testing.T) {
+	digest := "r@sha256:00"
+	prj := ProjectRow{ID: "prj_1", TeamID: "team_1", Namespace: "ployd-t-acme", Slug: "web"}
+	cfg := map[string]any{
+		"stateful": map[string]any{"size": "5Gi", "mountPath": "/data", "replicas": float64(2)},
+		"sidecars": []any{map[string]any{"name": "proxy", "image": "x/y:1", "pinned": "x/y@sha256:11", "ports": []any{float64(9000)},
+			"env": map[string]any{"B": "2", "A": "1"}, "command": []any{"run"}, "startBefore": true, "cpu": "100m", "memory": "128Mi"}}}
+	r, err := releaseCR(prj, EnvironmentRow{ID: "env_1"}, ReleaseRow{ID: "rel_5", Source: "deploy", Workload: "stateful",
+		ImageRef: &digest, ResolvedConfig: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := r.Spec.Workload
+	if w.Stateful == nil || w.NodeServer != nil || w.Stateful.Image != digest || w.Stateful.Size != "5Gi" ||
+		w.Stateful.MountPath != "/data" || w.Stateful.Replicas != 2 {
+		t.Fatalf("stateful release = %+v", w.Stateful)
+	}
+	if len(w.Sidecars) != 1 {
+		t.Fatalf("sidecars %+v", w.Sidecars)
+	}
+	if s := w.Sidecars[0]; s.Name != "proxy" || s.Image != "x/y@sha256:11" || s.Ports[0] != 9000 || !s.StartBefore || s.Command[0] != "run" ||
+		s.CPU != "100m" || s.Memory != "128Mi" || s.Env[0].Name != "A" || s.Env[1].Value != "2" {
+		t.Fatalf("sidecar %+v", s)
+	}
+	n, _ := releaseCR(prj, EnvironmentRow{ID: "env_1"}, ReleaseRow{ID: "rel_6", Source: "deploy", Workload: "node-server", ImageRef: &digest, ResolvedConfig: cfg})
+	if len(n.Spec.Workload.Sidecars) != 1 || n.Spec.Workload.Stateful != nil {
+		t.Fatalf("node-server release = %+v", n.Spec.Workload)
+	}
+}

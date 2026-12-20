@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# A server with a persistent volume: a StatefulSet that keeps /data across
+# releases and rollbacks.
+[build]
+framework = "node"
+
+[stateful]
+size = "1Gi"
+mount_path = "/data"
+
+[server]
+port = 3000
+health_path = "/healthz"

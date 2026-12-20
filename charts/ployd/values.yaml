@@ -278,6 +278,9 @@ ployd:
   # WP-29: registries (host, or host/path prefix) a project may deploy a
   # prebuilt image from (ployd.toml [image]); empty refuses image projects.
   imageRegistries: []
+  # WP-29: StorageClass of stateful workloads' volumes; empty uses the
+  # cluster's default.
+  storageClass: ""
   # WP-18: the default limits of every team namespace ployd-t-<slug>
   # (ResourceQuota requests.cpu, requests/limits.memory, requests.storage,
   # pods; LimitRange defaults of a container that names none). A team's own

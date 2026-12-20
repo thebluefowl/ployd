@@ -30,6 +30,7 @@ import (
 
 	v1alpha1 "github.com/thebluefowl/ployd/api/v1alpha1"
 	"github.com/thebluefowl/ployd/internal/operator/workload"
+	"github.com/thebluefowl/ployd/internal/teamquota"
 )
 
 // WorkloadConfig configures how environments run their releases (WP-13).
@@ -477,6 +478,11 @@ func (r *EnvironmentReconciler) input(ctx context.Context, env *v1alpha1.Environ
 			in.Features.PreDeploy, _ = PreDeployOf(rel, 0)
 		}
 	}
+	if drv.Type() == v1alpha1.WorkloadStateful {
+		if in.Storage, err = r.storage(ctx, &cfg, prj.TeamID); err != nil {
+			return workload.Input{}, err
+		}
+	}
 	if drv.Type() != v1alpha1.WorkloadSPA {
 		if in.EnvSecret, in.EnvHash, err = r.envSecret(ctx, env, rel, prj, row); err != nil {
 			return workload.Input{}, err
@@ -704,6 +710,22 @@ func (r *EnvironmentReconciler) live(ctx context.Context, env *v1alpha1.Environm
 		l.Pods = append(l.Pods, &pods.Items[i])
 	}
 	return l, nil
+}
+
+// storage is what a stateful app's volumes are made with: the install's
+// StorageClass and the team's storage quota.
+func (r *EnvironmentReconciler) storage(ctx context.Context, cfg *v1alpha1.PloydConfig, teamID string) (workload.Storage, error) {
+	if cfg.Name == "" {
+		if err := r.Client.Get(ctx, types.NamespacedName{Name: PloydConfigName}, cfg); client.IgnoreNotFound(err) != nil && !meta.IsNoMatchError(err) {
+			return workload.Storage{}, err
+		}
+	}
+	team, err := r.Store.Team(ctx, teamID)
+	if err != nil {
+		return workload.Storage{}, err
+	}
+	q := teamquota.Effective(cfg.Spec.TeamQuota, teamquota.FromMap(team.Quota))
+	return workload.Storage{Class: cfg.Spec.StorageClass, Quota: q.Storage}, nil
 }
 
 // installTeamQuota is PloydConfig spec.teamQuota; cfg is the copy input

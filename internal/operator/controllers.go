@@ -111,6 +111,8 @@ func (r *ReleaseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		status, reason, msg = metav1.ConditionTrue, "ImageRecorded", w.Worker.Image
 	case w.Image != nil && w.Image.Image != "":
 		status, reason, msg = metav1.ConditionTrue, "ImageRecorded", w.Image.Image
+	case w.Stateful != nil && w.Stateful.Image != "":
+		status, reason, msg = metav1.ConditionTrue, "ImageRecorded", w.Stateful.Image
 	}
 	return ctrl.Result{}, setReady(ctx, r.Client, &rel, &rel.Status.Conditions, nil, status, reason, msg)
 }
@@ -262,6 +264,7 @@ func setupControllers(mgr ctrl.Manager, store *Store, p *Projector, cfg Config) 
 		workload.Worker{DefaultGraceSeconds: nodeServer.DefaultGraceSeconds, CPURequest: nodeServer.CPURequest,
 			CrashLoopRestarts: nodeServer.CrashLoopRestarts},
 		workload.Image{NodeServer: nodeServer},
+		workload.Stateful{NodeServer: nodeServer},
 	)
 	if err != nil {
 		return err

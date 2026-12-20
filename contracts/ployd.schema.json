@@ -71,6 +71,43 @@
         "ref": { "type": "string", "pattern": "^[^/]+/[^@]+(:[^:@/]+)?(@sha256:[0-9a-f]{64})?$", "description": "<registry-host>/<repository>:<tag> or @sha256:<digest>. A tag is resolved to its digest at each deploy; latest is refused." }
       }
     },
+    "stateful": {
+      "type": "object",
+      "description": "A server app that keeps files on a persistent volume: a StatefulSet with one volume per replica. Built like a Node server, or from [image] when that is set. [server] says how it runs. Never scales to zero; a preview's volumes are deleted with it, production's are kept. Rollback switches the release and the data stays.",
+      "required": ["size", "mount_path"],
+      "additionalProperties": false,
+      "properties": {
+        "size": { "type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi|Ti)$", "description": "Size of each replica's volume, e.g. \"5Gi\". Capped by the team's storage quota." },
+        "mount_path": { "type": "string", "pattern": "^/[A-Za-z0-9._/-]*$", "description": "Where the volume is mounted in the container." },
+        "replicas": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Pods, rolled out in order. Default 1." }
+      }
+    },
+    "sidecars": {
+      "type": "array",
+      "maxItems": 8,
+      "description": "Extra containers next to the main one (server, image, worker or stateful). They share the pod's network: the main container reaches a sidecar on localhost. The image's registry must be on the install's allowlist (ployd.imageRegistries); a tag is resolved to its digest at each deploy. No privileges, no host access.",
+      "items": {
+        "type": "object",
+        "required": ["name", "image"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z]([-a-z0-9]{0,30}[a-z0-9])?$", "description": "Container name; \"app\" is the main container's." },
+          "image": { "type": "string", "pattern": "^[^/]+/[^@]+(:[^:@/]+)?(@sha256:[0-9a-f]{64})?$", "description": "<registry-host>/<repository>:<tag> or @sha256:<digest>. latest is refused." },
+          "command": { "type": "array", "items": { "type": "string" }, "description": "Overrides the image's entrypoint, as an argv list (no shell)." },
+          "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Plain environment variables. Not for secrets." },
+          "ports": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 }, "maxItems": 8 },
+          "resources": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "cpu": { "type": "string", "description": "CPU request, e.g. \"100m\". Default 50m." },
+              "memory": { "type": "string", "description": "Memory request and limit, e.g. \"128Mi\". Default 64Mi." }
+            }
+          },
+          "start_before": { "type": "boolean", "description": "Run as a native sidecar that starts, and is ready, before the main container. Default false." }
+        }
+      }
+    },
     "deploy": {
       "type": "object",
       "additionalProperties": false,
